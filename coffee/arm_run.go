@@ -225,13 +225,23 @@ func (r *armRun) ran(m move) {
 	}
 }
 
+// recoverTimeout bounds a failed move's recovery, which reads the arm on the
+// execution goroutine before settle can return and the lease be released.
+const recoverTimeout = 5 * time.Second
+
 // recoverFrom makes the scene a failed m left the cell in the executed one,
 // when m knows it.
+//
+// Recovery runs after an aborted move, so ctx is usually already cancelled; it
+// gets a fresh context instead, bounded so a hung arm read cannot hold the
+// lease forever.
 func (r *armRun) recoverFrom(ctx context.Context, m move) {
 	if m.recover == nil {
 		return
 	}
-	if sc := m.recover(context.WithoutCancel(ctx)); sc != nil {
+	recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recoverTimeout)
+	defer cancel()
+	if sc := m.recover(recoverCtx); sc != nil {
 		r.executed.Store(sc)
 	}
 }

@@ -525,3 +525,57 @@ func TestCloseCancelsStatusRefresh(t *testing.T) {
 		t.Fatalf("after Close: refresh ctx ended = %v, Status = %v; want true, recognized false", src.ctxEnded.Load(), res)
 	}
 }
+
+func TestLoadCustomersRefusesAnUnparsableFile(t *testing.T) {
+	cd := newTestDetector(t)
+	corrupt := []byte(`{"alice@example.com": {"name": "Alice"`)
+	if err := os.WriteFile(cd.customersFilePath(), corrupt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cd.loadCustomers(); err == nil {
+		t.Fatal("loadCustomers accepted a truncated file, want an error")
+	}
+	got, err := os.ReadFile(cd.customersFilePath())
+	if err != nil || string(got) != string(corrupt) {
+		t.Fatalf("customers.json changed after a failed load: %q, %v", got, err)
+	}
+}
+
+func TestLoadCustomersTreatsAMissingFileAsEmpty(t *testing.T) {
+	cd := newTestDetector(t)
+	if err := cd.loadCustomers(); err != nil {
+		t.Fatalf("loadCustomers on a fresh data_dir: %v", err)
+	}
+	if len(cd.customers) != 0 {
+		t.Fatalf("got %d customers, want 0", len(cd.customers))
+	}
+}
+
+func TestSaveCustomersRoundTripsAndLeavesNoTempFiles(t *testing.T) {
+	cd := newTestDetector(t)
+	cd.customers["alice@example.com"] = &customerRecord{Name: "Alice", Email: "alice@example.com"}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if err := cd.saveCustomers(); err != nil {
+				t.Errorf("saveCustomers: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	reloaded := newTestDetector(t)
+	reloaded.dataDir = cd.dataDir
+	if err := reloaded.loadCustomers(); err != nil {
+		t.Fatalf("reloading after concurrent saves: %v", err)
+	}
+	if rec := reloaded.customers["alice@example.com"]; rec == nil || rec.Name != "Alice" {
+		t.Fatalf("reloaded record = %+v, want Alice", rec)
+	}
+	tmps, err := filepath.Glob(filepath.Join(cd.dataDir, "customers.json.*.tmp"))
+	if err != nil || len(tmps) != 0 {
+		t.Fatalf("temp files left behind: %v, %v", tmps, err)
+	}
+}

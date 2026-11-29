@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -104,6 +105,7 @@ type beanjaminCoffee struct {
 	activeLogger atomic.Pointer[logging.Logger]
 	queue        *order.Queue
 	queueStop    chan struct{}
+	closeOnce    sync.Once // guards close(queueStop), so a second Close is a no-op
 	// portafilterInMachine is true between releaseFilter and grabFilter:
 	// the bayonet holds the filter and the arm is free. A fault's log reports
 	// it, since the operator then has to take the filter out by hand.
@@ -463,13 +465,42 @@ const resetCancelWaitTimeout = 30 * time.Second
 
 const cancelAnnouncement = "Stopping the current order. Nothing else will move until an operator says so."
 
-func (s *beanjaminCoffee) Close(context.Context) error {
-	close(s.queueStop)
-	s.lease.shutdown()
+// closeStopTimeout bounds the arm.Stop call Close makes.
+const closeStopTimeout = 5 * time.Second
+
+// closeWaitTimeout bounds how long Close waits for the holder of the arm to
+// unwind once it is cancelled and the arm stopped. A rebuild constructs the
+// replacement only after Close returns, so this is the window in which the old
+// instance's order can no longer race the new one for the arm. Shorter than
+// resetCancelWaitTimeout so a wedged sequence cannot stall a reconfigure for
+// long; past it Close returns an error and the rebuild goes ahead.
+const closeWaitTimeout = 15 * time.Second
+
+func (s *beanjaminCoffee) Close(ctx context.Context) error {
+	s.closeOnce.Do(func() { close(s.queueStop) })
+	held := s.lease.shutdown()
 	// Cancelling the sequence context is not the same as closing the ice pin: a
 	// rebuild or a crash mid-dispense would otherwise leave the ice machine
 	// running until somebody notices.
 	s.closeIcePin()
+
+	// Cancelling the context does not by itself halt a trajectory already handed
+	// to the arm driver, so stop it where it stands, as cancel does.
+	if held && s.arm != nil {
+		stopCtx, stopCancel := context.WithTimeout(ctx, closeStopTimeout)
+		if err := s.arm.Stop(stopCtx, nil); err != nil {
+			s.logger.Warnf("close: failed to stop the arm: %v", err)
+		}
+		stopCancel()
+	}
+
+	var waitErr error
+	if held {
+		if err := s.waitForIdle(ctx, closeWaitTimeout); err != nil {
+			waitErr = fmt.Errorf("close: %w", err)
+			s.logger.Errorf("%v; the arm may still be in use by the closing instance", waitErr)
+		}
+	}
 	s.slotDisplays.close()
-	return nil
+	return waitErr
 }

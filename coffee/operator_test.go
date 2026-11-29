@@ -73,6 +73,67 @@ func TestCancelStopsAndNothingElse(t *testing.T) {
 	}
 }
 
+// TestCloseStopsTheArmAndWaitsForTheHolder: a rebuild constructs the
+// replacement only after Close returns, so Close must halt the trajectory and
+// wait for the old order to let go of the arm, or the two instances could race
+// for it.
+func TestCloseStopsTheArmAndWaitsForTheHolder(t *testing.T) {
+	s, _ := newTestCoffee(t, nil)
+	s.queueStop = make(chan struct{})
+	s.iceBoard = nil // Close's ice-pin path is TestCloseDrivesThePinLow's
+
+	var stops atomic.Int32
+	a := inject.NewArm("arm")
+	a.StopFunc = func(context.Context, map[string]any) error {
+		stops.Add(1)
+		return nil
+	}
+	s.arm = a
+
+	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
+	mustClaim(t, s, "order queue")
+	seqCtx := s.lease.cancelCtx
+	var released atomic.Bool
+	go func() {
+		<-seqCtx.Done()
+		time.Sleep(20 * time.Millisecond)
+		released.Store(true)
+		s.lease.release()
+	}()
+
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if got := stops.Load(); got != 1 {
+		t.Errorf("arm.Stop called %d times, want 1", got)
+	}
+	if !released.Load() {
+		t.Error("Close returned before the holder released the arm")
+	}
+	if err := s.Close(context.Background()); err != nil {
+		t.Errorf("second Close: %v, want a no-op", err)
+	}
+}
+
+// TestCloseIdleLeavesTheArmAlone: with nothing running there is no trajectory
+// to halt and nothing to wait for.
+func TestCloseIdleLeavesTheArmAlone(t *testing.T) {
+	s, _ := newTestCoffee(t, nil)
+	s.queueStop = make(chan struct{})
+	s.iceBoard = nil
+	a := inject.NewArm("arm")
+	a.StopFunc = func(context.Context, map[string]any) error {
+		t.Error("Close must not stop the arm when nothing holds it")
+		return nil
+	}
+	s.arm = a
+	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
+
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
 // TestCancelIdlePausesSilently covers cancel with nothing running: there is
 // nothing to stop and nothing to say, and the arm is never touched, but the
 // queue still pauses — an idle cancel is a pause button.

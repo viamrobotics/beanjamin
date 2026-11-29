@@ -3,6 +3,21 @@ import type { JsonValue } from "@bufbuild/protobuf";
 import type { ViamClient, RobotClient } from "@viamrobotics/sdk";
 import type { PoseValue } from "./calibration";
 import { ORG_ID, RESOURCE_NAME } from "./fleet";
+import { withTimeout } from "./timeout";
+
+/**
+ * Upper bound on one RPC to a machine once connected. A dead WebRTC channel can
+ * leave a call pending forever, and the dashboard's refresh waits on every
+ * machine's call before the next cycle, so one hung machine would otherwise
+ * freeze them all.
+ */
+export const MACHINE_CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * finish_registration retrains the face embeddings before it answers, which
+ * takes far longer than an ordinary command.
+ */
+const FINISH_REGISTRATION_TIMEOUT_MS = 120_000;
 
 export interface ViamConnection {
   viamClient: ViamClient;
@@ -208,10 +223,12 @@ async function doCommand<T>(
   conn: ViamConnection,
   serviceName: string,
   command: Record<string, JsonValue>,
+  timeoutMs = MACHINE_CALL_TIMEOUT_MS,
 ): Promise<T> {
   const sdk = await loadSDK();
   const svc = new sdk.GenericServiceClient(conn.robotClient, serviceName);
-  return (await svc.doCommand(command)) as unknown as T;
+  const label = `${serviceName} ${Object.keys(command).join(",")}`;
+  return (await withTimeout(svc.doCommand(command), timeoutMs, label)) as unknown as T;
 }
 
 export async function connectToViam(partId: string): Promise<ViamConnection> {
@@ -390,7 +407,11 @@ export type MachineQueueState =
  */
 export async function hasCoffeeService(conn: ViamConnection): Promise<boolean> {
   if (isDevMode()) return true;
-  const names = await conn.robotClient.resourceNames();
+  const names = await withTimeout(
+    conn.robotClient.resourceNames(),
+    MACHINE_CALL_TIMEOUT_MS,
+    "resourceNames",
+  );
   // The coffee service is a generic service (type "service", subtype
   // "generic"). Match all three so a component or sensor that happens to share
   // the name can't be mistaken for the service.
@@ -462,7 +483,11 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
     COFFEE_SERVICE_NAME,
   );
   // getStatus, not doCommand — the queue is served off the service's Status().
-  return (await coffeeService.getStatus()) as unknown as QueueStatus;
+  return (await withTimeout(
+    coffeeService.getStatus(),
+    MACHINE_CALL_TIMEOUT_MS,
+    `${COFFEE_SERVICE_NAME} getStatus`,
+  )) as unknown as QueueStatus;
 }
 
 export async function prepareOrder(
@@ -729,9 +754,12 @@ export async function finishRegistration(
   conn: ViamConnection,
   email: string,
 ): Promise<{ email: string; name: string; face_images: number }> {
-  return doCommand(conn, CUSTOMER_DETECTOR_SERVICE_NAME, {
-    finish_registration: email,
-  });
+  return doCommand(
+    conn,
+    CUSTOMER_DETECTOR_SERVICE_NAME,
+    { finish_registration: email },
+    FINISH_REGISTRATION_TIMEOUT_MS,
+  );
 }
 
 /** One registered face photo, as the detector's `list_faces` returns it. */
@@ -1083,7 +1111,11 @@ export async function getFramePose(
 ): Promise<PoseValue> {
   if (isDevMode()) return devFramePose(frame);
 
-  const pif = await conn.robotClient.getPose(frame, "world", []);
+  const pif = await withTimeout(
+    conn.robotClient.getPose(frame, "world", []),
+    MACHINE_CALL_TIMEOUT_MS,
+    `getPose ${frame}`,
+  );
   const p = pif.pose;
   if (!p) throw new Error(`no pose returned for ${frame}`);
   // Rounded at the source so the page can serialize once and use that single

@@ -1,28 +1,13 @@
+import { withTimeout } from "./timeout";
 import { connectToViam, type ViamConnection } from "./viamClient";
+
+// Lives in ./timeout so viamClient can use it without importing this module,
+// which imports viamClient.
+export { withTimeout };
 
 // Upper bound on a single dial. Without this, a stuck SDK signaling dial would
 // wedge in the pool as a promise that never settles, blocking recovery.
 export const DIAL_TIMEOUT_MS = 10_000;
-
-/**
- * Reject if `p` doesn't settle within `ms`. The timer is always cleared once
- * `p` settles, so a winning promise doesn't leave a dangling timeout alive
- * until `ms` elapses (this runs on every heartbeat/dial).
- */
-export function withTimeout<T>(
-  p: Promise<T>,
-  ms: number,
-  label: string
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<T>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${ms}ms`)),
-      ms
-    );
-  });
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
-}
 
 /**
  * Fire-and-forget teardown of a (possibly zombie) channel. Awaiting a stuck

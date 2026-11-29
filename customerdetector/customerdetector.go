@@ -7,6 +7,7 @@ package customerdetector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -117,6 +118,7 @@ type customerDetector struct {
 	visionName          string
 
 	mu        sync.RWMutex
+	saveMu    sync.Mutex                 // serialises saveCustomers; taken before mu
 	customers map[string]*customerRecord // keyed by email
 	// pendingNames holds the name given with each staged registration,
 	// keyed by email, until finish_registration commits it.
@@ -204,8 +206,12 @@ func newCustomerDetector(
 	}
 	cd.closeCtx, cd.closeCancel = context.WithCancel(context.Background())
 
+	// Starting empty would let the next enrolment overwrite the file and erase
+	// every other customer's name and order history, so an unreadable file
+	// keeps the service down until an operator repairs or removes it.
 	if err := cd.loadCustomers(); err != nil {
-		logger.Warnf("failed to load existing customers: %v", err)
+		cd.closeCancel()
+		return nil, err
 	}
 
 	return cd, nil
@@ -795,28 +801,66 @@ func (cd *customerDetector) customersFilePath() string {
 	return filepath.Join(cd.dataDir, "customers.json")
 }
 
+// loadCustomers reads customers.json. A missing file is an empty store; a file
+// that exists but cannot be read or parsed is an error.
 func (cd *customerDetector) loadCustomers() error {
-	data, err := os.ReadFile(cd.customersFilePath())
-	if os.IsNotExist(err) {
+	path := cd.customersFilePath()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("reading customer records %s: %w", path, err)
 	}
 
+	customers := make(map[string]*customerRecord)
+	if err := json.Unmarshal(data, &customers); err != nil {
+		return fmt.Errorf("parsing customer records %s (repair or move it aside to start empty): %w", path, err)
+	}
 	cd.mu.Lock()
 	defer cd.mu.Unlock()
-	return json.Unmarshal(data, &cd.customers)
+	cd.customers = customers
+	return nil
 }
 
+// saveCustomers writes customers.json through a synced temp file and a rename,
+// so a crash or power loss mid-write leaves the previous file intact rather
+// than a truncated one. saveMu orders whole saves: without it, two saves could
+// encode in one order and land on disk in the other, leaving the older
+// snapshot in place.
 func (cd *customerDetector) saveCustomers() error {
+	cd.saveMu.Lock()
+	defer cd.saveMu.Unlock()
+
 	cd.mu.RLock()
 	data, err := json.MarshalIndent(cd.customers, "", "  ")
 	cd.mu.RUnlock()
 	if err != nil {
-		return err
+		return fmt.Errorf("encoding customer records: %w", err)
 	}
-	return os.WriteFile(cd.customersFilePath(), data, 0o644)
+
+	path := cd.customersFilePath()
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("writing customer records: %w", err)
+	}
+	// A no-op once the rename below has moved the file into place.
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("writing customer records: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("writing customer records: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("writing customer records: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("writing customer records: %w", err)
+	}
+	return nil
 }
 
 // Status reports who is at the camera and their frequent orders; a miss is

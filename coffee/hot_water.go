@@ -313,7 +313,7 @@ func (s *beanjaminCoffee) hotWaterTurnedTo(
 		}
 	}
 	reached := fromDeg
-	if actual, err := s.arm.CurrentInputs(context.WithoutCancel(ctx)); err != nil {
+	if actual, err := s.arm.CurrentInputs(ctx); err != nil {
 		s.logger.Warnf("could not read the arm to locate the hot water lever after a failed turn, assuming %.1f°: %v", fromDeg, err)
 	} else {
 		reached = nearestTheta(actual, positions, thetaOf, fromDeg)

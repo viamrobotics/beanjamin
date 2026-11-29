@@ -1396,6 +1396,8 @@ Otherwise: `{"recognized": false}`.
 
 Customer records (name, email, image directory, order history) are persisted to `<data_dir>/customers.json`. Order history is capped at the most recent 50 entries per customer. Face images are stored under `<data_dir>/known_faces/<email>/` — one subdirectory per customer, which is the directory structure the face-identification vision service expects. Unconfirmed captures are staged under `<data_dir>/pending_faces/` and never reach `known_faces` unless `finish_registration` is called. Registering the same customer multiple times adds additional face samples, improving recognition accuracy.
 
+`customers.json` is replaced atomically on every write (temp file, `fsync`, rename), so a crash or power loss leaves the previous version in place. If the file exists but cannot be read or parsed, the service refuses to start rather than starting empty, since the next enrolment would otherwise overwrite every other customer's record. To recover, repair the JSON, or move the file aside to start with no customers (the face photos under `known_faces` are kept either way).
+
 ---
 
 ## Model: `viam:beanjamin:crm`

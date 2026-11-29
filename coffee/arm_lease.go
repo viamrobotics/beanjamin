@@ -99,15 +99,16 @@ func (l *armLease) unpause() bool {
 	return was
 }
 
-// shutdown refuses every later claim and cancels whoever holds the arm. Close
-// calls it.
-func (l *armLease) shutdown() {
+// shutdown refuses every later claim and cancels whoever holds the arm, and
+// reports whether anyone did. Close calls it.
+func (l *armLease) shutdown() (held bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.closed = true
 	if l.cancelFunc != nil {
 		l.cancelFunc()
 	}
+	return l.holder != ""
 }
 
 // isPaused reports whether automated work is held back until proceed.

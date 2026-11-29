@@ -210,8 +210,8 @@ func (s *beanjaminCoffee) closeDoor(ctx, cancelCtx context.Context) error {
 // would leave the world model claiming a physical obstacle is somewhere it is not.
 // Falls back to fallbackDeg (the sweep's start) if the arm cannot be read.
 func (s *beanjaminCoffee) doorThetaFromArm(ctx context.Context, positions [][]referenceframe.Input, thetaOf []float64, fallbackDeg float64) float64 {
-	// Reached on an aborted move, so ctx is usually already cancelled.
-	actual, err := s.arm.CurrentInputs(context.WithoutCancel(ctx))
+	// ctx is recoverFrom's bounded recovery context, live even after an abort.
+	actual, err := s.arm.CurrentInputs(ctx)
 	if err != nil {
 		s.logger.Warnf("could not read arm to locate the door after a failed sweep, assuming θ=%.0f: %v", fallbackDeg, err)
 		return fallbackDeg
