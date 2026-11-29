@@ -87,7 +87,7 @@ func (s *beanjaminCoffee) grabHolding(ctx context.Context, item string) error {
 	if _, err := s.gripper.Grab(ctx, nil); err != nil {
 		return fmt.Errorf("grab: %w", err)
 	}
-	if err := sleepCtx(ctx, gripperPause, "grab "+item); err != nil {
+	if err := s.sleepCtx(ctx, gripperPause, "grab "+item); err != nil {
 		return err
 	}
 	pos, err := s.gripperPos(ctx)
@@ -117,7 +117,7 @@ func (s *beanjaminCoffee) openUntilOpen(ctx context.Context) error {
 	deadline := time.Now().Add(s.gripperOpenTimeout())
 	for {
 		select {
-		case <-time.After(gripperPause):
+		case <-s.after(gripperPause):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -150,7 +150,7 @@ func (s *beanjaminCoffee) normalizeGripperAtStart(ctx context.Context) error {
 	if _, err := s.gripper.Grab(ctx, nil); err != nil {
 		return fmt.Errorf("normalize gripper: close: %w", err)
 	}
-	time.Sleep(gripperPause)
+	<-s.after(gripperPause)
 	if pos, err = s.gripperPos(ctx); err != nil {
 		return err
 	}

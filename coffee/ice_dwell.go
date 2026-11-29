@@ -322,10 +322,8 @@ func (s *beanjaminCoffee) waitOrCancel(ctx, cancelCtx context.Context, d time.Du
 	if d <= 0 {
 		return nil
 	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
 	select {
-	case <-timer.C:
+	case <-s.after(d):
 	case <-ctx.Done():
 		return fmt.Errorf("cancelled during ice dispense: %w", ctx.Err())
 	case <-cancelCtx.Done():

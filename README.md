@@ -289,7 +289,7 @@ The save request includes a `tags` entry with the order UUID — this is what li
 | `lock_overshoot_degs`      | float  | No       | Extra rotation applied to the `coffee_locked_final` lock pivot, unwound back onto the authored angle within the same planned trajectory. The claws slip on the portafilter handle once the bayonet is under load, so the arm has to over-rotate for the filter to seat; the unwind re-zeroes the grip, since a seated filter out-holds the claws and the handle slides back through them. Defaults to 0 (no overshoot) — tune it on the machine. |
 | `filter_released_grip_relative_pose` | object | **Yes** | Where `release_filter` backs the open claws off the locked portafilter, and where `grab_filter` lines up before closing back in: the `grip-point` pose relative to the `portafilter-handle` frame, in the same form and axes as `coffee_locked_final_grip_relative_pose`. Derived from the filter switch's `coffee_locked_final` the same way, so the claws switch carries no `filter_released`. |
 | `coffee_locked_final_grip_relative_pose` | object | **Yes** | Where `grab_filter` closes the claws on the locked portafilter, as the `grip-point` pose relative to the `portafilter-handle` frame (`x`/`y`/`z` in mm and `o_x`/`o_y`/`o_z`/`theta` in degrees, all in the handle's own axes). The re-grab pose is derived from it and the filter switch's `coffee_locked_final`, so re-teaching the lock pose moves the re-grab with it; the claws switch carries no `coffee_locked_final`. Requires a `portafilter-handle` frame under the `filter` frame. |
-| `save_motion_requests_dir` | string | No       | Directory to save debugging payloads. Each plan writes a single request+response JSON (RDK's `WriteRequestAndResponseToFile`; readable back with `ReadRequestAndResponseFromFile`, and the response is absent when planning failed), nested under `tag=<order-id>/tag=step_<step>/tag=motion_<move\|pivot\|circular\|carry>/tag=planning_<success\|failure>/`. When this directory is a Viam data-synced capture dir, the data manager reads those `tag=` segments and tags each uploaded file, so plans are searchable on the data page by order, step, motion type, and planning outcome — and a failed order's Slack notification deep-links to that order's plan requests (which the reader can narrow to `planning_failure` or a specific step). Also writes a `visualization_snapshot_<timestamp>_<cup\|glass>.pb.gz` snapshot on each cup/glass observation: the whole frame system resolved at the joint configuration the arm held when the photo was taken, plus every detection's point cloud (as captured, anchored at the camera's world pose) and the world-frame bounding box the grasp was derived from. Drag the file onto a [visualization](https://github.com/viamrobotics/visualization) viewer to replay the observation — the `visualization_snapshot` prefix is what its drag-and-drop loader keys off. |
+| `save_motion_requests_dir` | string | No       | Directory to save debugging payloads. Each plan writes a single request+response JSON (RDK's `WriteRequestAndResponseToFile`; readable back with `ReadRequestAndResponseFromFile`, and the response is absent when planning failed), nested under `tag=<order-id>/tag=step_<step>/tag=motion_<move\|pivot\|circular\|carry>/tag=planning_<success\|failure>/`. When this directory is a Viam data-synced capture dir, the data manager reads those `tag=` segments and tags each uploaded file, so plans are searchable on the data page by order, step, motion type, and planning outcome — and a failed order's Slack notification deep-links to that order's plan requests (which the reader can narrow to `planning_failure` or a specific step). Also writes a `visualization_snapshot_<timestamp>_<cup\|glass>.pb.gz` snapshot on each cup/glass observation: the whole frame system resolved at the joint configuration the arm held when the photo was taken, plus every detection's point cloud (as captured, anchored at the camera's world pose) and the world-frame bounding box the grasp was derived from. Drag the file onto a [visualization](https://github.com/viamrobotics/visualization) viewer to replay the observation — the `visualization_snapshot` prefix is what its drag-and-drop loader keys off. Each order also saves an `<timestamp>_order_recording.json` under its `tag=<order-id>` directory, which `beanjamin-cli replay` runs again on newer code (see [Replay an order on new code](#replay-an-order-on-new-code)). |
 | `order_sensor_name`        | string | No       | Name of a `viam:beanjamin:order-sensor` sensor to notify when each order attempt completes (must appear in **depends_on**). |
 | `issue_sensor_name`        | string | No       | Name of a `viam:beanjamin:order-issue-sensor` that captures customer issue reports from `report_issue` (must appear in **depends_on**). The fleet dashboard reads it as `order-issues`. Unset, `report_issue` is refused and the kiosk hides its report button. |
 | `usage_sensor_name`        | string | No       | Name of a single sensor whose per-key counters are updated through the brew lifecycle: `<beans>_grinds` (one per grinder, e.g. `regular_grinds`, `decaf_grinds`), `water_used`, `cleaner_pucks`, `ice_dispenses`, `ice_dispense_timeouts`, `ice_shadow_disagreements`, `drip_tray_brews`, `espresso_cups_used`, `mugs_used`, `latte_glasses_used`, and `successful_consecutive_orders`. See "Usage sensor" below. |
@@ -1799,6 +1799,72 @@ permission look alike from the outside. The command turns that into a
 `no data found for order <id>` error rather than reporting success, and leaves no
 directory behind. A truncated order ID looks identical from the outside, so check
 it is a full UUID (8-4-4-4-**12**) first.
+
+### Replay an order on new code
+
+While `save_motion_requests_dir` is set, the coffee service also saves one
+**order recording** per order, `<timestamp>_order_recording.json`, under the
+order's `tag=<order-id>` directory, so `fetch-order` downloads it with the
+plans. It holds everything the order read from the cell that can't be worked
+out offline:
+
+- the order, the coffee service's config, the frame system service's config,
+  the arm's joints, the fridge door and hot water lever angles, and the serving
+  slot counters at the start;
+- every pose of every pose switch;
+- each vision service's answers (cup, glass and mug point clouds, delivery-slot
+  detections) in call order;
+- where the gripper's jaws settled after each Open and each Grab;
+- whether the delivery cart was docked;
+- the goal of every motion the order planned, and how the order ended.
+
+`replay` runs the order again on the code you have checked out. The arm and
+gripper are fakes that move at once, every timed wait (brew, grind, gripper
+pauses, retries) is skipped, and the outputs (speech, Slack, clips, sensors) are
+off. The real brew cycle runs and plans every motion. A replay passes when the
+order completes. It also lists where the replay's motions differ from the
+recorded ones (a different motion, or a goal more than 0.5 mm / 0.5° away), and
+any input it had to make up, such as a gripper Grab the recording doesn't have.
+None of those fail it.
+
+```bash
+make fetch-order ORDER=<order-id>
+make replay RECORDING=<order-id>            # a recording file or an order directory
+go run ./cmd/cli replay -motions -save-plans /tmp/replay <order-id>
+```
+
+| Flag            | Description |
+| --------------- | ----------- |
+| `-save-plans`   | Save the replay's plan requests (and detection snapshots) here, as `save_motion_requests_dir` does, to compare with the recorded ones. |
+| `-config-patch` | JSON file of coffee config attributes merged over the recorded ones, e.g. a field the recording predates or a tuning to try. |
+| `-motions`      | List every motion the replay planned and whether it planned. |
+| `-v`            | Print the order's logs. |
+
+Things replay can't reproduce:
+
+- **Vision is what the camera saw at the recorded poses.** If the code moves
+  where the arm looks, it still gets the point clouds taken from the old poses.
+- **The ice dwell isn't replayed.** It watches the glass fill in real time, so
+  a replay dispenses for the fixed `ice_dispense_sec` instead (instantly).
+- **An order that started from a stranded scene** (an item still held, a
+  locked filter, a staged glass left by an earlier fault) can't be replayed:
+  the recording only holds the frame system a clean start reads.
+
+#### Replay tests
+
+Recordings in `coffee/testdata/replays/` are a regression suite: each must
+still complete on the current code. Add one per drink type you want covered,
+with the customer's name, email and spoken lines removed:
+
+```bash
+go run ./cmd/cli replay-add -name iced_latte_oat <order-id>
+make replay-test            # go test -tags replay -run TestReplayCorpus ./coffee
+```
+
+A full order plans for a few minutes, so these run only under the `replay`
+build tag, not in `make test`. When a change is meant to alter motions, the
+drift lines show by how much. When it needs a config field a recording
+predates, give the field through `-config-patch` or add a fresh recording.
 
 ### Brightness shadow
 

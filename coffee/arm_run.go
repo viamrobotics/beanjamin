@@ -260,7 +260,7 @@ func (s *beanjaminCoffee) runMove(ctx context.Context, m move) error {
 			return err
 		}
 	}
-	return sleepCtx(ctx, m.sleep, m.name)
+	return s.sleepCtx(ctx, m.sleep, m.name)
 }
 
 func (s *beanjaminCoffee) runTrajectory(ctx context.Context, m move) error {

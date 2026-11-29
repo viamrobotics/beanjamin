@@ -344,7 +344,7 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		s.recoverToObserve(ctx, cancelCtx, t, true)
 		return fmt.Errorf("open gripper for grab: %w", err)
 	}
-	time.Sleep(gripperPause)
+	<-s.after(gripperPause)
 
 	if err := s.executePlan(ctx, grabPlan, speedSlow); err != nil {
 		s.recoverToObserve(ctx, cancelCtx, t, true)
@@ -376,7 +376,7 @@ func (s *beanjaminCoffee) recoverToObserve(ctx, cancelCtx context.Context, t *pi
 		if _, err := s.gripper.Grab(ctx, nil); err != nil {
 			logger.Warnf("dynamic %s pickup: recover: close gripper: %v", t.label, err)
 		}
-		time.Sleep(gripperPause)
+		<-s.after(gripperPause)
 	}
 
 	observeStep := Step{PoseName: t.observeHomePose, PoseSwitch: t.observeSw}
@@ -407,7 +407,7 @@ func (s *beanjaminCoffee) announceAndWaitForRetry(ctx, cancelCtx context.Context
 		logger.Warnf("dynamic %s pickup: announcement failed: %v", t.label, sayErr)
 	}
 	select {
-	case <-time.After(noItemRetryDelay):
+	case <-s.after(noItemRetryDelay):
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("dynamic_%s_pickup: cancelled during retry wait: %w", t.label, ctx.Err())
