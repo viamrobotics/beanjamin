@@ -105,6 +105,16 @@ func (s *beanjaminCoffee) placeHeldInCart(ctx, cancelCtx context.Context, slot d
 }
 
 func (s *beanjaminCoffee) waitForCart(ctx context.Context, orderID string) bool {
+	if s.replay != nil {
+		return s.replay.cartDocked()
+	}
+	docked := s.pollForCart(ctx, orderID)
+	s.recorder.noteCartDocked(docked)
+	return docked
+}
+
+// pollForCart is waitForCart on a machine.
+func (s *beanjaminCoffee) pollForCart(ctx context.Context, orderID string) bool {
 	timeout := s.deliveryHeartbeatTimeout()
 	deadline := time.Now().Add(s.deliveryCartWait())
 	for {
@@ -146,7 +156,7 @@ func (s *beanjaminCoffee) findDeliverySlot(ctx, cancelCtx context.Context, searc
 		select {
 		case <-ctx.Done():
 			return deliverySlot{}, false, ctx.Err()
-		case <-time.After(deliverySlotRetryPause):
+		case <-s.after(deliverySlotRetryPause):
 		}
 	}
 }

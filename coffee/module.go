@@ -91,6 +91,9 @@ type beanjaminCoffee struct {
 	dirtyContainerSlot    *persistedUint
 	chocolateLever        *persistedUint
 	nextMugHook           *persistedUint
+	recorder              *orderRecorder
+	replay                *replayInputs
+	skipWaits             bool
 	slotDisplays          *slotDisplays
 }
 
@@ -349,6 +352,10 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		}
 		s.machineActivity = newMachineActivityStore(logger)
 		go s.keepAliveLoop(window)
+	}
+
+	if conf.SaveMotionRequestsDir != "" {
+		s.installRecorder()
 	}
 
 	s.slotDisplays = newSlotDisplays(deps, conf.ServingSlotDisplays, logger)
