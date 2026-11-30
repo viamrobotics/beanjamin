@@ -39,7 +39,7 @@ const observeDedupMm = 40.0
 const surfaceRestClearanceMm = 1.0
 
 func (s *beanjaminCoffee) gripperWorldPoint(ctx context.Context) (r3.Vector, error) {
-	fs, fsInputs, err := s.currentInputs(ctx)
+	fs, fsInputs, err := s.armOnlyInputs(ctx)
 	if err != nil {
 		return r3.Vector{}, err
 	}
@@ -148,7 +148,7 @@ func (s *beanjaminCoffee) observeVantage(ctx context.Context, t *pickupTarget) (
 		return nil, nil
 	}
 
-	fs, fsInputs, err := s.currentInputs(ctx)
+	fs, fsInputs, err := s.armOnlyInputs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +285,7 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		componentName: gripPoint,
 	}
 
-	_, fsInputs, err := s.currentInputs(ctx)
+	_, fsInputs, err := s.armOnlyInputs(ctx)
 	if err != nil {
 		return err
 	}

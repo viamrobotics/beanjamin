@@ -157,7 +157,7 @@ func (s *beanjaminCoffee) recordedMotion(r *armRun, build motionBuilder) (*motio
 func (s *beanjaminCoffee) runMotionNow(ctx, cancelCtx context.Context, pause time.Duration, build motionBuilder) error {
 	ctx, done := mergedCancelContext(ctx, cancelCtx)
 	defer done()
-	_, inputs, err := s.currentInputs(ctx)
+	_, inputs, err := s.armOnlyInputs(ctx)
 	if err != nil {
 		return err
 	}
@@ -337,10 +337,10 @@ const (
 	planGoalTolDegs = 1.0
 )
 
-// planShortOfGoal reports a plan that stops short of req's final goal, as one
-// whose deadline expired between goals does. It looks at where the plan ends
-// rather than at its meta, whose counts PlanMotionSequence sums over every
-// attempt at the request.
+// planShortOfGoal reports a plan that does not end within planGoalTolMm and
+// planGoalTolDegs of req's final goal. It looks at where the plan ends rather
+// than at its meta, whose counts PlanMotionSequence sums over every attempt at
+// the request.
 func planShortOfGoal(req *armplanning.PlanRequest, plan motionplan.Plan) error {
 	if plan == nil {
 		return errors.New("no plan")

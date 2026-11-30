@@ -1,7 +1,6 @@
 package coffee
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -39,29 +38,14 @@ func TestWithPlanTimeout(t *testing.T) {
 	})
 }
 
-func TestIncompletePlanErr(t *testing.T) {
-	tests := []struct {
-		name    string
-		meta    *armplanning.PlanMeta
-		goals   int
-		wantErr bool
-	}{
-		{name: "all goals solved", meta: &armplanning.PlanMeta{GoalsProcessed: 3}, goals: 3},
-		{name: "no goals requested", meta: &armplanning.PlanMeta{}, goals: 0},
-		{name: "nil meta", meta: nil, goals: 3},
-		{name: "prefix of a multi-goal plan", meta: &armplanning.PlanMeta{GoalsProcessed: 2}, goals: 5, wantErr: true},
-		{name: "nothing solved", meta: &armplanning.PlanMeta{}, goals: 1, wantErr: true},
+func TestWithPlanTimeoutRefusesPartialPlans(t *testing.T) {
+	asked := armplanning.NewBasicPlannerOptions()
+	asked.ReturnPartialPlan = true
+	if withPlanTimeout(asked).ReturnPartialPlan {
+		t.Error("withPlanTimeout kept ReturnPartialPlan; PlanMotion would then return a plan short of its goals with a nil error")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := incompletePlanErr(tt.meta, tt.goals)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("incompletePlanErr = %v, wantErr %v", err, tt.wantErr)
-			}
-			if err != nil && !strings.Contains(err.Error(), "goals") {
-				t.Errorf("error %q should name how many goals were solved", err)
-			}
-		})
+	if withPlanTimeout(nil).ReturnPartialPlan {
+		t.Error("withPlanTimeout(nil) set ReturnPartialPlan")
 	}
 }
 

@@ -66,23 +66,8 @@ func withPlanTimeout(opts *armplanning.PlannerOptions) *armplanning.PlannerOptio
 		opts = armplanning.NewBasicPlannerOptions()
 	}
 	opts.Timeout = motionPlanTimeout.Seconds()
+	opts.ReturnPartialPlan = false
 	return opts
-}
-
-// incompletePlanErr reports a plan covering only a prefix of the requested goals.
-// armplanning returns one of those with a *nil* error when its deadline expires
-// between goals, so without this check a timed-out multi-waypoint plan (pivot,
-// circular) would execute as though complete and stop the arm short of the pose
-// the next step assumes it reached.
-func incompletePlanErr(meta *armplanning.PlanMeta, goals int) error {
-	if meta == nil {
-		return nil
-	}
-	if meta.GoalsProcessed >= goals {
-		return nil
-	}
-	return fmt.Errorf("planner solved %d of %d goals before the %s timeout",
-		meta.GoalsProcessed, goals, motionPlanTimeout)
 }
 
 func planDuration(meta *armplanning.PlanMeta) time.Duration {
@@ -97,9 +82,6 @@ func (s *beanjaminCoffee) planMotion(ctx context.Context, req *armplanning.PlanR
 	req.PlannerOptions = withPlanTimeout(req.PlannerOptions)
 
 	plan, meta, err := armplanning.PlanMotion(ctx, logger, req)
-	if err == nil {
-		err = incompletePlanErr(meta, len(req.Goals))
-	}
 	s.savePlanRequestAndResponse(req, plan, label, err)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%s, after %s): %w", errMotionPlanning, label, planDuration(meta), err)
@@ -197,7 +179,7 @@ func (s *beanjaminCoffee) fetchPose(ctx context.Context, sw toggleswitch.Switch,
 	return &poseData{pose: pose, refFrame: refFrame, componentName: componentName}, nil
 }
 
-func (s *beanjaminCoffee) currentInputs(ctx context.Context) (*referenceframe.FrameSystem, referenceframe.FrameSystemInputs, error) {
+func (s *beanjaminCoffee) armOnlyInputs(ctx context.Context) (*referenceframe.FrameSystem, referenceframe.FrameSystemInputs, error) {
 	if err := s.settle(); err != nil {
 		return nil, nil, err
 	}
@@ -224,7 +206,7 @@ func (s *beanjaminCoffee) expectedInputs(ctx context.Context) (referenceframe.Fr
 	if inputs := s.scene().inputs; inputs != nil {
 		return inputs, nil
 	}
-	_, inputs, err := s.currentInputs(ctx)
+	_, inputs, err := s.armOnlyInputs(ctx)
 	return inputs, err
 }
 
