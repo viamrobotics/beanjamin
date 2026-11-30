@@ -127,7 +127,7 @@ func (s *beanjaminCoffee) gripHotWaterLever(ctx, cancelCtx context.Context, acti
 	}
 	if err := s.moveToRawPose(ctx,
 		&poseData{pose: hotWaterStandoff(grip), refFrame: referenceframe.World, componentName: frameGripPoint},
-		nil, nil, nil); err != nil {
+		nil, nil, speedArmDefault); err != nil {
 		return nil, fmt.Errorf("approach the hot water lever: %w", err)
 	}
 	if s.gripper != nil {
@@ -137,7 +137,7 @@ func (s *beanjaminCoffee) gripHotWaterLever(ctx, cancelCtx context.Context, acti
 	}
 	if err := s.moveToRawPose(ctx,
 		&poseData{pose: grip, refFrame: referenceframe.World, componentName: frameGripPoint},
-		defaultApproachConstraint, l.collisions, s.slowMoveOptions()); err != nil {
+		defaultApproachConstraint, l.collisions, speedSlow); err != nil {
 		return nil, fmt.Errorf("slide onto the hot water lever: %w", err)
 	}
 	if s.gripper != nil {
@@ -189,7 +189,7 @@ func (l *hotWaterLever) turnTo(toDeg float64) error {
 					StartState:  armplanning.NewPlanState(nil, start),
 					Constraints: buildConstraints(doorSweepConstraint, l.collisions),
 				},
-				speed: s.slowMoveOptions(),
+				speed: speedSlow,
 			}, nil
 		}); err != nil {
 			return fmt.Errorf("%s step θ=%.1f: %w", l.action, theta, err)
@@ -214,7 +214,7 @@ func (l *hotWaterLever) release() error {
 	}
 	if err := s.moveToRawPose(l.ctx,
 		&poseData{pose: hotWaterStandoff(grip), refFrame: referenceframe.World, componentName: frameGripPoint},
-		defaultApproachConstraint, l.collisions, nil); err != nil {
+		defaultApproachConstraint, l.collisions, speedArmDefault); err != nil {
 		return fmt.Errorf("back off the hot water lever: %w", err)
 	}
 	if s.gripper != nil {

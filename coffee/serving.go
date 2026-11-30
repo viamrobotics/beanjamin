@@ -139,9 +139,9 @@ func (s *beanjaminCoffee) tryDropCupInSlot(ctx context.Context, area placementAr
 	logger.Infof("shelf placement: slot (x=%.1f, y=%.1f) drop_pose=%v approach_pose=%v retreat_pose=%v",
 		tileWorld.X, tileWorld.Y, dropPose, approachPose, retreatPose)
 
-	carry := func() error { return s.moveToRawPose(ctx, approachPD, nil, nil, nil) }
+	carry := func() error { return s.moveToRawPose(ctx, approachPD, nil, nil, speedArmDefault) }
 	if contents == heldFilled {
-		carry = func() error { return s.carryHeldLevel(ctx, approachPD, nil, s.spillagePreventionMoveOptions()) }
+		carry = func() error { return s.carryHeldLevel(ctx, approachPD, nil, speedSpillagePrevention) }
 	}
 	if err := carry(); err != nil {
 		return fmt.Errorf("approach slot (x=%.1f, y=%.1f): %w", tileWorld.X, tileWorld.Y, err)
@@ -150,9 +150,9 @@ func (s *beanjaminCoffee) tryDropCupInSlot(ctx context.Context, area placementAr
 	descentCollisions := append([]AllowedCollision{}, s.scene().heldItemSurfaceCollisions(area.surfaceCollisions)...)
 	descentCollisions = append(descentCollisions, s.areaShieldCollisions(area.shieldFrame)...)
 
-	descentSpeed := s.slowMoveOptions()
+	descentSpeed := speedSlow
 	if contents == heldFilled {
-		descentSpeed = s.spillagePreventionMoveOptions()
+		descentSpeed = speedSpillagePrevention
 	}
 	if err := s.moveToRawPose(ctx, dropPD, defaultApproachConstraint, descentCollisions, descentSpeed); err != nil {
 		return fmt.Errorf("descend into slot (x=%.1f, y=%.1f): %w", tileWorld.X, tileWorld.Y, err)
@@ -163,7 +163,7 @@ func (s *beanjaminCoffee) tryDropCupInSlot(ctx context.Context, area placementAr
 	}
 	s.detachHeldGeometry()
 
-	if err := s.moveToRawPose(ctx, retreatPD, defaultApproachConstraint, s.areaShieldCollisions(area.shieldFrame), nil); err != nil {
+	if err := s.moveToRawPose(ctx, retreatPD, defaultApproachConstraint, s.areaShieldCollisions(area.shieldFrame), speedArmDefault); err != nil {
 		return afterCommit(fmt.Errorf("retreat after releasing cup (slot x=%.1f, y=%.1f): %w", tileWorld.X, tileWorld.Y, err))
 	}
 

@@ -241,7 +241,7 @@ func (s *beanjaminCoffee) flushChunk() error {
 				name:      op.motion.name,
 				positions: all,
 				start:     joinedFrom,
-				speed:     buildMoveOptions(op.motion.speed),
+				speed:     buildMoveOptions(s.moveOptions(op.motion.speed)),
 				repeatFor: op.motion.repeatFor,
 				sleep:     op.pause,
 				scene:     op.scene,

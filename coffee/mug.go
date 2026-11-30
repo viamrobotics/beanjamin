@@ -9,7 +9,7 @@ const stagedMugFrameName = "staged-mug"
 
 func (s *beanjaminCoffee) slideMugToWater(ctx, cancelCtx context.Context) error {
 	step := Step{PoseName: clawPoseMugReadyForWater, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
-		MoveOptions: s.spillagePreventionMoveOptions(), AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions)}
+		Speed: speedSpillagePrevention, AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions)}
 	if err := s.executeStep(ctx, cancelCtx, step); err != nil {
 		return fmt.Errorf("slide_mug_to_water: %w", err)
 	}
@@ -49,7 +49,7 @@ func (s *beanjaminCoffee) regrabMugAtWater(ctx, cancelCtx context.Context) error
 		return fmt.Errorf("regrab_mug_at_water: %w", err)
 	}
 	grabStep := Step{PoseName: clawPoseMugReadyForWater, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
-		MoveOptions: s.slowMoveOptions(), AllowedCollisions: s.scene().stagedGrabCollisions(stagedMug)}
+		Speed: speedSlow, AllowedCollisions: s.scene().stagedGrabCollisions(stagedMug)}
 	if err := s.executeStep(ctx, cancelCtx, grabStep); err != nil {
 		return fmt.Errorf("regrab_mug_at_water: %w", err)
 	}
@@ -60,7 +60,7 @@ func (s *beanjaminCoffee) regrabMugAtWater(ctx, cancelCtx context.Context) error
 		s.activeOrderLogger().Warnf("regrab_mug_at_water: reattach mug geometry failed, continuing untracked: %v", err)
 	}
 	retreatStep := Step{PoseName: clawPoseMugWaterApproach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
-		MoveOptions: s.spillagePreventionMoveOptions(), AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions)}
+		Speed: speedSpillagePrevention, AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions)}
 	if err := s.executeStep(ctx, cancelCtx, retreatStep); err != nil {
 		return fmt.Errorf("regrab_mug_at_water: %w", err)
 	}

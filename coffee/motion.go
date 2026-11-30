@@ -126,6 +126,19 @@ const (
 	defaultSlowMovementAccDegsPerSec2 = 25.0
 )
 
+func (s *beanjaminCoffee) moveOptions(speed moveSpeed) *StepMoveOptions {
+	switch speed {
+	case speedSlow:
+		return s.slowMoveOptions()
+	case speedSpillagePrevention:
+		return s.spillagePreventionMoveOptions()
+	case speedPour:
+		return s.pourMoveOptions()
+	default:
+		return nil
+	}
+}
+
 func (s *beanjaminCoffee) slowMoveOptions() *StepMoveOptions {
 	return &StepMoveOptions{
 		MaxVelDegsPerSec:  orDefault(s.cfg.SlowMovementVelDegsPerSec, defaultSlowMovementVelDegsPerSec),
@@ -614,10 +627,10 @@ func slugify(s string) string {
 	return b.String()
 }
 
-func (s *beanjaminCoffee) moveToRawPose(ctx context.Context, pd *poseData, lc *StepLinearConstraint, allowedCollisions []AllowedCollision, moveOpts *StepMoveOptions) error {
+func (s *beanjaminCoffee) moveToRawPose(ctx context.Context, pd *poseData, lc *StepLinearConstraint, allowedCollisions []AllowedCollision, speed moveSpeed) error {
 	return s.addMotion(ctx, context.Background(), "raw pose", chunkOp{},
 		func(start referenceframe.FrameSystemInputs) (*motionRequest, error) {
-			return s.rawMotion("raw pose", pd, lc, 0, allowedCollisions, moveOpts, start)
+			return s.rawMotion("raw pose", pd, lc, 0, allowedCollisions, speed, start)
 		})
 }
 
@@ -629,19 +642,19 @@ func (s *beanjaminCoffee) planToRawPose(
 	orientTolDegs float64,
 	allowedCollisions []AllowedCollision,
 ) (motionplan.Plan, error) {
-	m, err := s.rawMotion("raw pose", pd, lc, orientTolDegs, allowedCollisions, nil, startInputs)
+	m, err := s.rawMotion("raw pose", pd, lc, orientTolDegs, allowedCollisions, speedArmDefault, startInputs)
 	if err != nil {
 		return nil, err
 	}
 	return s.planMotion(ctx, m.req, m.label)
 }
 
-func (s *beanjaminCoffee) executePlan(ctx context.Context, plan motionplan.Plan, moveOpts *StepMoveOptions) error {
+func (s *beanjaminCoffee) executePlan(ctx context.Context, plan motionplan.Plan, speed moveSpeed) error {
 	positions, err := s.armInputs(plan, "move")
 	if err != nil {
 		return err
 	}
-	return s.arm.MoveThroughJointPositions(ctx, positions, buildMoveOptions(moveOpts), nil)
+	return s.arm.MoveThroughJointPositions(ctx, positions, buildMoveOptions(s.moveOptions(speed)), nil)
 }
 
 func (s *beanjaminCoffee) planEndArmInputs(plan motionplan.Plan) ([]referenceframe.Input, error) {
@@ -701,10 +714,10 @@ func withNoSpillOrientationConstraint(constraints *motionplan.Constraints) *moti
 	return constraints
 }
 
-func (s *beanjaminCoffee) carryHeldLevel(ctx context.Context, dest *poseData, allowedCollisions []AllowedCollision, moveOpts *StepMoveOptions) error {
+func (s *beanjaminCoffee) carryHeldLevel(ctx context.Context, dest *poseData, allowedCollisions []AllowedCollision, speed moveSpeed) error {
 	return s.addMotion(ctx, context.Background(), "carry", chunkOp{},
 		func(start referenceframe.FrameSystemInputs) (*motionRequest, error) {
-			return s.carryMotion("carry", dest, allowedCollisions, moveOpts, start)
+			return s.carryMotion("carry", dest, allowedCollisions, speed, start)
 		})
 }
 

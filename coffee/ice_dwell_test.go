@@ -51,6 +51,19 @@ func (p *recordingPin) history() []bool {
 	return append([]bool(nil), p.sets...)
 }
 
+const (
+	testIceCheckIntervalSec = 0.002
+	testIceDispenseMinSec   = 0.001
+	testIceDispenseMaxSec   = 0.5
+	testIceDispenseSec      = 0.05
+)
+
+func insteadOfRealTiming(field *float64, testValue float64) {
+	if *field == 0 {
+		*field = testValue
+	}
+}
+
 func iceTestService(t *testing.T, cfg *Config) (*beanjaminCoffee, *recordingPin) {
 	t.Helper()
 	if cfg == nil {
@@ -58,18 +71,10 @@ func iceTestService(t *testing.T, cfg *Config) (*beanjaminCoffee, *recordingPin)
 	}
 	cfg.CanServeIced = true
 	cfg.IceDispensePinName = "ice-pin"
-	if cfg.IceCheckIntervalSec == 0 {
-		cfg.IceCheckIntervalSec = 0.002
-	}
-	if cfg.IceDispenseMinSec == 0 {
-		cfg.IceDispenseMinSec = 0.001
-	}
-	if cfg.IceDispenseMaxSec == 0 {
-		cfg.IceDispenseMaxSec = 0.5
-	}
-	if cfg.IceDispenseSec == 0 {
-		cfg.IceDispenseSec = 0.05
-	}
+	insteadOfRealTiming(&cfg.IceCheckIntervalSec, testIceCheckIntervalSec)
+	insteadOfRealTiming(&cfg.IceDispenseMinSec, testIceDispenseMinSec)
+	insteadOfRealTiming(&cfg.IceDispenseMaxSec, testIceDispenseMaxSec)
+	insteadOfRealTiming(&cfg.IceDispenseSec, testIceDispenseSec)
 	brd, pin := newRecordingBoard(t)
 	return &beanjaminCoffee{
 		logger:    logging.NewTestLogger(t),

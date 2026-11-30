@@ -58,10 +58,10 @@ func (s *beanjaminCoffee) addSpice(ctx, cancelCtx context.Context, spice string)
 	return nil
 }
 
-func (s *beanjaminCoffee) rackLinearStep(pose string, moveOpts *StepMoveOptions) Step {
+func (s *beanjaminCoffee) rackLinearStep(pose string, speed moveSpeed) Step {
 	return Step{PoseName: pose, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
 		Pause: shortPause, AllowedCollisions: s.areaShieldCollisions(spiceAreaShieldFrameName),
-		MoveOptions: moveOpts}
+		Speed: speed}
 }
 
 func (s *beanjaminCoffee) setHeldSpice(spice string) {
@@ -121,7 +121,7 @@ func (s *beanjaminCoffee) fetchSpiceShaker(ctx, cancelCtx context.Context, spice
 	if err := s.openAndVerifyOpen(ctx); err != nil {
 		return fmt.Errorf("fetch_spice: open gripper: %w", err)
 	}
-	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceGrabPose(spot), nil)); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceGrabPose(spot), speedArmDefault)); err != nil {
 		return fmt.Errorf("fetch_spice: %w", err)
 	}
 	if err := s.grabAndVerifyHolding(ctx, spice+" shaker"); err != nil {
@@ -131,7 +131,7 @@ func (s *beanjaminCoffee) fetchSpiceShaker(ctx, cancelCtx context.Context, spice
 	if err := s.attachSpiceShakerGeometry(ctx); err != nil {
 		return fmt.Errorf("fetch_spice: model the %s shaker: %w", spice, err)
 	}
-	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceApproachPose(spot), s.slowMoveOptions())); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceApproachPose(spot), speedSlow)); err != nil {
 		return fmt.Errorf("fetch_spice: retreat with the %s shaker: %w", spice, err)
 	}
 	s.activeOrderLogger().Infof("fetch_spice: %s shaker in hand", spice)
@@ -143,14 +143,14 @@ func (s *beanjaminCoffee) shakeSpice(ctx, cancelCtx context.Context) error {
 		return err
 	}
 	approachStep := Step{PoseName: clawPoseSpiceShakeApproach, PoseSwitch: s.clawsSw, Pause: shortPause, NoSpill: true,
-		MoveOptions: s.slowMoveOptions()}
+		Speed: speedSlow}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("shake_spice: %w", err)
 	}
 	tiltStep := Step{PoseName: clawPoseSpiceShake, PoseSwitch: s.clawsSw, PivotFromPose: clawPoseSpiceShakeApproach, PivotDegreesPerStep: 5,
-		LinearConstraint: pourConstraint, MoveOptions: s.pourMoveOptions()}
+		LinearConstraint: pourConstraint, Speed: speedPour}
 	uprightStep := Step{PoseName: clawPoseSpiceShakeApproach, PoseSwitch: s.clawsSw, PivotFromPose: clawPoseSpiceShake, PivotDegreesPerStep: 5,
-		LinearConstraint: pourConstraint, Pause: shortPause, MoveOptions: s.slowMoveOptions()}
+		LinearConstraint: pourConstraint, Pause: shortPause, Speed: speedSlow}
 	for i := range s.spicePourCount() {
 		for _, st := range []Step{tiltStep, uprightStep} {
 			if err := s.executeStep(ctx, cancelCtx, st); err != nil {
@@ -182,11 +182,11 @@ func (s *beanjaminCoffee) returnSpiceShaker(ctx, cancelCtx context.Context) erro
 	s.activeOrderLogger().Infof("return_spice: putting the %s shaker back at the %s spot", spice, spot)
 
 	approachStep := Step{PoseName: spiceApproachPose(spot), PoseSwitch: s.clawsSw, Pause: shortPause, NoSpill: true,
-		MoveOptions: s.slowMoveOptions()}
+		Speed: speedSlow}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("return_spice: approach the rack: %w", err)
 	}
-	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceGrabPose(spot), s.slowMoveOptions())); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceGrabPose(spot), speedSlow)); err != nil {
 		return fmt.Errorf("return_spice: set the shaker on the rack: %w", err)
 	}
 	if err := s.openAndVerifyOpen(ctx); err != nil {
@@ -195,7 +195,7 @@ func (s *beanjaminCoffee) returnSpiceShaker(ctx, cancelCtx context.Context) erro
 	s.detachHeldGeometry()
 	s.setHeldSpice("")
 
-	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceApproachPose(spot), nil)); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceApproachPose(spot), speedArmDefault)); err != nil {
 		return fmt.Errorf("return_spice: retreat after releasing the shaker: %w", err)
 	}
 	if err := s.closeGripper(ctx); err != nil {

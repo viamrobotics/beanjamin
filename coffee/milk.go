@@ -61,10 +61,10 @@ func (s *beanjaminCoffee) addMilk(ctx, cancelCtx context.Context, milk string) e
 	return nil
 }
 
-func (s *beanjaminCoffee) fridgeLinearStep(pose string, moveOpts *StepMoveOptions) Step {
+func (s *beanjaminCoffee) fridgeLinearStep(pose string, speed moveSpeed) Step {
 	return Step{PoseName: pose, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
 		Pause: shortPause, AllowedCollisions: s.areaShieldCollisions(milkAreaShieldFrameName),
-		MoveOptions: moveOpts}
+		Speed: speed}
 }
 
 func (s *beanjaminCoffee) attachMilkBottleGeometry(ctx context.Context) error {
@@ -169,7 +169,7 @@ func (s *beanjaminCoffee) fetchMilkBottle(ctx, cancelCtx context.Context, milk s
 	if err := s.openAndVerifyOpen(ctx); err != nil {
 		return fmt.Errorf("fetch_milk: open gripper: %w", err)
 	}
-	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkGrabPose(spot), nil)); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkGrabPose(spot), speedArmDefault)); err != nil {
 		return fmt.Errorf("fetch_milk: %w", err)
 	}
 	if err := s.grabAndVerifyHolding(ctx, milk+" milk"); err != nil {
@@ -179,7 +179,7 @@ func (s *beanjaminCoffee) fetchMilkBottle(ctx, cancelCtx context.Context, milk s
 	if err := s.attachMilkBottleGeometry(ctx); err != nil {
 		return fmt.Errorf("fetch_milk: model the %s milk bottle: %w", milk, err)
 	}
-	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkApproachPose(spot), s.spillagePreventionMoveOptions())); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkApproachPose(spot), speedSpillagePrevention)); err != nil {
 		return fmt.Errorf("fetch_milk: retreat with the %s milk: %w", milk, err)
 	}
 	s.activeOrderLogger().Infof("fetch_milk: %s milk in hand", milk)
@@ -191,17 +191,17 @@ func (s *beanjaminCoffee) pourMilk(ctx, cancelCtx context.Context) error {
 		return err
 	}
 	approachStep := Step{PoseName: clawPoseMilkPourApproach, PoseSwitch: s.clawsSw, Pause: shortPause, NoSpill: true,
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("pour_milk: %w", err)
 	}
 	pourStep := Step{PoseName: clawPoseMilkPour, PoseSwitch: s.clawsSw, PivotFromPose: clawPoseMilkPourApproach, PivotDegreesPerStep: 5,
-		LinearConstraint: pourConstraint, MoveOptions: s.pourMoveOptions(), Pause: s.milkPourDwell()}
+		LinearConstraint: pourConstraint, Speed: speedPour, Pause: s.milkPourDwell()}
 	if err := s.executeStep(ctx, cancelCtx, pourStep); err != nil {
 		return fmt.Errorf("pour_milk: %w", err)
 	}
 	uprightStep := Step{PoseName: clawPoseMilkPourApproach, PoseSwitch: s.clawsSw, PivotFromPose: clawPoseMilkPour, PivotDegreesPerStep: 5,
-		LinearConstraint: pourConstraint, Pause: shortPause, MoveOptions: s.spillagePreventionMoveOptions()}
+		LinearConstraint: pourConstraint, Pause: shortPause, Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, uprightStep); err != nil {
 		return fmt.Errorf("pour_milk: %w", err)
 	}
@@ -229,11 +229,11 @@ func (s *beanjaminCoffee) returnMilkBottle(ctx, cancelCtx context.Context) error
 	s.activeOrderLogger().Infof("return_milk: putting the %s milk back at the %s spot", milk, spot)
 
 	approachStep := Step{PoseName: milkApproachPose(spot), PoseSwitch: s.clawsSw, Pause: shortPause, NoSpill: true,
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("return_milk: approach the shelf: %w", err)
 	}
-	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkGrabPose(spot), s.spillagePreventionMoveOptions())); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkGrabPose(spot), speedSpillagePrevention)); err != nil {
 		return fmt.Errorf("return_milk: set the bottle on the shelf: %w", err)
 	}
 	if err := s.openAndVerifyOpen(ctx); err != nil {
@@ -242,7 +242,7 @@ func (s *beanjaminCoffee) returnMilkBottle(ctx, cancelCtx context.Context) error
 	s.detachHeldGeometry()
 	s.setHeldMilk("")
 
-	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkApproachPose(spot), nil)); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkApproachPose(spot), speedArmDefault)); err != nil {
 		return fmt.Errorf("return_milk: retreat after releasing the bottle: %w", err)
 	}
 	if err := s.closeGripper(ctx); err != nil {

@@ -194,7 +194,7 @@ func (s *beanjaminCoffee) recordDoorSweep(ctx, cancelCtx context.Context, action
 
 	if err := s.moveToRawPose(ctx,
 		&poseData{pose: approachWorld, refFrame: referenceframe.World, componentName: frameGripPoint},
-		nil, nil, nil); err != nil {
+		nil, nil, speedArmDefault); err != nil {
 		return fmt.Errorf("approach handle: %w", err)
 	}
 	if s.gripper != nil {
@@ -204,7 +204,7 @@ func (s *beanjaminCoffee) recordDoorSweep(ctx, cancelCtx context.Context, action
 	}
 	if err := s.moveToRawPose(ctx,
 		&poseData{pose: graspWorld, refFrame: referenceframe.World, componentName: frameGripPoint},
-		defaultApproachConstraint, collisions, s.slowMoveOptions()); err != nil {
+		defaultApproachConstraint, collisions, speedSlow); err != nil {
 		return fmt.Errorf("move to grasp (ball center): %w", err)
 	}
 	if s.gripper != nil {
@@ -251,7 +251,7 @@ func (s *beanjaminCoffee) recordDoorSweep(ctx, cancelCtx context.Context, action
 					StartState:  armplanning.NewPlanState(nil, start),
 					Constraints: buildConstraints(doorSweepConstraint, collisions),
 				},
-				speed: s.slowMoveOptions(),
+				speed: speedSlow,
 			}, nil
 		}); err != nil {
 			return fmt.Errorf("%s step θ=%.0f: %w", action, theta, err)
@@ -276,7 +276,7 @@ func (s *beanjaminCoffee) recordDoorSweep(ctx, cancelCtx context.Context, action
 	retractWorld := geom.PoseRelativeTo(ballEnd.Point(), yawAboutWorldZ(approachRel, yawRatio*(toDeg-fromDeg)))
 	if err := s.moveToRawPose(ctx,
 		&poseData{pose: retractWorld, refFrame: referenceframe.World, componentName: frameGripPoint},
-		defaultApproachConstraint, collisions, nil); err != nil {
+		defaultApproachConstraint, collisions, speedArmDefault); err != nil {
 		return fmt.Errorf("retract: %w", err)
 	}
 	if s.gripper != nil {

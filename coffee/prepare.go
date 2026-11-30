@@ -20,13 +20,6 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 	defer span.End()
 
 	defer func() {
-		if err != nil {
-			step, _ := s.currentStep.Load().(string)
-			s.failedStep.Store(step)
-		}
-	}()
-
-	defer func() {
 		if err != nil && cancelCtx.Err() == nil {
 			s.pauseOnFault(logger, err)
 		}

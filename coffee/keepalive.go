@@ -87,9 +87,9 @@ func (s *beanjaminCoffee) purgeSteps() []Step {
 	return []Step{
 		{PoseName: filterPosePurgeApproach, PoseSwitch: s.filterSw},
 		{PoseName: filterPosePurgePress, PoseSwitch: s.filterSw, Pause: hold,
-			LinearConstraint: defaultApproachConstraint, AllowedCollisions: filterCoffeeButtonCollisions, MoveOptions: s.slowMoveOptions()},
+			LinearConstraint: defaultApproachConstraint, AllowedCollisions: filterCoffeeButtonCollisions, Speed: speedSlow},
 		{PoseName: filterPosePurgeApproach, PoseSwitch: s.filterSw,
-			LinearConstraint: defaultApproachConstraint, AllowedCollisions: filterCoffeeButtonCollisions, MoveOptions: s.slowMoveOptions()},
+			LinearConstraint: defaultApproachConstraint, AllowedCollisions: filterCoffeeButtonCollisions, Speed: speedSlow},
 		{PoseName: filterPoseHome, PoseSwitch: s.filterSw},
 	}
 }

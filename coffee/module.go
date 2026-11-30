@@ -76,7 +76,6 @@ type beanjaminCoffee struct {
 	currentStep           atomic.Value
 	run                   *armRun
 	settledScene          *sceneState
-	failedStep            atomic.Value
 	faultAlarm            *speech.FaultAlarm
 	activeLogger          atomic.Pointer[logging.Logger]
 	queue                 *order.Queue

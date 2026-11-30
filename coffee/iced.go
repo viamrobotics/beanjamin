@@ -173,7 +173,7 @@ func (s *beanjaminCoffee) grabStagedGlass(ctx, cancelCtx context.Context) error 
 		s.activeOrderLogger().Warnf("grab_staged_glass: reattach glass geometry failed, continuing untracked: %v", err)
 	}
 	retreatStep := Step{PoseName: clawPoseStagingApproach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, retreatStep); err != nil {
 		return fmt.Errorf("grab_staged_glass: %w", err)
 	}
@@ -193,7 +193,7 @@ func (s *beanjaminCoffee) moveToIceDispense(ctx, cancelCtx context.Context) erro
 		return fmt.Errorf("move_to_ice_dispense: %w", err)
 	}
 	dispenseStep := Step{PoseName: clawPoseIceMachineDispense, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
-		MoveOptions: s.slowMoveOptions()}
+		Speed: speedSlow}
 	if err := s.executeStep(ctx, cancelCtx, dispenseStep); err != nil {
 		return fmt.Errorf("move_to_ice_dispense: %w", err)
 	}
@@ -215,7 +215,7 @@ func (s *beanjaminCoffee) dispenseIce(ctx, cancelCtx context.Context) error {
 	}
 
 	retreatStep := Step{PoseName: clawPoseIceMachineApproach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, retreatStep); err != nil {
 		return fmt.Errorf("dispense_ice: %w", err)
 	}
@@ -275,12 +275,12 @@ func (s *beanjaminCoffee) checkIceLevel(ctx, _ context.Context) error {
 
 func (s *beanjaminCoffee) stageGlass(ctx, cancelCtx context.Context) error {
 	approachStep := Step{PoseName: clawPoseStagingApproach, PoseSwitch: s.clawsSw, Pause: shortPause, NoSpill: true,
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("stage_glass: %w", err)
 	}
 	placeStep := Step{PoseName: clawPoseStaging, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause, AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemStagingCollisions),
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, placeStep); err != nil {
 		return fmt.Errorf("stage_glass: %w", err)
 	}
@@ -302,17 +302,17 @@ func (s *beanjaminCoffee) stageGlass(ctx, cancelCtx context.Context) error {
 
 func (s *beanjaminCoffee) pourEspresso(ctx, cancelCtx context.Context) error {
 	approachStep := Step{PoseName: clawPosePourApproach, PoseSwitch: s.clawsSw, Pause: shortPause, NoSpill: true,
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("pour_espresso: %w", err)
 	}
 	pourStep := Step{PoseName: clawPosePour, PoseSwitch: s.clawsSw, PivotFromPose: clawPosePourApproach, PivotDegreesPerStep: 5,
-		LinearConstraint: pourConstraint, MoveOptions: s.pourMoveOptions(), Pause: pourPause}
+		LinearConstraint: pourConstraint, Speed: speedPour, Pause: pourPause}
 	if err := s.executeStep(ctx, cancelCtx, pourStep); err != nil {
 		return fmt.Errorf("pour_espresso: %w", err)
 	}
 	uprightStep := Step{PoseName: clawPosePourApproach, PoseSwitch: s.clawsSw, PivotFromPose: clawPosePour, PivotDegreesPerStep: 5,
-		LinearConstraint: pourConstraint, Pause: shortPause, MoveOptions: s.spillagePreventionMoveOptions()}
+		LinearConstraint: pourConstraint, Pause: shortPause, Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, uprightStep); err != nil {
 		return fmt.Errorf("pour_espresso: %w", err)
 	}

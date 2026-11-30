@@ -34,18 +34,17 @@ func (s *beanjaminCoffee) grindBeans(ctx, cancelCtx context.Context, beans strin
 }
 
 func (s *beanjaminCoffee) grindSteps(p grinderPoseNames, buttonCollisions []AllowedCollision) []Step {
-	slow, spill := s.slowMoveOptions(), s.spillagePreventionMoveOptions()
 	return []Step{
 		{PoseName: p.approach, PoseSwitch: s.filterSw},
 		{PoseName: p.activate, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint,
-			AllowedCollisions: buttonCollisions, MoveOptions: slow},
+			AllowedCollisions: buttonCollisions, Speed: speedSlow},
 		{PoseName: p.collect, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint,
-			AllowedCollisions: buttonCollisions, MoveOptions: slow},
+			AllowedCollisions: buttonCollisions, Speed: speedSlow},
 		{PoseName: p.collect, PoseSwitch: s.filterSw,
 			CircularRadiusMm: 8, CircularDurationSec: s.grindDurationSec(), CircularPointsPerRev: 8,
-			LinearConstraint: defaultApproachConstraint, AllowedCollisions: buttonCollisions, MoveOptions: spill},
+			LinearConstraint: defaultApproachConstraint, AllowedCollisions: buttonCollisions, Speed: speedSpillagePrevention},
 		{PoseName: p.approach, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint,
-			AllowedCollisions: buttonCollisions, MoveOptions: spill},
+			AllowedCollisions: buttonCollisions, Speed: speedSpillagePrevention},
 	}
 }
 
@@ -53,10 +52,10 @@ const tamperCarryOrientationToleranceDegs = 10.0
 
 func (s *beanjaminCoffee) tampGround(ctx, cancelCtx context.Context) error {
 	return s.runSteps(ctx, cancelCtx, "tamp_ground",
-		Step{PoseName: filterPoseTamperApproach, PoseSwitch: s.filterSw, MoveOptions: s.spillagePreventionMoveOptions(),
+		Step{PoseName: filterPoseTamperApproach, PoseSwitch: s.filterSw, Speed: speedSpillagePrevention,
 			OrientationToleranceDegs: tamperCarryOrientationToleranceDegs},
 		Step{PoseName: filterPoseTamperActivate, PoseSwitch: s.filterSw, Pause: 3000 * time.Millisecond, LinearConstraint: defaultApproachConstraint,
-			MoveOptions: s.slowMoveOptions()},
+			Speed: speedSlow},
 		Step{PoseName: filterPoseTamperApproach, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint},
 	)
 }
@@ -67,10 +66,10 @@ func (s *beanjaminCoffee) lockPortaFilter(ctx, cancelCtx context.Context) error 
 	if err := s.runSteps(ctx, cancelCtx, "lock_portafilter",
 		Step{PoseName: filterPoseCoffeeApproach, PoseSwitch: s.filterSw, OrientationToleranceDegs: coffeeApproachOrientationToleranceDegs},
 		Step{PoseName: filterPoseCoffeeIn, PoseSwitch: s.filterSw, Pause: shortPause, LinearConstraint: defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions,
-			MoveOptions: s.slowMoveOptions()},
+			Speed: speedSlow},
 		Step{PoseName: filterPoseCoffeeLockedFinal, PoseSwitch: s.filterSw, PivotFromPose: filterPoseCoffeeIn, PivotDegreesPerStep: 5,
 			PivotExtraDegrees: s.cfg.LockOvershootDegs,
-			LinearConstraint:  defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions, MoveOptions: s.slowMoveOptions()},
+			LinearConstraint:  defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions, Speed: speedSlow},
 	); err != nil {
 		return err
 	}
@@ -84,26 +83,25 @@ func (s *beanjaminCoffee) unlockPortaFilter(ctx, cancelCtx context.Context) erro
 	if err := s.unlockFilterFrame(ctx); err != nil {
 		return fmt.Errorf("unlock filter frame: %w", err)
 	}
-	slow := s.slowMoveOptions()
 	steps := []Step{
 		{PoseName: filterPoseCoffeeIn, PoseSwitch: s.filterSw, PivotFromPose: filterPoseCoffeeLockedFinal, PivotDegreesPerStep: 5,
-			LinearConstraint: defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions, MoveOptions: slow},
+			LinearConstraint: defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions, Speed: speedSlow},
 	}
 	withdraw := Step{PoseName: filterPoseCoffeeApproach, PoseSwitch: s.filterSw,
-		LinearConstraint: defaultApproachConstraint, MoveOptions: slow}
+		LinearConstraint: defaultApproachConstraint, Speed: speedSlow}
 	if s.cfg.PortafilterShakeSec > 0 {
 		for i, shakePose := range []string{filterPoseCoffeeShake, filterPoseCoffeeShakeLeft} {
 			if i > 0 {
 				steps = append(steps, Step{PoseName: filterPoseCoffeeIn, PoseSwitch: s.filterSw,
-					AllowedCollisions: coffeeBrewingCollisions, LinearConstraint: defaultApproachConstraint, MoveOptions: slow})
+					AllowedCollisions: coffeeBrewingCollisions, LinearConstraint: defaultApproachConstraint, Speed: speedSlow})
 			}
 			steps = append(steps,
 				Step{PoseName: shakePose, PoseSwitch: s.filterSw,
-					AllowedCollisions: coffeeBrewingCollisions, LinearConstraint: defaultApproachConstraint, MoveOptions: slow},
+					AllowedCollisions: coffeeBrewingCollisions, LinearConstraint: defaultApproachConstraint, Speed: speedSlow},
 				// Shake the filter laterally to dislodge the puck.
 				Step{PoseName: shakePose, PoseSwitch: s.filterSw,
 					CircularRadiusMm: 1, CircularDurationSec: s.cfg.PortafilterShakeSec, CircularPointsPerRev: 8,
-					LinearConstraint: defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions, MoveOptions: slow},
+					LinearConstraint: defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions, Speed: speedSlow},
 			)
 		}
 	} else {
@@ -117,7 +115,7 @@ func (s *beanjaminCoffee) moveGripperToPoseWithVerify(ctx, cancelCtx context.Con
 		return fmt.Errorf("open gripper: %w", err)
 	}
 	step := Step{PoseName: poseName, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: filterGrabCollisions,
-		MoveOptions: s.slowMoveOptions()}
+		Speed: speedSlow}
 	if err := s.executeStep(ctx, cancelCtx, step); err != nil {
 		return err
 	}
@@ -159,16 +157,16 @@ func (s *beanjaminCoffee) turnCoffeeButtonOn(ctx, cancelCtx context.Context) err
 	return s.runSteps(ctx, cancelCtx, "turn_coffee_button_on",
 		Step{PoseName: clawPoseCoffeeButtonApproach, PoseSwitch: s.clawsSw},
 		Step{PoseName: clawPoseCoffeeButtonOn, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: clawCoffeeButtonCollisions,
-			MoveOptions: s.slowMoveOptions()},
+			Speed: speedSlow},
 	)
 }
 
 func (s *beanjaminCoffee) turnCoffeeButtonOff(ctx, cancelCtx context.Context) error {
 	return s.runSteps(ctx, cancelCtx, "turn_coffee_button_off",
 		Step{PoseName: clawPoseCoffeeButtonOff, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: clawCoffeeButtonCollisions,
-			MoveOptions: s.slowMoveOptions()},
+			Speed: speedSlow},
 		Step{PoseName: clawPoseCoffeeButtonApproach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: clawCoffeeButtonCollisions,
-			MoveOptions: s.slowMoveOptions()},
+			Speed: speedSlow},
 	)
 }
 
@@ -267,17 +265,16 @@ func (s *beanjaminCoffee) drinkBrewTime(drink string) time.Duration {
 }
 
 func (s *beanjaminCoffee) cleanPortafilter(ctx, cancelCtx context.Context) error {
-	slow := s.slowMoveOptions()
 	if err := s.runSteps(ctx, cancelCtx, "clean_portafilter",
 		Step{PoseName: filterPoseCloseToCleaning, PoseSwitch: s.filterSw},
 		Step{PoseName: filterPoseApproachToCleaningScrapper, PoseSwitch: s.filterSw, AllowedCollisions: cleaningCollisions},
-		Step{PoseName: filterPoseCleaningScrapperActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, MoveOptions: slow},
-		Step{PoseName: filterPoseCleaningScrapperActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, CircularRadiusMm: 3, CircularDurationSec: 2.5, CircularPointsPerRev: 8, MoveOptions: slow},
-		Step{PoseName: filterPoseApproachToCleaningScrapper, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, MoveOptions: slow},
+		Step{PoseName: filterPoseCleaningScrapperActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, Speed: speedSlow},
+		Step{PoseName: filterPoseCleaningScrapperActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, CircularRadiusMm: 3, CircularDurationSec: 2.5, CircularPointsPerRev: 8, Speed: speedSlow},
+		Step{PoseName: filterPoseApproachToCleaningScrapper, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, Speed: speedSlow},
 		Step{PoseName: filterPoseApproachToCleaningBrush, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions},
-		Step{PoseName: filterPoseCleaningBrushActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, MoveOptions: slow},
-		Step{PoseName: filterPoseCleaningBrushActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, CircularRadiusMm: 3, CircularDurationSec: 2.5, CircularPointsPerRev: 8, MoveOptions: slow},
-		Step{PoseName: filterPoseApproachToCleaningBrush, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, MoveOptions: slow},
+		Step{PoseName: filterPoseCleaningBrushActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, Speed: speedSlow},
+		Step{PoseName: filterPoseCleaningBrushActive, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, CircularRadiusMm: 3, CircularDurationSec: 2.5, CircularPointsPerRev: 8, Speed: speedSlow},
+		Step{PoseName: filterPoseApproachToCleaningBrush, PoseSwitch: s.filterSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: cleaningCollisions, Speed: speedSlow},
 		Step{PoseName: filterPoseCloseToCleaning, PoseSwitch: s.filterSw, AllowedCollisions: cleaningCollisions},
 	); err != nil {
 		return err

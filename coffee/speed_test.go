@@ -15,12 +15,11 @@ func TestBuildMoveOptions(t *testing.T) {
 
 func TestPickupRetreatSpeed(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
-	if got := s.cupPickupTarget().retreatSpeed; got != nil {
-		t.Errorf("cup retreat speed = %+v, want the arm default", got)
+	if got := s.cupPickupTarget().retreatSpeed; got != speedArmDefault {
+		t.Errorf("cup retreat speed = %v, want the arm default", got)
 	}
-	slow := *s.slowMoveOptions()
-	if got := s.glassPickupTarget().retreatSpeed; got == nil || *got != slow {
-		t.Errorf("glass retreat speed = %+v, want the slow tier %+v", got, slow)
+	if got := s.glassPickupTarget().retreatSpeed; got != speedSlow {
+		t.Errorf("glass retreat speed = %v, want the slow tier", got)
 	}
 }
 
@@ -31,7 +30,7 @@ func TestContactStepsAreSlow(t *testing.T) {
 		"purge": s.purgeSteps(),
 	} {
 		for _, st := range seq {
-			if st.LinearConstraint != nil && st.MoveOptions == nil {
+			if st.LinearConstraint != nil && st.Speed == speedArmDefault {
 				t.Errorf("%s: constrained step %q has no explicit speed", label, st.PoseName)
 			}
 		}
@@ -66,19 +65,34 @@ func TestSpillagePreventionMoveOptions(t *testing.T) {
 }
 
 func TestGrindStepsSpeeds(t *testing.T) {
-	s, _ := newTestCoffee(t, &Config{SlowMovementAccDegsPerSec2: 150, SpillagePreventionAccDegsPerSec2: 25})
-	slow, spill := *s.slowMoveOptions(), *s.spillagePreventionMoveOptions()
+	s, _ := newTestCoffee(t, nil)
 	steps := s.grindSteps(grinderPoses("regular"), grinderButtonCollisions("regular"))
-	want := []*StepMoveOptions{nil, &slow, &slow, &spill, &spill}
+	want := []moveSpeed{speedArmDefault, speedSlow, speedSlow, speedSpillagePrevention, speedSpillagePrevention}
 	if len(steps) != len(want) {
 		t.Fatalf("grindSteps has %d steps, want %d", len(steps), len(want))
 	}
 	for i, st := range steps {
-		switch {
-		case want[i] == nil && st.MoveOptions != nil:
-			t.Errorf("step %d (%q) = %+v, want the arm default", i, st.PoseName, *st.MoveOptions)
-		case want[i] != nil && (st.MoveOptions == nil || *st.MoveOptions != *want[i]):
-			t.Errorf("step %d (%q) = %+v, want %+v", i, st.PoseName, st.MoveOptions, *want[i])
+		if st.Speed != want[i] {
+			t.Errorf("step %d (%q) speed = %v, want %v", i, st.PoseName, st.Speed, want[i])
+		}
+	}
+}
+
+func TestMoveOptionsResolvesEachTier(t *testing.T) {
+	s, _ := newTestCoffee(t, &Config{SlowMovementAccDegsPerSec2: 150, SpillagePreventionAccDegsPerSec2: 25})
+	if got := s.moveOptions(speedArmDefault); got != nil {
+		t.Errorf("arm default = %+v, want nil", got)
+	}
+	for _, tc := range []struct {
+		speed moveSpeed
+		want  *StepMoveOptions
+	}{
+		{speedSlow, s.slowMoveOptions()},
+		{speedSpillagePrevention, s.spillagePreventionMoveOptions()},
+		{speedPour, s.pourMoveOptions()},
+	} {
+		if got := s.moveOptions(tc.speed); got == nil || *got != *tc.want {
+			t.Errorf("moveOptions(%v) = %+v, want %+v", tc.speed, got, *tc.want)
 		}
 	}
 }

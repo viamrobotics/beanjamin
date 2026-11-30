@@ -30,8 +30,7 @@ func TestSummarizeOrders(t *testing.T) {
 		{"cancelled", sum.cancelled, 1},
 		{"beans[decaf]", sum.beans["decaf"], 1},
 		{"len(beans)", len(sum.beans), 1},
-		// espresso was ordered 3 times but only 2 of them succeeded.
-		{"drinks[espresso].ordered", sum.drinks["espresso"].attempts, 3},
+		{"drinks[espresso].attempts", sum.drinks["espresso"].attempts, 3},
 		{"drinks[espresso].succeeded", sum.drinks["espresso"].succeeded, 2},
 	} {
 		if tc.got != tc.want {

@@ -17,7 +17,7 @@ type motionRequest struct {
 	name      string
 	label     string
 	req       *armplanning.PlanRequest
-	speed     *StepMoveOptions
+	speed     moveSpeed
 	repeatFor time.Duration
 }
 
@@ -47,13 +47,13 @@ func (s *beanjaminCoffee) stepMotion(ctx context.Context, step Step, start refer
 		return nil, err
 	}
 	if step.NoSpill {
-		m, err := s.carryMotion(step.PoseName, pd, step.AllowedCollisions, step.MoveOptions, start)
+		m, err := s.carryMotion(step.PoseName, pd, step.AllowedCollisions, step.Speed, start)
 		if err != nil {
 			return nil, fmt.Errorf("no-spill carry to %q failed: %w", step.PoseName, err)
 		}
 		return m, nil
 	}
-	m, err := s.rawMotion(step.PoseName, pd, step.LinearConstraint, step.OrientationToleranceDegs, step.AllowedCollisions, step.MoveOptions, start)
+	m, err := s.rawMotion(step.PoseName, pd, step.LinearConstraint, step.OrientationToleranceDegs, step.AllowedCollisions, step.Speed, start)
 	if err != nil {
 		return nil, fmt.Errorf("move to %q failed: %w", step.PoseName, err)
 	}
@@ -66,7 +66,7 @@ func (s *beanjaminCoffee) rawMotion(
 	lc *StepLinearConstraint,
 	orientTolDegs float64,
 	allowedCollisions []AllowedCollision,
-	speed *StepMoveOptions,
+	speed moveSpeed,
 	start referenceframe.FrameSystemInputs,
 ) (*motionRequest, error) {
 	logger := s.activeOrderLogger()
@@ -191,7 +191,7 @@ func (s *beanjaminCoffee) pivotMotion(ctx context.Context, step Step, start refe
 			StartState:  armplanning.NewPlanState(nil, start),
 			Constraints: buildConstraints(step.LinearConstraint, s.filterFakeModeCollisions(s.scene().appendHeldItemCollisions(step.AllowedCollisions))),
 		},
-		speed: step.MoveOptions,
+		speed: step.Speed,
 	}, nil
 }
 
@@ -245,13 +245,13 @@ func (s *beanjaminCoffee) circularMotion(ctx context.Context, step Step, start r
 			StartState:  armplanning.NewPlanState(nil, start),
 			Constraints: buildConstraints(step.LinearConstraint, s.filterFakeModeCollisions(s.scene().appendHeldItemCollisions(step.AllowedCollisions))),
 		},
-		speed:     step.MoveOptions,
+		speed:     step.Speed,
 		repeatFor: time.Duration(step.CircularDurationSec * float64(time.Second)),
 	}, nil
 }
 
 func (s *beanjaminCoffee) carryMotion(
-	name string, dest *poseData, allowedCollisions []AllowedCollision, speed *StepMoveOptions, start referenceframe.FrameSystemInputs,
+	name string, dest *poseData, allowedCollisions []AllowedCollision, speed moveSpeed, start referenceframe.FrameSystemInputs,
 ) (*motionRequest, error) {
 	logger := s.activeOrderLogger()
 	fs := s.scene().fs
@@ -312,7 +312,7 @@ func (s *beanjaminCoffee) runMotion(ctx context.Context, m *motionRequest) error
 	if err != nil {
 		return err
 	}
-	return s.runPositions(ctx, m.name, positions, buildMoveOptions(m.speed), m.repeatFor)
+	return s.runPositions(ctx, m.name, positions, buildMoveOptions(s.moveOptions(m.speed)), m.repeatFor)
 }
 
 func (s *beanjaminCoffee) runPositions(

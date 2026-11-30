@@ -65,7 +65,7 @@ type pickupTarget struct {
 	unreachableSpeak string
 	graspZFromGeom   bool
 	shieldFrame      string
-	retreatSpeed     *StepMoveOptions
+	retreatSpeed     moveSpeed
 	handle           *HandleDimensions
 }
 
@@ -83,7 +83,7 @@ func (s *beanjaminCoffee) cupPickupTarget() *pickupTarget {
 		noItemSpeak:      "I don't see a cup yet — please place one on the shelf. Trying again in 15 seconds.",
 		unreachableSpeak: "I can see a cup but I'm having trouble grabbing it — could you nudge it a little? Trying again in 15 seconds.",
 		shieldFrame:      cleanCupAreaShieldFrameName,
-		retreatSpeed:     nil, // the cup is empty, so the arm's default speed
+		retreatSpeed:     speedArmDefault,
 	}
 }
 
@@ -102,7 +102,7 @@ func (s *beanjaminCoffee) glassPickupTarget() *pickupTarget {
 		unreachableSpeak: "I can see a glass but I'm having trouble grabbing it — could you nudge it a little? Trying again in 15 seconds.",
 		graspZFromGeom:   true,
 		shieldFrame:      cleanGlassAreaShieldFrameName,
-		retreatSpeed:     s.slowMoveOptions(),
+		retreatSpeed:     speedSlow,
 	}
 }
 
@@ -121,7 +121,7 @@ func (s *beanjaminCoffee) mugPickupTarget() *pickupTarget {
 		noItemSpeak:      "I don't see a mug yet — please place one on the mug shelf. Trying again in 15 seconds.",
 		unreachableSpeak: "I can see a mug but I'm having trouble grabbing it — could you nudge it a little? Trying again in 15 seconds.",
 		shieldFrame:      cleanMugAreaShieldFrameName,
-		retreatSpeed:     nil, // the mug is empty, so the arm's default speed
+		retreatSpeed:     speedArmDefault,
 	}
 }
 
@@ -305,7 +305,7 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		return fmt.Errorf("plan grab of centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
 	}
 
-	if err := s.executePlan(ctx, approachPlan, nil); err != nil {
+	if err := s.executePlan(ctx, approachPlan, speedArmDefault); err != nil {
 		return fmt.Errorf("approach centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
 	}
 
@@ -315,7 +315,7 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 	}
 	time.Sleep(gripperPause)
 
-	if err := s.executePlan(ctx, grabPlan, s.slowMoveOptions()); err != nil {
+	if err := s.executePlan(ctx, grabPlan, speedSlow); err != nil {
 		s.recoverToObserve(ctx, cancelCtx, t, true)
 		return fmt.Errorf("grab centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
 	}

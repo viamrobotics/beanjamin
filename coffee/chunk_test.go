@@ -261,7 +261,7 @@ func TestUnplannableChunkRunsNothing(t *testing.T) {
 	}
 	err := s.inChunk("test", func() error {
 		recordStepNamed(t, s, "a")
-		m, err := s.rawMotion("away", unreachable, nil, 0, nil, nil, referenceframe.FrameSystemInputs{})
+		m, err := s.rawMotion("away", unreachable, nil, 0, nil, speedArmDefault, referenceframe.FrameSystemInputs{})
 		if err != nil {
 			return err
 		}
@@ -430,7 +430,7 @@ func TestJoinedMotionsRunAsOneMove(t *testing.T) {
 			pd := &poseData{pose: clawsPose(t, fs, joints), refFrame: referenceframe.World, componentName: componentClaws}
 			op := chunkOp{join: i == 0}
 			if err := s.addMotion(ctx, ctx, "hop", op, func(start referenceframe.FrameSystemInputs) (*motionRequest, error) {
-				return s.rawMotion("hop", pd, nil, 0, nil, nil, start)
+				return s.rawMotion("hop", pd, nil, 0, nil, speedArmDefault, start)
 			}); err != nil {
 				return err
 			}

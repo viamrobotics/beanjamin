@@ -90,19 +90,19 @@ func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Or
 	videoFrom := time.Now().UTC()
 	var execErr error
 	startedAt := time.Now()
-	s.failedStep.Store("")
 	s.clips.WritePendingSave(o, videoFrom, logger)
 
 	defer func() {
 		if r := recover(); r != nil {
 			execErr = fmt.Errorf("panic: %v", r)
-			step, _ := s.currentStep.Load().(string)
-			s.failedStep.Store(step)
 			s.lease.pause()
 			logger.Errorf("panic while processing order for %s: %v — queue paused; %s. "+
 				"The queue will still save video and order reading", o.CustomerName, r, recoverByHand)
 		}
-		failedStep, _ := s.failedStep.Load().(string)
+		failedStep := ""
+		if execErr != nil {
+			failedStep, _ = s.currentStep.Load().(string)
+		}
 		s.notifyOrderReading(order.Reading{
 			Order:             o,
 			ExecErr:           execErr,

@@ -294,10 +294,10 @@ func (s *beanjaminCoffee) dropHeldInDeliverySlot(ctx context.Context, slot deliv
 		return false, err
 	}
 
-	if err := s.carryHeldLevel(ctx, approach, nil, s.spillagePreventionMoveOptions()); err != nil {
+	if err := s.carryHeldLevel(ctx, approach, nil, speedSpillagePrevention); err != nil {
 		return false, fmt.Errorf("approach slot: %w", err)
 	}
-	if err := s.moveToRawPose(ctx, release, defaultApproachConstraint, s.deliveryAreaCollisions(), s.spillagePreventionMoveOptions()); err != nil {
+	if err := s.moveToRawPose(ctx, release, defaultApproachConstraint, s.deliveryAreaCollisions(), speedSpillagePrevention); err != nil {
 		return false, fmt.Errorf("descend into slot: %w", err)
 	}
 
@@ -309,7 +309,7 @@ func (s *beanjaminCoffee) dropHeldInDeliverySlot(ctx context.Context, slot deliv
 		s.handOffEffect(onRelease)
 	}
 
-	if err := s.moveToRawPose(ctx, retreat, defaultApproachConstraint, s.deliveryAreaCollisions(), nil); err != nil {
+	if err := s.moveToRawPose(ctx, retreat, defaultApproachConstraint, s.deliveryAreaCollisions(), speedArmDefault); err != nil {
 		return true, fmt.Errorf("retreat from slot: %w", err)
 	}
 	if err := s.closeGripper(ctx); err != nil {

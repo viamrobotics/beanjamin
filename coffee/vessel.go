@@ -51,7 +51,7 @@ func (s *beanjaminCoffee) approachBrewedVessel(ctx, cancelCtx context.Context, v
 func (s *beanjaminCoffee) graspBrewedInPlace(ctx, cancelCtx context.Context, v vessel) error {
 	name := "grasp_brewed_" + v.label
 	grabStep := Step{PoseName: v.readyForCoffee, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
-		MoveOptions: s.slowMoveOptions()}
+		Speed: speedSlow}
 	if err := s.executeStep(ctx, cancelCtx, grabStep); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
@@ -71,7 +71,7 @@ func (s *beanjaminCoffee) graspBrewedInPlace(ctx, cancelCtx context.Context, v v
 
 func (s *beanjaminCoffee) retreatBrewedVessel(ctx, cancelCtx context.Context, v vessel) error {
 	retreatStep := Step{PoseName: v.underApproach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions),
-		MoveOptions: s.spillagePreventionMoveOptions()}
+		Speed: speedSpillagePrevention}
 	if err := s.executeStep(ctx, cancelCtx, retreatStep); err != nil {
 		return fmt.Errorf("grasp_brewed_%s: %w", v.label, err)
 	}

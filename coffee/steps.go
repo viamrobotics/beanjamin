@@ -31,12 +31,21 @@ type AllowedCollision struct {
 	Frame2 string
 }
 
-// StepMoveOptions caps the arm's joint velocity and acceleration for a step.
-// A step without one runs at the arm's own default speed.
+// StepMoveOptions caps the arm's joint velocity and acceleration for a motion.
+// A nil *StepMoveOptions runs at the arm's own default speed.
 type StepMoveOptions struct {
 	MaxVelDegsPerSec  float64
 	MaxAccDegsPerSec2 float64
 }
+
+type moveSpeed int
+
+const (
+	speedArmDefault moveSpeed = iota
+	speedSlow
+	speedSpillagePrevention
+	speedPour
+)
 
 // Step is one arm motion in a brew phase, run by executeStep: a move to
 // PoseName (read from PoseSwitch), optionally shaped as a pivot, a circular
@@ -45,7 +54,7 @@ type Step struct {
 	PoseName            string
 	Pause               time.Duration
 	LinearConstraint    *StepLinearConstraint
-	MoveOptions         *StepMoveOptions
+	Speed               moveSpeed
 	AllowedCollisions   []AllowedCollision
 	PivotFromPose       string
 	PivotDegreesPerStep float64
