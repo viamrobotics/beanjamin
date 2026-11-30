@@ -54,8 +54,9 @@ func (s *beanjaminCoffee) consecutiveSuccesses(ctx context.Context) (int, bool) 
 	if s.usageSensor == nil {
 		return 0, false
 	}
-	readings, ok := s.readSensorFields(ctx, s.usageSensor, "daily summary")
-	if !ok {
+	readings, err := s.usageSensor.Readings(ctx, nil)
+	if err != nil {
+		s.logger.Warnf("usage sensor daily summary: read failed: %v", err)
 		return 0, false
 	}
 	streak, ok := numericReading(readings["successful_consecutive_orders"])

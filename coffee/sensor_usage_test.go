@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -21,6 +23,7 @@ type fakeUsageSensor struct {
 	readErr    error
 	doErr      error
 	doCommands []map[string]any
+	afterRead  func()
 }
 
 func newFakeUsageSensor(readings map[string]any) *fakeUsageSensor {
@@ -32,11 +35,17 @@ func newFakeUsageSensor(readings map[string]any) *fakeUsageSensor {
 
 func (f *fakeUsageSensor) Readings(_ context.Context, _ map[string]any) (map[string]any, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if f.readErr != nil {
+		f.mu.Unlock()
 		return nil, f.readErr
 	}
-	return f.readings, nil
+	out := maps.Clone(f.readings)
+	afterRead := f.afterRead
+	f.mu.Unlock()
+	if afterRead != nil {
+		afterRead()
+	}
+	return out, nil
 }
 
 func (f *fakeUsageSensor) DoCommand(_ context.Context, cmd map[string]any) (map[string]any, error) {
@@ -46,41 +55,33 @@ func (f *fakeUsageSensor) DoCommand(_ context.Context, cmd map[string]any) (map[
 	if f.doErr != nil {
 		return nil, f.doErr
 	}
+	if v, ok := cmd["set"].(map[string]any); ok {
+		f.readings = maps.Clone(v)
+	}
+	if patch, ok := cmd["merge"].(map[string]any); ok {
+		if f.readings == nil {
+			f.readings = map[string]any{}
+		}
+		maps.Copy(f.readings, patch)
+	}
 	return map[string]any{}, nil
 }
 
-func (f *fakeUsageSensor) lastSet(t *testing.T, field string) float64 {
+func (f *fakeUsageSensor) stored(t *testing.T, field string) float64 {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.doCommands) == 0 {
-		t.Fatalf("no DoCommand recorded")
-	}
-	cmd := f.doCommands[len(f.doCommands)-1]
-	set, ok := cmd["set"].(map[string]any)
+	v, ok := f.readings[field].(float64)
 	if !ok {
-		t.Fatalf("DoCommand missing set object: %#v", cmd)
-	}
-	v, ok := set[field].(float64)
-	if !ok {
-		t.Fatalf("set[%q] is not a float64: %#v", field, set[field])
+		t.Fatalf("%q is not a float64: %#v", field, f.readings[field])
 	}
 	return v
 }
 
-func (f *fakeUsageSensor) lastSetMap(t *testing.T) map[string]any {
-	t.Helper()
+func (f *fakeUsageSensor) storedMap() map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.doCommands) == 0 {
-		t.Fatalf("no DoCommand recorded")
-	}
-	cmd := f.doCommands[len(f.doCommands)-1]
-	set, ok := cmd["set"].(map[string]any)
-	if !ok {
-		t.Fatalf("DoCommand missing set object: %#v", cmd)
-	}
-	return set
+	return maps.Clone(f.readings)
 }
 
 func (f *fakeUsageSensor) doCount() int {
@@ -89,11 +90,43 @@ func (f *fakeUsageSensor) doCount() int {
 	return len(f.doCommands)
 }
 
+func (f *fakeUsageSensor) mergeConcurrently(patch map[string]any) {
+	f.afterRead = func() {
+		f.afterRead = nil
+		if _, err := f.DoCommand(context.Background(), map[string]any{"merge": patch}); err != nil {
+			panic(err)
+		}
+	}
+}
+
+func TestIncrementSensorReading_KeepsAConcurrentRefill(t *testing.T) {
+	s, _ := newTestCoffee(t, nil)
+	sen := newFakeUsageSensor(map[string]any{"regular_grinds": float64(4), "cleaner_pucks": float64(30)})
+	sen.mergeConcurrently(map[string]any{"cleaner_pucks": 0.0})
+	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
+	if got := sen.stored(t, "cleaner_pucks"); got != 0 {
+		t.Errorf("cleaner_pucks = %v after a refill landed mid-update, want 0", got)
+	}
+	if got := sen.stored(t, "regular_grinds"); got != 5 {
+		t.Errorf("regular_grinds = %v, want 5", got)
+	}
+}
+
+func TestSetSensorReading_WritesOnlyItsKey(t *testing.T) {
+	s, _ := newTestCoffee(t, nil)
+	sen := newFakeUsageSensor(map[string]any{"successful_consecutive_orders": float64(7), "cleaner_pucks": float64(30)})
+	s.setSensorReading(context.Background(), sen, "consecutive orders", "successful_consecutive_orders", 0)
+	want := map[string]any{"merge": map[string]any{"successful_consecutive_orders": 0.0}}
+	if got := sen.doCommands; len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("DoCommands = %#v, want only %#v", got, want)
+	}
+}
+
 func TestIncrementSensorReading_ExistingValue(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	sen := newFakeUsageSensor(map[string]any{"regular_grinds": float64(4)})
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
-	if got := sen.lastSet(t, "regular_grinds"); got != 5 {
+	if got := sen.stored(t, "regular_grinds"); got != 5 {
 		t.Fatalf("grinds = %v, want 5", got)
 	}
 }
@@ -102,7 +135,7 @@ func TestIncrementSensorReading_MissingFieldStartsAtZero(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	sen := newFakeUsageSensor(map[string]any{})
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
-	if got := sen.lastSet(t, "regular_grinds"); got != 1 {
+	if got := sen.stored(t, "regular_grinds"); got != 1 {
 		t.Fatalf("grinds = %v, want 1", got)
 	}
 }
@@ -111,7 +144,7 @@ func TestIncrementSensorReading_IntFieldAccepted(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	sen := newFakeUsageSensor(map[string]any{"regular_grinds": 7})
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
-	if got := sen.lastSet(t, "regular_grinds"); got != 8 {
+	if got := sen.stored(t, "regular_grinds"); got != 8 {
 		t.Fatalf("grinds = %v, want 8", got)
 	}
 }
@@ -129,7 +162,7 @@ func TestIncrementSensorReading_JSONNumberAccepted(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	sen := newFakeUsageSensor(map[string]any{"regular_grinds": json.Number("4")})
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
-	if got := sen.lastSet(t, "regular_grinds"); got != 5 {
+	if got := sen.stored(t, "regular_grinds"); got != 5 {
 		t.Fatalf("grinds = %v, want 5", got)
 	}
 }
@@ -144,15 +177,15 @@ func TestIncrementSensorReading_DistinctKeysOnOneSensor(t *testing.T) {
 		"successful_consecutive_orders": float64(3),
 	})
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
-	if got := sen.lastSet(t, "regular_grinds"); got != 3 {
+	if got := sen.stored(t, "regular_grinds"); got != 3 {
 		t.Fatalf("regular_grinds = %v, want 3", got)
 	}
 	s.incrementSensorReading(context.Background(), sen, "water", "water_used", 1.5)
-	if got := sen.lastSet(t, "water_used"); got != 11.5 {
+	if got := sen.stored(t, "water_used"); got != 11.5 {
 		t.Fatalf("usage = %v, want 11.5", got)
 	}
 	s.incrementSensorReading(context.Background(), sen, "decaf grinder", "decaf_grinds", 1)
-	if got := sen.lastSet(t, "decaf_grinds"); got != 6 {
+	if got := sen.stored(t, "decaf_grinds"); got != 6 {
 		t.Fatalf("decaf_grinds = %v, want 6", got)
 	}
 }
@@ -167,7 +200,7 @@ func TestIncrementSensorReading_PreservesOtherKeys(t *testing.T) {
 		"successful_consecutive_orders": float64(3),
 	})
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
-	set := sen.lastSetMap(t)
+	set := sen.storedMap()
 	want := map[string]float64{
 		"regular_grinds":                3, // the only key that changed
 		"decaf_grinds":                  5,
@@ -193,7 +226,7 @@ func TestSetSensorReading_PreservesOtherKeys(t *testing.T) {
 		"successful_consecutive_orders": float64(7),
 	})
 	s.setSensorReading(context.Background(), sen, "consecutive orders", "successful_consecutive_orders", 0)
-	set := sen.lastSetMap(t)
+	set := sen.storedMap()
 	want := map[string]float64{
 		"regular_grinds":                2,
 		"cleaner_pucks":                 4,
@@ -244,12 +277,12 @@ func TestConsecutiveOrders_SuccessIncrementsResetOnFailure(t *testing.T) {
 	sen := newFakeUsageSensor(map[string]any{"successful_consecutive_orders": float64(3)})
 
 	s.incrementSensorReading(context.Background(), sen, "consecutive orders", "successful_consecutive_orders", 1)
-	if got := sen.lastSet(t, "successful_consecutive_orders"); got != 4 {
+	if got := sen.stored(t, "successful_consecutive_orders"); got != 4 {
 		t.Fatalf("after success = %v, want 4", got)
 	}
 
 	s.setSensorReading(context.Background(), sen, "consecutive orders", "successful_consecutive_orders", 0)
-	if got := sen.lastSet(t, "successful_consecutive_orders"); got != 0 {
+	if got := sen.stored(t, "successful_consecutive_orders"); got != 0 {
 		t.Fatalf("after failure = %v, want 0", got)
 	}
 }

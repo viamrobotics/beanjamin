@@ -14,6 +14,7 @@ import {
 import { MANIFEST } from "./lib/calibrationManifest";
 import { getFramePose } from "./lib/viamClient";
 import { useViamConnection } from "./lib/useViamConnection";
+import { useFlash } from "./lib/useFlash";
 
 const LIVE_POLL_MS = 1000;
 
@@ -26,7 +27,7 @@ function CopyButton({
   text: string;
   title?: string;
 }) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const [state, flash] = useFlash<"idle" | "copied" | "failed">("idle");
   return (
     <button
       onClick={async () => {
@@ -34,11 +35,9 @@ function CopyButton({
           // Undefined outside a secure context — an operator page served over
           // plain http would otherwise silently copy nothing.
           await navigator.clipboard.writeText(text);
-          setState("copied");
-          setTimeout(() => setState("idle"), 1200);
+          flash("copied", 1200);
         } catch {
-          setState("failed");
-          setTimeout(() => setState("idle"), 3000);
+          flash("failed", 3000);
         }
       }}
       title={title}

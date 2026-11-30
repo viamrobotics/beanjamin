@@ -85,9 +85,8 @@ type Config struct {
 	// report_issue pushes customer issue reports.
 	IssueSensorName string `json:"issue_sensor_name,omitempty"`
 
-	// Optional usage sensor updated during the brew lifecycle via a best-effort
-	// read-modify-write: all counters are read with Readings, the changed one is
-	// updated, and the full map is written back with DoCommand({"set": {...}}).
+	// UsageSensorName names an optional stateful-sensor whose counters are
+	// updated during the brew lifecycle, one key per DoCommand({"merge": ...}).
 	UsageSensorName string `json:"usage_sensor_name,omitempty"`
 
 	CamStorageMuxName string `json:"cam_storage_mux_name,omitempty"`

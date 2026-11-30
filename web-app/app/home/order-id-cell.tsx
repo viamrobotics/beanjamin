@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useFlash } from "../lib/useFlash";
 
 function shortOrderId(orderId: string): string {
   return orderId.split("-")[0] || orderId;
@@ -8,7 +8,7 @@ function shortOrderId(orderId: string): string {
 
 /** An order ID shortened to its first block, with a button copying all of it. */
 export function OrderIdCell({ orderId }: { orderId: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, flashCopied] = useFlash(false);
   if (!orderId) return <span className="text-neutral-400">—</span>;
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -21,10 +21,7 @@ export function OrderIdCell({ orderId }: { orderId: string }) {
           // Clipboard access can be denied (insecure origin, permissions);
           // the ID stays readable in the title attribute either way.
           navigator.clipboard.writeText(orderId).then(
-            () => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1200);
-            },
+            () => flashCopied(true, 1200),
             (e) => console.error("failed to copy order ID:", e)
           );
         }}

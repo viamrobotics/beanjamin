@@ -10,27 +10,28 @@ import (
 	"go.viam.com/rdk/logging"
 )
 
-var faultWindow = 5 * time.Second
+const faultWindow = 5 * time.Second
 
 // FaultAlarm owns the transient fault_active flag and the spoken failure line
 // for genuinely faulted orders. A nil *FaultAlarm is never active and ignores
 // every reading.
 type FaultAlarm struct {
-	speaker *Speaker
-	logger  logging.Logger
-	active  atomic.Bool
+	speaker     *Speaker
+	logger      logging.Logger
+	now         func() time.Time
+	activeUntil atomic.Int64
 }
 
 // NewFaultAlarm returns an alarm that speaks through speaker and logs speech
 // failures on logger.
 func NewFaultAlarm(speaker *Speaker, logger logging.Logger) *FaultAlarm {
-	return &FaultAlarm{speaker: speaker, logger: logger}
+	return &FaultAlarm{speaker: speaker, logger: logger, now: time.Now}
 }
 
 // Active reports whether the alarm is within faultWindow of a genuine fault;
 // the coffee service surfaces it in Status() as fault_active.
 func (a *FaultAlarm) Active() bool {
-	return a != nil && a.active.Load()
+	return a != nil && a.now().UnixNano() < a.activeUntil.Load()
 }
 
 // ReactToOrderFailure raises the transient fault window and speaks a snarky
@@ -40,8 +41,7 @@ func (a *FaultAlarm) ReactToOrderFailure(r order.Reading) {
 	if a == nil || r.ExecErr == nil || r.OperatorCancelled {
 		return
 	}
-	a.active.Store(true)
-	time.AfterFunc(faultWindow, func() { a.active.Store(false) })
+	a.extendUntil(a.now().Add(faultWindow).UnixNano())
 	if !a.speaker.Configured() {
 		return
 	}
@@ -54,4 +54,13 @@ func (a *FaultAlarm) ReactToOrderFailure(r order.Reading) {
 			logger.Warnf("failed to say failure line: %v", err)
 		}
 	}()
+}
+
+func (a *FaultAlarm) extendUntil(deadline int64) {
+	for {
+		cur := a.activeUntil.Load()
+		if deadline <= cur || a.activeUntil.CompareAndSwap(cur, deadline) {
+			return
+		}
+	}
 }

@@ -14,12 +14,13 @@ func (s *beanjaminCoffee) countUsage(ctx context.Context, label, field string, d
 }
 
 func (s *beanjaminCoffee) incrementSensorReading(ctx context.Context, sen sensor.Sensor, label, field string, delta float64) {
-	logger := s.activeOrderLogger()
 	if sen == nil {
 		return
 	}
-	readings, ok := s.readSensorFields(ctx, sen, label)
-	if !ok {
+	logger := s.activeOrderLogger()
+	readings, err := sen.Readings(ctx, nil)
+	if err != nil {
+		logger.Warnf("usage sensor %s: read failed, skipping update: %v", label, err)
 		return
 	}
 	current, ok := numericReading(readings[field])
@@ -27,41 +28,15 @@ func (s *beanjaminCoffee) incrementSensorReading(ctx context.Context, sen sensor
 		logger.Warnf("usage sensor %s: %s = %#v is not numeric, skipping update", label, field, readings[field])
 		return
 	}
-	readings[field] = current + delta
-	s.setSensorReadings(ctx, sen, label, readings)
+	s.setSensorReading(ctx, sen, label, field, current+delta)
 }
 
 func (s *beanjaminCoffee) setSensorReading(ctx context.Context, sen sensor.Sensor, label, field string, value float64) {
 	if sen == nil {
 		return
 	}
-	readings, ok := s.readSensorFields(ctx, sen, label)
-	if !ok {
-		return
-	}
-	readings[field] = value
-	s.setSensorReadings(ctx, sen, label, readings)
-}
-
-func (s *beanjaminCoffee) readSensorFields(ctx context.Context, sen sensor.Sensor, label string) (map[string]any, bool) {
-	logger := s.activeOrderLogger()
-	readings, err := sen.Readings(ctx, nil)
-	if err != nil {
-		logger.Warnf("usage sensor %s: read failed, skipping update: %v", label, err)
-		return nil, false
-	}
-	out := make(map[string]any, len(readings)+1)
-	for k, v := range readings {
-		out[k] = v
-	}
-	return out, true
-}
-
-func (s *beanjaminCoffee) setSensorReadings(ctx context.Context, sen sensor.Sensor, label string, readings map[string]any) {
-	logger := s.activeOrderLogger()
-	_, err := sen.DoCommand(ctx, map[string]any{"set": readings})
-	if err != nil {
-		logger.Warnf("usage sensor %s: set failed: %v", label, err)
+	if _, err := sen.DoCommand(ctx, map[string]any{"merge": map[string]any{field: value}}); err != nil {
+		s.activeOrderLogger().Warnf("usage sensor %s: merge failed: %v", label, err)
 	}
 }
 

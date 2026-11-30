@@ -48,18 +48,38 @@ func TestReactToOrderFailure_SkipsSuccessAndOperatorCancel(t *testing.T) {
 	}
 }
 
-func TestReactToOrderFailure_ClearsFlagAfterWindow(t *testing.T) {
-	defer func(d time.Duration) { faultWindow = d }(faultWindow)
-	faultWindow = 20 * time.Millisecond
-
+func alarmWithClock(t *testing.T) (*FaultAlarm, *time.Time) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	a := NewFaultAlarm(nil, logging.NewTestLogger(t))
+	a.now = func() time.Time { return now }
+	return a, &now
+}
+
+func TestReactToOrderFailure_ClearsFlagAfterWindow(t *testing.T) {
+	a, now := alarmWithClock(t)
 	a.ReactToOrderFailure(faultReading(errors.New("boom"), false))
+	*now = now.Add(faultWindow - time.Millisecond)
 	if !a.Active() {
-		t.Fatal("fault_active not raised after a genuine fault")
+		t.Fatal("fault_active cleared before the display window lapsed")
 	}
-	time.Sleep(50 * time.Millisecond)
+	*now = now.Add(time.Millisecond)
 	if a.Active() {
 		t.Error("fault_active still raised after the display window lapsed")
+	}
+}
+
+func TestReactToOrderFailure_LaterFaultExtendsWindow(t *testing.T) {
+	a, now := alarmWithClock(t)
+	a.ReactToOrderFailure(faultReading(errors.New("boom"), false))
+	*now = now.Add(faultWindow - time.Second)
+	a.ReactToOrderFailure(faultReading(errors.New("boom again"), false))
+	*now = now.Add(2 * time.Second)
+	if !a.Active() {
+		t.Error("fault_active cleared by the first fault's window while the second fault's window is still open")
+	}
+	*now = now.Add(faultWindow)
+	if a.Active() {
+		t.Error("fault_active still raised after the second fault's window lapsed")
 	}
 }
 
