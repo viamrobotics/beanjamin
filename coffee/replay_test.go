@@ -298,7 +298,7 @@ func TestRecordedMotionKeepsItsGoal(t *testing.T) {
 	}}
 	m := recordedMotion(req, "approach", "Grinding", errors.New("no solution"))
 	got, ok := m.Goals["claws"]
-	if !ok || got.Parent != "world" || got.X != 100 {
+	if !ok || got.Parent != "world" {
 		t.Fatalf("motion %+v", m)
 	}
 	if !spatialmath.PoseAlmostEqual(got.pose(), goal.Pose()) {
