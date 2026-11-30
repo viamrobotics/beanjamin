@@ -93,7 +93,7 @@ func (s *beanjaminCoffee) executeStep(ctx, cancelCtx context.Context, step Step)
 	case <-ctx.Done():
 		return fmt.Errorf("cancelled before %q: %w", step.PoseName, ctx.Err())
 	case <-cancelCtx.Done():
-		return fmt.Errorf("cancelled before %q", step.PoseName)
+		return fmt.Errorf("cancelled before %q: %w", step.PoseName, cancelCtx.Err())
 	default:
 	}
 	return s.addMotion(ctx, cancelCtx, step.PoseName, chunkOp{pause: step.Pause},

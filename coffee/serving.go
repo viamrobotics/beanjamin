@@ -2,7 +2,6 @@ package coffee
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/golang/geo/r3"
@@ -110,7 +109,7 @@ func (s *beanjaminCoffee) placeHeldInArea(ctx, cancelCtx context.Context, area p
 			return -1, fmt.Errorf("place_in_%s: cancelled: %w", area.frame, err)
 		}
 
-		if !errors.Is(err, errMotionPlanning) {
+		if !planningFailedBeforeCommit(err) {
 			return -1, fmt.Errorf("place_in_%s: %w", area.frame, err)
 		}
 		logger.Warnf("place_in_%s: slot %d/%d unreachable — trying next slot: %v", area.frame, idx+1, n, err)
@@ -168,7 +167,7 @@ func (s *beanjaminCoffee) tryDropCupInSlot(ctx, cancelCtx context.Context, area 
 	s.detachHeldGeometry()
 
 	if err := s.moveToRawPose(ctx, retreatPD, defaultApproachConstraint, s.areaShieldCollisions(area.shieldFrame), nil); err != nil {
-		return fmt.Errorf("retreat after releasing cup (slot x=%.1f, y=%.1f): %v", tileWorld.X, tileWorld.Y, err)
+		return afterCommit(fmt.Errorf("retreat after releasing cup (slot x=%.1f, y=%.1f): %w", tileWorld.X, tileWorld.Y, err))
 	}
 
 	if err := s.closeGripper(ctx); err != nil {

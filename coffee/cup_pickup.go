@@ -215,6 +215,9 @@ func (s *beanjaminCoffee) observeAtPose(ctx, cancelCtx context.Context, t *picku
 	logger.Infof("dynamic %s pickup: pass %d/%d — moving to observe pose %q", t.label, pass, passes, poseName)
 	step := Step{PoseName: poseName, PoseSwitch: t.observeSw, Pause: shortPause}
 	if err := s.executeStep(ctx, cancelCtx, step); err != nil {
+		if !planningFailedBeforeCommit(err) {
+			return nil, fmt.Errorf("dynamic_%s_pickup: observe pose %q: %w", t.label, poseName, err)
+		}
 		logger.Warnf("dynamic %s pickup: pass %d/%d — observe pose %q unreachable, skipping pass: %v", t.label, pass, passes, poseName, err)
 		return nil, nil
 	}
@@ -331,7 +334,7 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 	}
 
 	if err := s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed); err != nil {
-		return fmt.Errorf("retreat with %s grabbed (centroid x=%.1f, y=%.1f, z=%.1f): %v", t.label, centroid.X, centroid.Y, centroid.Z, err)
+		return afterCommit(fmt.Errorf("retreat with %s grabbed (centroid x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err))
 	}
 	return nil
 }
@@ -411,7 +414,7 @@ func (s *beanjaminCoffee) sweepAndGrab(ctx, cancelCtx context.Context, t *pickup
 			if ctx.Err() != nil {
 				return res, fmt.Errorf("dynamic_%s_pickup: cancelled: %w", t.label, grabErr)
 			}
-			if !errors.Is(grabErr, errMotionPlanning) && !errors.Is(grabErr, errGripMissed) {
+			if !planningFailedBeforeCommit(grabErr) && !errors.Is(grabErr, errGripMissed) {
 				return res, grabErr
 			}
 			res.lastGrab = grabErr

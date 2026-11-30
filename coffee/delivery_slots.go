@@ -2,7 +2,6 @@ package coffee
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -89,7 +88,7 @@ func (s *beanjaminCoffee) placeHeldInCart(ctx, cancelCtx context.Context, slot d
 		})
 		return dropErr
 	})
-	if !handed && errors.Is(err, errMotionPlanning) {
+	if !handed && planningFailedBeforeCommit(err) {
 		released = false
 	}
 	if released {
@@ -98,7 +97,7 @@ func (s *beanjaminCoffee) placeHeldInCart(ctx, cancelCtx context.Context, slot d
 		}
 		return true, nil
 	}
-	if errors.Is(err, errMotionPlanning) {
+	if planningFailedBeforeCommit(err) {
 		s.activeOrderLogger().Warnf("delivery cart: slot at %v unreachable — serving on the shelf: %v", slot.point, err)
 		return false, nil
 	}
@@ -160,7 +159,7 @@ func (s *beanjaminCoffee) observeDeliverySlotPass(
 		logger.Infof("delivery cart: pass %d, observe pose %d/%d %q", pass, i+1, len(poseNames), name)
 		step := Step{PoseName: name, PoseSwitch: s.deliveryCartObserveSw, Pause: shortPause}
 		if err := s.executeStep(ctx, cancelCtx, step); err != nil {
-			if errors.Is(err, errMotionPlanning) {
+			if planningFailedBeforeCommit(err) {
 				logger.Warnf("delivery cart: observe pose %q unreachable, skipping: %v", name, err)
 				continue
 			}
@@ -303,7 +302,7 @@ func (s *beanjaminCoffee) dropHeldInDeliverySlot(ctx context.Context, slot deliv
 	}
 
 	if err := s.openGripper(ctx); err != nil {
-		return false, fmt.Errorf("open gripper to release drink: %v", err)
+		return false, afterCommit(fmt.Errorf("open gripper to release drink: %w", err))
 	}
 	s.detachHeldGeometry()
 	if onRelease != nil {
