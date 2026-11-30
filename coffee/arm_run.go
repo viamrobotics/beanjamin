@@ -133,6 +133,8 @@ func (s *beanjaminCoffee) handOff(ctx context.Context, m move) error {
 		return nil
 	}
 	if s.aheadRun() == nil {
+		ctx, done := mergedCancelContext(ctx, r.ctx)
+		defer done()
 		if err := s.runMove(ctx, m); err != nil {
 			r.recoverFrom(ctx, m)
 			return err

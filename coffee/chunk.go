@@ -119,7 +119,12 @@ type motionBuilder func(start referenceframe.FrameSystemInputs) (*motionRequest,
 
 func (s *beanjaminCoffee) addMotion(ctx, cancelCtx context.Context, name string, op chunkOp, build motionBuilder) error {
 	r := s.run
-	if r == nil || r.synced {
+	if r == nil {
+		return s.runMotionNow(ctx, cancelCtx, op.pause, build)
+	}
+	if r.synced {
+		ctx, done := mergedCancelContext(ctx, r.ctx)
+		defer done()
 		return s.runMotionNow(ctx, cancelCtx, op.pause, build)
 	}
 	return s.inChunk(name, func() error { return s.recordMotion(r, &op, build) })

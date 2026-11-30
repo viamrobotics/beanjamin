@@ -97,7 +97,7 @@ func (s *beanjaminCoffee) placeHeldInArea(ctx, cancelCtx context.Context, area p
 					return err
 				}
 			}
-			return s.tryDropCupInSlot(ctx, cancelCtx, area, slots[idx], shelfTopZ, contents)
+			return s.tryDropCupInSlot(ctx, area, slots[idx], shelfTopZ, contents)
 		})
 		if err == nil {
 			area.slots.set(logger, start+uint64(off)+1)
@@ -118,12 +118,9 @@ func (s *beanjaminCoffee) placeHeldInArea(ctx, cancelCtx context.Context, area p
 	return -1, fmt.Errorf("place_in_%s: all %d slot(s) unreachable; last error: %w", area.frame, n, lastErr)
 }
 
-func (s *beanjaminCoffee) tryDropCupInSlot(ctx, cancelCtx context.Context, area placementArea, tileWorld r3.Vector, shelfTopZ float64,
+func (s *beanjaminCoffee) tryDropCupInSlot(ctx context.Context, area placementArea, tileWorld r3.Vector, shelfTopZ float64,
 	contents heldContents,
 ) error {
-	ctx, done := mergedCancelContext(ctx, cancelCtx)
-	defer done()
-
 	logger := s.activeOrderLogger()
 	dropAnchor := r3.Vector{
 		X: tileWorld.X,

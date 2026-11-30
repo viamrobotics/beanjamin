@@ -70,7 +70,8 @@ func TestTryDropCupInSlotHonorsCancelCtx(t *testing.T) {
 				cancelCtx, cancel := context.WithCancel(context.Background())
 				cancel()
 
-				err := rig.s.tryDropCupInSlot(context.Background(), cancelCtx, rig.s.servingArea(), r3.Vector{X: 300, Y: 200}, 50, tc.contents)
+				defer rig.s.startDirectRun(context.Background(), cancelCtx, "drop")()
+				err := rig.s.tryDropCupInSlot(context.Background(), rig.s.servingArea(), r3.Vector{X: 300, Y: 200}, 50, tc.contents)
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("err = %v, want context.Canceled", err)
 				}
@@ -94,7 +95,8 @@ func TestTryDropCupInSlotHonorsCancelCtx(t *testing.T) {
 					}
 				})
 
-				err := rig.s.tryDropCupInSlot(context.Background(), cancelCtx, rig.s.servingArea(), r3.Vector{X: 300, Y: 200}, 50, tc.contents)
+				defer rig.s.startDirectRun(context.Background(), cancelCtx, "drop")()
+				err := rig.s.tryDropCupInSlot(context.Background(), rig.s.servingArea(), r3.Vector{X: 300, Y: 200}, 50, tc.contents)
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("err = %v, want context.Canceled", err)
 				}

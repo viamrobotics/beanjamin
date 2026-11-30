@@ -110,8 +110,6 @@ func (s *beanjaminCoffee) fetchSpiceShaker(ctx, cancelCtx context.Context, spice
 	if s.scene().heldSpice != "" {
 		return fmt.Errorf("fetch_spice: the %s shaker is already off the rack — run return_spice first", s.scene().heldSpice)
 	}
-	ctx, done := mergedCancelContext(ctx, cancelCtx)
-	defer done()
 	spot, err := s.spiceSpot(spice)
 	if err != nil {
 		return fmt.Errorf("fetch_spice: %w", err)
@@ -177,8 +175,6 @@ func (s *beanjaminCoffee) returnSpiceShaker(ctx, cancelCtx context.Context) erro
 	if spice == "" {
 		return fmt.Errorf("return_spice: no spice shaker is off the rack — run fetch_spice first")
 	}
-	ctx, done := mergedCancelContext(ctx, cancelCtx)
-	defer done()
 	spot, err := s.spiceSpot(spice)
 	if err != nil {
 		return fmt.Errorf("return_spice: %w", err)

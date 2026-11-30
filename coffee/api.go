@@ -263,12 +263,13 @@ func (s *beanjaminCoffee) handleOpenGripper(ctx context.Context) (map[string]any
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	if _, err := s.lease.claimManual("open_gripper"); err != nil {
+	cancelCtx, err := s.lease.claimManual("open_gripper")
+	if err != nil {
 		return nil, err
 	}
 	defer s.lease.release()
-	defer s.startDirectRun(ctx, context.Background(), "open_gripper")()
-	if err := s.gripper.Open(ctx, nil); err != nil {
+	defer s.startDirectRun(ctx, cancelCtx, "open_gripper")()
+	if err := s.openGripper(ctx); err != nil {
 		return nil, fmt.Errorf("failed to open gripper: %w", err)
 	}
 	return map[string]any{"status": "opened"}, nil
@@ -278,12 +279,18 @@ func (s *beanjaminCoffee) handleCloseGripper(ctx context.Context) (map[string]an
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	if _, err := s.lease.claimManual("close_gripper"); err != nil {
+	cancelCtx, err := s.lease.claimManual("close_gripper")
+	if err != nil {
 		return nil, err
 	}
 	defer s.lease.release()
-	defer s.startDirectRun(ctx, context.Background(), "close_gripper")()
-	grabbed, err := s.gripper.Grab(ctx, nil)
+	defer s.startDirectRun(ctx, cancelCtx, "close_gripper")()
+	var grabbed bool
+	err = s.handOff(ctx, move{name: "close gripper", run: func(ctx context.Context) error {
+		var err error
+		grabbed, err = s.gripper.Grab(ctx, nil)
+		return err
+	}})
 	if err != nil {
 		return nil, fmt.Errorf("failed to close gripper: %w", err)
 	}

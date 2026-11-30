@@ -158,8 +158,6 @@ func (s *beanjaminCoffee) fetchMilkBottle(ctx, cancelCtx context.Context, milk s
 	if s.scene().heldMilk != "" {
 		return fmt.Errorf("fetch_milk: the %s milk is already out of the fridge — run return_milk first", s.scene().heldMilk)
 	}
-	ctx, done := mergedCancelContext(ctx, cancelCtx)
-	defer done()
 	spot, err := s.milkSpot(milk)
 	if err != nil {
 		return fmt.Errorf("fetch_milk: %w", err)
@@ -224,8 +222,6 @@ func (s *beanjaminCoffee) returnMilkBottle(ctx, cancelCtx context.Context) error
 	if milk == "" {
 		return fmt.Errorf("return_milk: no milk is out of the fridge — run fetch_milk first")
 	}
-	ctx, done := mergedCancelContext(ctx, cancelCtx)
-	defer done()
 	spot, err := s.milkSpot(milk)
 	if err != nil {
 		return fmt.Errorf("return_milk: %w", err)
