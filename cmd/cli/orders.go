@@ -12,24 +12,16 @@ import (
 	"time"
 )
 
-// defaultOrgID is the viam-dev organization the beanjamin machines live in.
-// Override with --org-id (or VIAM_ORG_ID) for another deployment.
 const defaultOrgID = "e76d1b3b-0468-4efd-bb7f-fb1d2b352fcb"
 
-// orderSensorComponent is the component_name the coffee service's optional
-// order sensor writes its per-attempt readings under (see ordersensor/order_sensor.go).
 const orderSensorComponent = "order-events"
 
-// Outcome labels. An order that isn't ok is either a genuine fault or an
-// operator stopping the run, which is a distinction worth seeing in the table.
 const (
 	outcomeOK        = "OK"
 	outcomeFailed    = "FAILED"
 	outcomeCancelled = "CANCELLED"
 )
 
-// orderEvent is one order-events reading, shaped for the MQL projection in
-// buildOrdersQuery rather than the raw tabular document.
 type orderEvent struct {
 	TimeReceived struct {
 		Date time.Time `json:"$date"`
@@ -46,7 +38,6 @@ type orderEvent struct {
 	} `json:"readings"`
 }
 
-// outcome collapses the two booleans into one label.
 func (e orderEvent) outcome() string {
 	switch {
 	case e.Readings.OrderOK:
@@ -91,7 +82,6 @@ func runOrders(args []string) error {
 		}
 		return fmt.Errorf("no orders found (%s)", scope)
 	}
-	// The query returns newest first; brew order is the reverse.
 	if !*newestFirst {
 		slices.Reverse(events)
 	}
@@ -102,7 +92,6 @@ func runOrders(args []string) error {
 	return nil
 }
 
-// envOr returns the environment variable's value, or fallback when it is unset.
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -110,8 +99,6 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-// buildOrdersQuery builds the MQL pipeline. It has to be MQL rather than SQL:
-// `viam data query tabular sql` cannot resolve nested data.readings.* paths.
 func buildOrdersQuery(partID string, limit int) (string, error) {
 	match := map[string]any{"component_name": orderSensorComponent}
 	if partID != "" {
@@ -119,7 +106,6 @@ func buildOrdersQuery(partID string, limit int) (string, error) {
 	}
 	pipeline := []map[string]any{
 		{"$match": match},
-		// Sorting before limiting is what makes this the *last* N orders.
 		{"$sort": map[string]any{"time_received": -1}},
 		{"$limit": limit},
 		{"$project": map[string]any{
@@ -135,8 +121,6 @@ func buildOrdersQuery(partID string, limit int) (string, error) {
 	return string(encoded), nil
 }
 
-// queryOrders runs the MQL query through the viam CLI, which owns the
-// credentials, and decodes its JSON-lines output newest-first.
 func queryOrders(viamBin, orgID, partID string, limit int) ([]orderEvent, error) {
 	mql, err := buildOrdersQuery(partID, limit)
 	if err != nil {
@@ -146,8 +130,6 @@ func queryOrders(viamBin, orgID, partID string, limit int) ([]orderEvent, error)
 		"--org-id", orgID, "--mql", mql)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	// The CLI writes its update-check warning to stderr; pass it through rather
-	// than mixing it into the rows we parse.
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("%s data query tabular mql: %w", viamBin, err)
@@ -155,8 +137,6 @@ func queryOrders(viamBin, orgID, partID string, limit int) ([]orderEvent, error)
 	return parseOrders(stdout.Bytes())
 }
 
-// parseOrders decodes the CLI's JSON-lines output. Non-JSON lines are skipped:
-// the CLI is free to interleave notices with the rows.
 func parseOrders(out []byte) ([]orderEvent, error) {
 	var events []orderEvent
 	for line := range strings.SplitSeq(string(out), "\n") {
@@ -173,17 +153,11 @@ func parseOrders(out []byte) ([]orderEvent, error) {
 	return events, nil
 }
 
-// ordersView is what the table shows beyond the default columns.
 type ordersView struct {
-	// numbered prefixes a 1-based brew index, which only means anything when
-	// the rows are in brew order.
 	numbered   bool
 	showErrors bool
 }
 
-// formatDuration keeps short attempts legible. An order that died in 126ms and
-// one that ran a full second are very different diagnostics, but both round to
-// "0s" — and the instant ones are exactly the interesting failures.
 func formatDuration(ms float64) string {
 	switch {
 	case ms < 1000:
@@ -195,12 +169,7 @@ func formatDuration(ms float64) string {
 	}
 }
 
-// renderOrders formats the table. When numbered, rows carry a 1-based brew
-// index so the reader can refer to "#12" the way the timestamps don't allow.
 func renderOrders(events []orderEvent, view ordersView) string {
-	// The order ID is a column rather than an option: it is what makes a row
-	// actionable (`fetch-order <id>`), and it is never truncated — a short
-	// order ID matches no data, which looks exactly like an order having none.
 	header := []string{"When (UTC)", "Result", "Drink", "Customer", "Dur", "Failed step", "Order ID"}
 	if view.numbered {
 		header = append([]string{"#"}, header...)
@@ -210,7 +179,6 @@ func renderOrders(events []orderEvent, view ordersView) string {
 		r := event.Readings
 		customer := r.CustomerName
 		if customer == "" {
-			// An order placed outside the kiosk (operator or voice) has no name.
 			customer = "—"
 		}
 		row := []string{
@@ -257,7 +225,6 @@ func renderOrders(events []orderEvent, view ordersView) string {
 	return b.String()
 }
 
-// writeRow writes one padded row, without trailing whitespace.
 func writeRow(b *strings.Builder, cells []string, widths []int) {
 	var line strings.Builder
 	for i, cell := range cells {
@@ -265,14 +232,12 @@ func writeRow(b *strings.Builder, cells []string, widths []int) {
 			line.WriteString("  ")
 		}
 		line.WriteString(cell)
-		// Pad with the rune count, so the em dash and arrow stay aligned.
 		line.WriteString(strings.Repeat(" ", widths[i]-len([]rune(cell))))
 	}
 	b.WriteString(strings.TrimRight(line.String(), " "))
 	b.WriteByte('\n')
 }
 
-// summarize is the one-line tally under the table.
 func summarize(events []orderEvent) string {
 	counts := map[string]int{}
 	for _, event := range events {

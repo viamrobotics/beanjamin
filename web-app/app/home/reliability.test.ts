@@ -10,7 +10,6 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = new Date("2026-11-01T12:00:00Z").getTime();
 
-// One outcome per minute from T0; "s" succeeds, "f" fails at step "Brewing".
 function outcomes(pattern: string, startMs = T0): OrderOutcome[] {
   return [...pattern].map((c, i) => ({
     robotId: "r1",
@@ -62,8 +61,6 @@ test("no incident leaves mdbf null and the streak a lower bound", () => {
   assert.equal(r.sinceLastIsLowerBound, true);
 });
 
-// An incident that began before the window belongs to the earlier period, even
-// when its retries spill into the window.
 test("only incidents starting in the window count", () => {
   const all = outcomes("ssffffsss");
   const windowStart = all[3].at;

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-/** The order ID is a UUID; only its first block is readable at a glance. */
 function shortOrderId(orderId: string): string {
   return orderId.split("-")[0] || orderId;
 }
@@ -18,7 +17,6 @@ export function OrderIdCell({ orderId }: { orderId: string }) {
       </span>
       <button
         onClick={(e) => {
-          // Rows can toggle on click; copying an ID is not that.
           e.stopPropagation();
           // Clipboard access can be denied (insecure origin, permissions);
           // the ID stays readable in the title attribute either way.

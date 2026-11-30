@@ -1,12 +1,3 @@
-// Mean drinks between failures (MDBF): a cycle-counted MTBF, where the cycle
-// is a drink. Counting drinks rather than hours keeps a quiet week from
-// looking reliable just because the machine brewed less.
-//
-// A failure is any order that did not complete, operator cancels included.
-// Failures are grouped into incidents — a run of failures with no successful
-// drink between them — so an operator retrying the same broken step counts
-// once, and an incident only closes once a drink actually succeeds.
-
 export const RELIABILITY_WINDOW_DAYS = 30;
 // History fetched beyond the window, so an incident straddling the window
 // start is recognised as one, and the streak since the last incident can

@@ -14,7 +14,6 @@ func SpeakableDrink(drink string) string {
 	return strings.ReplaceAll(drink, "_", " ")
 }
 
-// Greeting templates use indexed format verbs: %[1]s = drink name, %[2]s = customer name.
 var orderReceivedAnonymous = []string{
 	"Order received! One %[1]s in the queue.",
 	"Got it! %[1]s coming up.",
@@ -67,9 +66,6 @@ var drinkReadyNamed = []string{
 	"%[1]s for %[2]s is served!",
 }
 
-// drinkReadyBatch templates are spoken at cup handoff for orders that are
-// part of a multi-drink batch. Format verbs: %[1]s drink, %[2]s name,
-// %[3]d batch index (1-based), %[4]d batch size.
 var drinkReadyBatchAnonymous = []string{
 	"Your %[1]s is ready — number %[3]d of %[4]d.",
 	"Here you go, fresh %[1]s. That's %[3]d of %[4]d.",
@@ -83,16 +79,12 @@ var drinkReadyBatchNamed = []string{
 }
 
 var unsupportedDrink = []string{
-	// polite
 	"I'm sorry, I cannot make a %s at the moment. May I offer you an espresso or a lungo instead?",
 	"Unfortunately, %s isn't on the menu yet. How about a nice espresso or lungo?",
-	// cheeky
 	"A %s? Bold request. I do espresso and lungo, and I do them well.",
 	"Look, I'm a focused machine. Espresso or lungo. %s is not in my repertoire.",
-	// sassy
 	"Oh, you wanted a %s? That's cute. Espresso or lungo. Pick one.",
 	"%s? Do I look like a vending machine? Espresso or lungo. That's the deal.",
-	// unhinged
 	"A %s?! In THIS economy?! You're getting an espresso or a lungo and you'll like it.",
 	"Did you just ask me for a %s? I have one arm and zero patience. Espresso, lungo, or nothing.",
 }
@@ -115,10 +107,6 @@ func OrderReceived(drink, customerName string) string {
 	return fmt.Sprintf(orderReceivedAnonymous[rand.Intn(len(orderReceivedAnonymous))], drink)
 }
 
-// orderReceivedBatch templates fire once per batch (count > 1), replacing
-// the per-order OrderReceived line that would otherwise speak N-1 times
-// in rapid succession at enqueue time. Format verbs: %[1]d count,
-// %[2]s drink-plural, %[3]s name.
 var orderReceivedBatchAnonymous = []string{
 	"%[1]d %[2]s queued — first one's coming right up.",
 	"Got it — %[1]d %[2]s in line.",
@@ -141,9 +129,6 @@ func OrderReceivedBatch(drink, customerName string, count int) string {
 	return fmt.Sprintf(orderReceivedBatchAnonymous[rand.Intn(len(orderReceivedBatchAnonymous))], count, plural)
 }
 
-// orderCancelled lines acknowledge a queued order pulled out of the line from
-// the app, before the machine ever started on it. Format verbs: %[1]s drink,
-// %[2]s customer name.
 var orderCancelledAnonymous = []string{
 	"That %[1]s is off the list.",
 	"%[1]s cancelled. More beans for everyone else.",
@@ -206,10 +191,6 @@ func UnsupportedDrink(drink string) string {
 	return fmt.Sprintf(unsupportedDrink[rand.Intn(len(unsupportedDrink))], SpeakableDrink(drink))
 }
 
-// orderFailed lines are Cappuccina owning up to a brew that genuinely faulted.
-// Spoken via Speaker.SayAlways alongside the fault_active flag (FaultAlarm);
-// operator cancels get the calmer cancel announcement instead. Format verbs:
-// %[1]s = drink name, %[2]s = customer name.
 var orderFailedAnonymous = []string{
 	"Ugh. That %[1]s did not make it. I'd blame the beans, but we all saw whose arm it was.",
 	"Well. The %[1]s is officially a crime scene. A human will be along shortly.",

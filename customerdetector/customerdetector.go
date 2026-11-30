@@ -31,10 +31,8 @@ import (
 	"beanjamin/coffee/order"
 )
 
-// Model is the full model triplet for this service.
 var Model = resource.NewModel("viam", "beanjamin", "customer-detector")
 
-// knownFacesDir is the subdirectory under DataDir where face images are stored.
 const knownFacesDir = "known_faces"
 
 // unknownFaceLabel is what the face-identification vision service labels a
@@ -47,7 +45,6 @@ const unknownFaceLabel = "unknown"
 // skips or backs out must not become recognisable.
 const pendingFacesDir = "pending_faces"
 
-// maxPoses caps the capture slots one registration can stage.
 const maxPoses = 16
 
 func init() {
@@ -58,7 +55,6 @@ func init() {
 	)
 }
 
-// Config describes the required and optional attributes for the customer-detector.
 type Config struct {
 	CameraName          string  `json:"camera_name"`
 	VisionServiceName   string  `json:"vision_service_name"`
@@ -82,28 +78,20 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	return reqDeps, optDeps, nil
 }
 
-// orderHistoryEntry is one completed drink.
 type orderHistoryEntry struct {
-	Drink string `json:"drink"`
-	// Beans is absent on entries recorded before beans were their own field,
-	// when decaf was a drink id; order.LegacyDrink reads those.
-	Beans string `json:"beans,omitempty"`
-	// Fulfillment is absent on entries recorded before fulfillment was
-	// tracked here; those predate delivery and are read as pickup.
+	Drink       string    `json:"drink"`
+	Beans       string    `json:"beans,omitempty"`
 	Fulfillment string    `json:"fulfillment,omitempty"`
 	At          time.Time `json:"at"`
 }
 
-// customerRecord stores metadata about a registered customer.
 type customerRecord struct {
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	ImageDir string `json:"image_dir"`
-	// Orders: drink history, oldest first, capped at maxOrderHistory.
-	Orders []orderHistoryEntry `json:"orders,omitempty"`
+	Name     string              `json:"name"`
+	Email    string              `json:"email"`
+	ImageDir string              `json:"image_dir"`
+	Orders   []orderHistoryEntry `json:"orders,omitempty"`
 }
 
-// maxOrderHistory caps retained orders per customer.
 const maxOrderHistory = 50
 
 type customerDetector struct {
@@ -117,36 +105,25 @@ type customerDetector struct {
 	minFaceAreaFraction float64
 	visionName          string
 
-	mu        sync.RWMutex
-	saveMu    sync.Mutex                 // serialises saveCustomers; taken before mu
-	customers map[string]*customerRecord // keyed by email
-	// pendingNames holds the name given with each staged registration,
-	// keyed by email, until finish_registration commits it.
+	mu           sync.RWMutex
+	saveMu       sync.Mutex
+	customers    map[string]*customerRecord
 	pendingNames map[string]string
-	vision       vision.Service // lazily resolved; may be nil at startup
+	vision       vision.Service
 
-	// closeCtx outlives any one Status caller so a refresh is not cancelled
-	// by the caller that started it; Close cancels it.
 	closeCtx    context.Context
 	closeCancel context.CancelFunc
 
-	// Status cache, guarded by statusMu. statusRefresh is non-nil while a
-	// refresh runs and is closed when it finishes.
 	statusMu      sync.Mutex
 	statusResult  map[string]any
 	statusAt      time.Time
 	statusRefresh chan struct{}
-	// statusSource and now replace identifyStatus and time.Now in tests.
-	statusSource func(context.Context) map[string]any
-	now          func() time.Time
+	statusSource  func(context.Context) map[string]any
+	now           func() time.Time
 }
 
 const (
-	// statusMaxAge is how long a Status result is served before the next
-	// call refreshes it. Short enough that a customer who just walked up is
-	// recognized within a voice turn.
-	statusMaxAge = 2 * time.Second
-	// statusRefreshTimeout bounds one identification run for Status.
+	statusMaxAge         = 2 * time.Second
 	statusRefreshTimeout = 10 * time.Second
 )
 
@@ -166,14 +143,10 @@ func newCustomerDetector(
 		return nil, fmt.Errorf("camera %q not found in dependencies: %w", conf.CameraName, err)
 	}
 
-	// Ensure data directories exist before the face-identification module
-	// starts — it crashes if picture_directory is missing.
 	facesDir := filepath.Join(conf.DataDir, knownFacesDir)
 	if err := os.MkdirAll(facesDir, 0o755); err != nil {
 		return nil, fmt.Errorf("failed to create known_faces directory: %w", err)
 	}
-	// Staged captures only live for one kiosk session. Anything left from
-	// before a restart was never confirmed, so discard it.
 	if err := os.RemoveAll(filepath.Join(conf.DataDir, pendingFacesDir)); err != nil {
 		logger.Warnf("failed to discard unconfirmed face captures: %v", err)
 	}
@@ -188,8 +161,6 @@ func newCustomerDetector(
 		minFaceAreaFraction = defaultMinFaceAreaFraction
 	}
 
-	// Vision service is an optional dependency — it may not be ready yet
-	// (e.g. face-identification needed this directory to exist first).
 	vis, _ := vision.FromProvider(deps, conf.VisionServiceName)
 
 	cd := &customerDetector{
@@ -206,9 +177,6 @@ func newCustomerDetector(
 	}
 	cd.closeCtx, cd.closeCancel = context.WithCancel(context.Background())
 
-	// Starting empty would let the next enrolment overwrite the file and erase
-	// every other customer's name and order history, so an unreadable file
-	// keeps the service down until an operator repairs or removes it.
 	if err := cd.loadCustomers(); err != nil {
 		cd.closeCancel()
 		return nil, err
@@ -290,11 +258,6 @@ func (cd *customerDetector) DoCommand(ctx context.Context, cmd map[string]any) (
 	return nil, fmt.Errorf("unknown command, supported: register_customer, finish_registration, cancel_registration, identify_customer, list_customers, remove_customer, list_faces, delete_face, normalize_faces, record_order, get_usual, get_info")
 }
 
-// registerCustomer captures an image from the camera and stages it for the
-// given email address. Nothing is enrolled until finishRegistration commits
-// the staged faces; cancelRegistration discards them. A non-negative pose
-// names the capture slot, so retaking a pose replaces its photo instead of
-// adding another.
 func (cd *customerDetector) registerCustomer(ctx context.Context, name, email string, pose int) (map[string]any, error) {
 	if err := validateEmail(email); err != nil {
 		return nil, err
@@ -308,8 +271,6 @@ func (cd *customerDetector) registerCustomer(ctx context.Context, name, email st
 		return nil, fmt.Errorf("failed to capture image: %w", err)
 	}
 
-	// Saved at a standard brightness, to match the corrected frames identify
-	// compares them with (see normalizeBrightness).
 	face, _ := normalizeBrightness(centerCrop(img))
 	imgPath, err := cd.stageFace(email, pose, face)
 	if err != nil {
@@ -329,8 +290,6 @@ func (cd *customerDetector) registerCustomer(ctx context.Context, name, email st
 	}, nil
 }
 
-// stageFace writes img into the email's pending directory, in the slot for
-// pose, or in the next free slot when pose is negative.
 func (cd *customerDetector) stageFace(email string, pose int, img image.Image) (string, error) {
 	pendingDir, err := cd.pendingDir(email)
 	if err != nil {
@@ -361,9 +320,6 @@ func (cd *customerDetector) stageFace(email string, pose int, img image.Image) (
 	return imgPath, nil
 }
 
-// finishRegistration commits the customer's staged faces into known_faces,
-// saves their record, and has the vision service recompute its embeddings
-// so the new faces become recognisable.
 func (cd *customerDetector) finishRegistration(ctx context.Context, email string) (map[string]any, error) {
 	customerDir, err := cd.customerDir(email)
 	if err != nil {
@@ -390,8 +346,6 @@ func (cd *customerDetector) finishRegistration(ctx context.Context, email string
 		name = rec.Name
 	}
 
-	// Resolve the vision service before moving anything, so a missing
-	// dependency leaves the capture staged rather than half-committed.
 	vis, err := cd.getVision()
 	if err != nil {
 		return nil, err
@@ -401,8 +355,6 @@ func (cd *customerDetector) finishRegistration(ctx context.Context, email string
 		if err := os.MkdirAll(customerDir, 0o755); err != nil {
 			return nil, fmt.Errorf("failed to create customer directory: %w", err)
 		}
-		// Committed faces get a unique name so they never overwrite the
-		// samples from an earlier registration of the same customer.
 		stamp := time.Now().UnixNano()
 		for i, e := range staged {
 			src := filepath.Join(pendingDir, e.Name())
@@ -445,8 +397,6 @@ func (cd *customerDetector) finishRegistration(ctx context.Context, email string
 	}, nil
 }
 
-// cancelRegistration discards the customer's staged faces. It is idempotent
-// and never touches faces already committed by an earlier registration.
 func (cd *customerDetector) cancelRegistration(email string) (map[string]any, error) {
 	pendingDir, err := cd.pendingDir(email)
 	if err != nil {
@@ -467,15 +417,8 @@ func (cd *customerDetector) cancelRegistration(email string) (map[string]any, er
 	}, nil
 }
 
-// defaultMinFaceAreaFraction is the minimum fraction of the (center-cropped)
-// image area a face bounding box must cover to be considered a valid identify
-// candidate. 0.08 corresponds to a face spanning ~28% of the frame linearly.
 const defaultMinFaceAreaFraction = 0.08
 
-// identifyCustomer captures an image and runs face detection against known
-// customers, returning the best match above the confidence threshold whose
-// bounding box covers at least min_face_area_fraction of the image. When
-// multiple detections qualify, the largest (by bounding-box area) wins.
 func (cd *customerDetector) identifyCustomer(ctx context.Context) (map[string]any, error) {
 	vis, err := cd.getVision()
 	if err != nil {
@@ -575,9 +518,6 @@ func (cd *customerDetector) removeCustomer(ctx context.Context, email string) (m
 		cd.mu.Unlock()
 		return nil, fmt.Errorf("customer %q not found", email)
 	}
-	// ImageDir comes from customers.json, which may hold a record written
-	// before emails were validated; RemoveAll on it must never reach
-	// outside known_faces.
 	if !cd.isCustomerDir(rec.ImageDir) {
 		cd.mu.Unlock()
 		return nil, fmt.Errorf("refusing to remove %q: image directory %q is not directly under %s",
@@ -586,7 +526,6 @@ func (cd *customerDetector) removeCustomer(ctx context.Context, email string) (m
 	delete(cd.customers, email)
 	cd.mu.Unlock()
 
-	// Remove the face images directory.
 	if err := os.RemoveAll(rec.ImageDir); err != nil {
 		cd.logger.Warnf("failed to remove images for %q: %v", email, err)
 	}
@@ -595,7 +534,6 @@ func (cd *customerDetector) removeCustomer(ctx context.Context, email string) (m
 		cd.logger.Warnf("failed to persist customer records: %v", err)
 	}
 
-	// Recompute embeddings so the vision service forgets this face.
 	if vis, err := cd.getVision(); err == nil {
 		if _, err := vis.DoCommand(ctx, map[string]any{
 			"command": "recompute_embeddings",
@@ -609,9 +547,6 @@ func (cd *customerDetector) removeCustomer(ctx context.Context, email string) (m
 	}, nil
 }
 
-// recordOrder appends a drink, its beans, and its fulfillment to a customer's
-// history; unknown email is a no-op. Empty beans means the regular beans;
-// empty fulfillment means pickup.
 func (cd *customerDetector) recordOrder(email, drink, beans, fulfillment string) (map[string]any, error) {
 	if email == "" || drink == "" {
 		return nil, fmt.Errorf("record_order requires both email and drink")
@@ -627,7 +562,6 @@ func (cd *customerDetector) recordOrder(email, drink, beans, fulfillment string)
 		cd.logger.Debugf("record_order: no customer for %q — nothing to remember", email)
 		return map[string]any{"recorded": false, "reason": "unknown customer"}, nil
 	}
-	// Callers that predate beans send decaf as a drink id.
 	drink, beans = order.LegacyDrink(drink, beans, false)
 	rec.Orders = append(rec.Orders, orderHistoryEntry{Drink: drink, Beans: beans, Fulfillment: fulfillment, At: time.Now()})
 	if len(rec.Orders) > maxOrderHistory {
@@ -643,8 +577,6 @@ func (cd *customerDetector) recordOrder(email, drink, beans, fulfillment string)
 	return map[string]any{"recorded": true, "email": email, "drink": drink, "beans": beans, "fulfillment": fulfillment}, nil
 }
 
-// getUsual returns the customer's frequent orders (see frequentOrders), or
-// {has_usual:false} if they have no recorded history at all.
 func (cd *customerDetector) getUsual(email string) (map[string]any, error) {
 	if email == "" {
 		return nil, fmt.Errorf("get_usual requires an email")
@@ -664,8 +596,6 @@ func (cd *customerDetector) getUsual(email string) (map[string]any, error) {
 	wire := make([]map[string]any, len(usuals))
 	for i, u := range usuals {
 		wire[i] = map[string]any{
-			// drink keeps the legacy decaf ids (order.WireDrink): the kiosk
-			// orders a usual by this id alone, and must not drop the decaf.
 			"drink":       order.WireDrink(u.drink, u.beans),
 			"beans":       u.beans,
 			"fulfillment": u.fulfillment,
@@ -675,38 +605,23 @@ func (cd *customerDetector) getUsual(email string) (map[string]any, error) {
 	return map[string]any{"has_usual": true, "usuals": wire}, nil
 }
 
-// drinkChoice is a drink, its beans, and its fulfillment together: the unit a
-// usual is counted in, so a decaf lungo and a lungo, or a pickup and a
-// delivery of the same drink, are different usuals.
 type drinkChoice struct{ drink, beans, fulfillment string }
 
-// minFrequentFraction is the minimum share of a customer's order history a
 // choice must have to be offered back as a quick reorder.
 const minFrequentFraction = 0.25
 
-// frequentOrder is a drink choice frequent enough to offer as a quick
 // reorder, together with how many times the customer ordered it.
 type frequentOrder struct {
 	drinkChoice
 	count int
 }
 
-// frequentOrders lists every drink/beans/fulfillment choice making up at
-// least minFrequentFraction of the customer's order history, most-frequent
-// first, ties broken toward the most recent. If the history is varied enough
-// that nothing clears the threshold, the single most-frequent choice is
-// returned alone, so a customer with real order history is never left with
-// none; nil is returned only when there is no history at all. Entries from
-// before beans or fulfillment were recorded are read through
-// order.LegacyDrink and default to pickup, so an old "decaf" counts as a
-// decaf espresso and predates delivery entirely.
 func frequentOrders(orders []orderHistoryEntry) []frequentOrder {
 	total := len(orders)
 	if total == 0 {
 		return nil
 	}
 
-	// Tally each choice's count and its most-recent timestamp.
 	counts := make(map[drinkChoice]int)
 	lastAt := make(map[drinkChoice]time.Time)
 	for _, o := range orders {
@@ -735,8 +650,6 @@ func frequentOrders(orders []orderHistoryEntry) []frequentOrder {
 
 	var out []frequentOrder
 	for _, fo := range all {
-		// minFrequentFraction is a power-of-two fraction and total is well
-		// within float64's exact integer range, so this comparison is exact.
 		if float64(fo.count) >= minFrequentFraction*float64(total) {
 			out = append(out, fo)
 		}
@@ -750,11 +663,6 @@ func frequentOrders(orders []orderHistoryEntry) []frequentOrder {
 // maxEmailLen is the RFC 5321 limit on a forward path.
 const maxEmailLen = 254
 
-// validateEmail rejects anything that is not a bare email address. The email
-// names the customer's face directory (the face-identification label), so it
-// must be exactly one path component: a separator or a "." / ".." name would
-// let a kiosk entry write, and a later remove_customer delete, outside
-// known_faces.
 func validateEmail(email string) error {
 	if email == "" {
 		return fmt.Errorf("email must not be empty")
@@ -772,7 +680,6 @@ func validateEmail(email string) error {
 	return nil
 }
 
-// customerDir validates email and returns the face-image directory it names.
 func (cd *customerDetector) customerDir(email string) (string, error) {
 	if err := validateEmail(email); err != nil {
 		return "", err
@@ -780,7 +687,6 @@ func (cd *customerDetector) customerDir(email string) (string, error) {
 	return filepath.Join(cd.dataDir, knownFacesDir, email), nil
 }
 
-// pendingDir validates email and returns the directory staging its captures.
 func (cd *customerDetector) pendingDir(email string) (string, error) {
 	if err := validateEmail(email); err != nil {
 		return "", err
@@ -788,7 +694,6 @@ func (cd *customerDetector) pendingDir(email string) (string, error) {
 	return filepath.Join(cd.dataDir, pendingFacesDir, email), nil
 }
 
-// isCustomerDir reports whether dir is a direct child of known_faces.
 func (cd *customerDetector) isCustomerDir(dir string) bool {
 	root := filepath.Clean(filepath.Join(cd.dataDir, knownFacesDir))
 	dir = filepath.Clean(dir)
@@ -796,13 +701,10 @@ func (cd *customerDetector) isCustomerDir(dir string) bool {
 	return filepath.Dir(dir) == root && base != "." && base != ".."
 }
 
-// customersFilePath returns the path to the JSON file that persists customer records.
 func (cd *customerDetector) customersFilePath() string {
 	return filepath.Join(cd.dataDir, "customers.json")
 }
 
-// loadCustomers reads customers.json. A missing file is an empty store; a file
-// that exists but cannot be read or parsed is an error.
 func (cd *customerDetector) loadCustomers() error {
 	path := cd.customersFilePath()
 	data, err := os.ReadFile(path)
@@ -823,11 +725,6 @@ func (cd *customerDetector) loadCustomers() error {
 	return nil
 }
 
-// saveCustomers writes customers.json through a synced temp file and a rename,
-// so a crash or power loss mid-write leaves the previous file intact rather
-// than a truncated one. saveMu orders whole saves: without it, two saves could
-// encode in one order and land on disk in the other, leaving the older
-// snapshot in place.
 func (cd *customerDetector) saveCustomers() error {
 	cd.saveMu.Lock()
 	defer cd.saveMu.Unlock()
@@ -844,7 +741,6 @@ func (cd *customerDetector) saveCustomers() error {
 	if err != nil {
 		return fmt.Errorf("writing customer records: %w", err)
 	}
-	// A no-op once the rename below has moved the file into place.
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
@@ -899,10 +795,6 @@ func (cd *customerDetector) Status(ctx context.Context) (map[string]any, error) 
 	return cd.statusResult, nil
 }
 
-// refreshStatus runs one identification for Status, caches its result, and
-// closes done. A failed identification is cached as {recognized:false} too,
-// so a broken camera or vision service is retried once per statusMaxAge rather
-// than on every call.
 func (cd *customerDetector) refreshStatus(done chan struct{}) {
 	parent := cd.closeCtx
 	if parent == nil {
@@ -930,8 +822,6 @@ func (cd *customerDetector) clock() time.Time {
 	return time.Now()
 }
 
-// identifyStatus identifies whoever is at the camera and shapes the result for
-// Status.
 func (cd *customerDetector) identifyStatus(ctx context.Context) map[string]any {
 	ctx, span := trace.StartSpan(ctx, "customer-detector::Status")
 	defer span.End()

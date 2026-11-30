@@ -1,17 +1,5 @@
 package icevision
 
-// Drawing the ice measurement onto the frame it was taken from.
-//
-// The measurement is bare pixel rows, and a row number says nothing about which
-// way is up: "ice visible at row 606, stop row 595" reads like the glass is
-// full when it is 11 px short, because rows grow downward. A picture settles
-// that, and it is the only way to check a stop row against a real seating.
-//
-// One frame is drawn per hand-run ice action that asks for it; see
-// SaveFrame. It draws the band the loop actually scanned and the
-// readings the loop actually took, so the picture cannot describe a band or a
-// measurement that nothing ran.
-
 import (
 	"fmt"
 	"image"
@@ -24,8 +12,6 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// Annotation colors. Red is the stop row, green what the contrast step
-// measured, cyan the brightness shadow, gray the band's own edges.
 var (
 	annotStop    = color.RGBA{255, 60, 60, 255}
 	annotSurface = color.RGBA{120, 255, 120, 255}
@@ -34,14 +20,13 @@ var (
 	annotText    = color.RGBA{255, 255, 255, 255}
 )
 
-// annotLeftMargin is the gutter every label starts at, and the bound a label
-// too wide for the frame is pulled back to.
 const annotLeftMargin = 20
 
-// annotateFrame draws a measurement onto a copy of the frame it was taken
-// from. It draws only: the readings come from the loop, so the picture and the
-// caption beside it can never disagree about what was measured, and a saved
-// frame costs no second pass over the pixels.
+const (
+	labelLinesPerFrame   = 38
+	headingLinesPerFrame = 30
+)
+
 func annotateFrame(b Band, m Measurement, caption string) (*image.RGBA, error) {
 	stopRow := b.Y0 + b.Window
 	_, _, _, lastRow := ScanBand(stopRow, b.Window, b.Y1)
@@ -69,26 +54,23 @@ func annotateFrame(b Band, m Measurement, caption string) (*image.RGBA, error) {
 	return out, nil
 }
 
-// annotator draws onto one frame with type scaled to it.
 type annotator struct {
 	img       *image.RGBA
 	width     int
 	face, big font.Face
 }
 
-// loadFonts scales the type to the frame: the sizes were chosen against
-// 1280x720 captures and a fixed size is unreadable on anything larger.
 func (a *annotator) loadFonts(height int) error {
 	parsed, err := opentype.Parse(gobold.TTF)
 	if err != nil {
 		return fmt.Errorf("parsing the label font: %w", err)
 	}
 	for _, f := range []struct {
-		dst   *font.Face
-		scale float64
-	}{{&a.face, 38}, {&a.big, 30}} {
+		dst           *font.Face
+		linesPerFrame float64
+	}{{&a.face, labelLinesPerFrame}, {&a.big, headingLinesPerFrame}} {
 		face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
-			Size: float64(height) / f.scale, DPI: 72, Hinting: font.HintingFull,
+			Size: float64(height) / f.linesPerFrame, DPI: 72, Hinting: font.HintingFull,
 		})
 		if err != nil {
 			return fmt.Errorf("sizing the label font: %w", err)
@@ -98,10 +80,6 @@ func (a *annotator) loadFonts(height int) error {
 	return nil
 }
 
-// drawBand tints the rectangle the profile is averaged over and marks the
-// lowest row the contrast step can nominate. That edge is what explains a "no
-// surface" frame: a real surface below it is invisible to the step — and
-// visible to the shadow, which is the comparison being drawn.
 func (a *annotator) drawBand(b Band, lastRow int) {
 	a.tint(b.X0, b.Y0, b.X1, b.Y1, color.RGBA{60, 140, 255, 255}, 0.18)
 	a.vline(b.X0, b.Y0, b.Y1, annotShadow, 2)
@@ -115,8 +93,6 @@ func (a *annotator) drawBand(b Band, lastRow int) {
 	a.label(a.face, a.width*3/4, b.Y1-8, fmt.Sprintf("row %d  band bottom", b.Y1), annotEdge)
 }
 
-// readingSide keeps the two methods' labels on opposite sides of the band, so
-// they stay readable when the two rows nearly coincide.
 type readingSide int
 
 const (
@@ -129,8 +105,6 @@ func (a *annotator) drawRow(row int, c color.RGBA, text string) {
 	a.label(a.big, annotLeftMargin, row-10, text, c)
 }
 
-// drawReading marks a measured row inside the band only — it is a claim about
-// the band, and a line across the whole frame would read as another threshold.
 func (a *annotator) drawReading(b Band, row int, c color.RGBA, s readingSide, text string) {
 	a.hline(row, b.X0-30, b.X1+30, c, 3, solid)
 	if s == leftOfBand {
@@ -177,10 +151,6 @@ func (a *annotator) tint(x0, y0, x1, y1 int, c color.RGBA, alpha float64) {
 	}
 }
 
-// label draws text with a black outline, since every label crosses both the
-// dark machine and the bright glass. A label placed too far right is pulled
-// back into the frame rather than clipped: the labels are positioned to dodge
-// each other, and their length depends on row numbers that are configuration.
 func (a *annotator) label(face font.Face, x, y int, text string, c color.Color) {
 	if w := font.MeasureString(face, text).Ceil(); x+w > a.width-annotLeftMargin {
 		x = max(annotLeftMargin, a.width-annotLeftMargin-w)

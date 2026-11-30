@@ -36,14 +36,11 @@ func TestCancelOrder_DropsQueuedOrderAndAnnounces(t *testing.T) {
 	if len(said) != 1 || !strings.Contains(said[0], "Bob") {
 		t.Errorf("speech = %v, want one line naming Bob", said)
 	}
-	// Cancelling a queued order is not an operator stop: nothing pauses.
 	if c.lease.isPaused() {
 		t.Error("cancel_order must not pause the queue")
 	}
 }
 
-// Spoken text uses the name the customer was shown, like every other line
-// the machine says about an order.
 func TestCancelOrder_SpeaksDisplayName(t *testing.T) {
 	c, speech := newTestCoffee(t, &Config{BeanOptions: []BeanOption{{Name: "decaf"}}, Conversational: true})
 	o := order.NewOrder("lungo", "Realname", "", "")
@@ -98,9 +95,6 @@ func TestCancelOrder_RejectsBadValues(t *testing.T) {
 	}
 }
 
-// Status marks exactly the orders a client may cancel: everything still
-// waiting in the backlog, but not the one on the arm and not the completed
-// ones the recent buffer is still showing.
 func TestStatus_CancellableFlag(t *testing.T) {
 	c, _ := newTestCoffee(t, nil)
 	done := order.NewOrder("espresso", "Zoe", "", "")
@@ -111,7 +105,7 @@ func TestStatus_CancellableFlag(t *testing.T) {
 	c.queue.Complete()
 	c.queue.Enqueue(alice)
 	c.queue.Enqueue(bob)
-	c.queue.Start() // Alice is now the order on the arm
+	c.queue.Start()
 
 	resp, err := c.Status(context.Background())
 	if err != nil {

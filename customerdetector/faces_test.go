@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// seedFaces writes photos under email's known_faces directory, plus a record
-// when name is non-empty.
 func seedFaces(t *testing.T, cd *customerDetector, email, name string, files map[string]string) string {
 	t.Helper()
 	dir, err := cd.customerDir(email)

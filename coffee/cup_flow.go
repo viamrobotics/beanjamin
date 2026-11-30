@@ -1,22 +1,10 @@
 package coffee
 
-// Operator troubleshooting and hardware-tuning routines reachable via
-// DoCommand, exercising parts of the brew cycle outside a real order.
-
 import (
 	"context"
 	"fmt"
 )
 
-// runCupFlow exercises the full cup-handling path without brewing: for each of
-// count iterations it dynamically picks a cup (sweeping observe poses until one
-// sees a cup), sets it under the machine, retrieves it, and places it on the
-// served shelf at the next round-robin slot. Intended for tuning the observe
-// sweep + shelf placement on hardware.
-//
-// It assumes the portafilter has been physically removed from the claws — the
-// flow never touches portafilter state. Each placement advances the shelf-slot
-// counter inside placeFullCupOnShelf.
 func (s *beanjaminCoffee) runCupFlow(ctx context.Context, count int) (map[string]any, error) {
 	cancelCtx, err := s.lease.claimManual("run_cup_flow")
 	if err != nil {
@@ -25,12 +13,8 @@ func (s *beanjaminCoffee) runCupFlow(ctx context.Context, count int) (map[string
 	defer s.lease.release()
 	defer s.startDirectRun(ctx, cancelCtx, "run_cup_flow")()
 
-	// Not tied to a queued order, so there is no order ID to tag — use the
-	// base service logger.
 	logger := s.logger
 
-	// Pick up any out-of-band frame-system edits before planning. Guarded so a
-	// held item or locked filter from a prior call is preserved.
 	if err := s.refreshFrameSystemIfClean(ctx); err != nil {
 		return nil, fmt.Errorf("run_cup_flow: refresh frame system: %w", err)
 	}

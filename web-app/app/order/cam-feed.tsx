@@ -34,10 +34,6 @@ export function CamFeed({
     async function startStream() {
       try {
         const sc = new StreamClient(viamConn!.robotClient);
-        // Clear any stale stream left by a prior mount (Strict Mode
-        // double-invoke, hot reload, or a dead tab) before opening a new one.
-        // Stash the ref only after the defensive remove resolves so cleanup
-        // can't race against an in-flight remove on a half-initialized client.
         await sc.remove(name).catch(() => {});
         if (stopped) return;
         streamClientRef.current = sc;

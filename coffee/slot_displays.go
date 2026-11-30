@@ -1,11 +1,5 @@
 package coffee
 
-// Serving-slot displays: one character LCD (viam:character-lcd, a generic
-// component, typically on a sub-part) per serving-area slot, matched by index.
-// When a drink is set down in a slot, that slot's display shows the customer's
-// name and the drink with its backlight on; after slotDisplayClearAfter it is
-// blanked and the backlight switched off.
-
 import (
 	"context"
 	"sync"
@@ -17,44 +11,27 @@ import (
 )
 
 const (
-	// slotDisplayClearAfter is how long a ready drink's name stays up.
-	slotDisplayClearAfter = 10 * time.Minute
-	// slotDisplayCallTimeout bounds each DoCommand to a display, which lives on
-	// a sub-part that may be unreachable.
+	slotDisplayClearAfter  = 10 * time.Minute
 	slotDisplayCallTimeout = 5 * time.Second
 )
 
-// slotDisplays drives the serving_slot_displays. A nil *slotDisplays (none
-// configured) is a no-op.
 type slotDisplays struct {
 	logger     logging.Logger
 	clearAfter time.Duration
-	// displays[i] is serving slot i's display; nil where it did not resolve.
-	displays []*slotDisplay
-	// ctx is cancelled on close so in-flight writes to an unreachable display
-	// don't outlive the service.
-	ctx    context.Context
-	cancel context.CancelFunc
+	displays   []*slotDisplay
+	ctx        context.Context
+	cancel     context.CancelFunc
 }
 
 type slotDisplay struct {
 	name string
 	res  resource.Resource
 
-	// mu serializes the commands sent to the display, so a clear and a show
-	// can't interleave their backlight and text writes.
-	mu sync.Mutex
-	// gen counts the shows; a clear scheduled by an earlier show is skipped
-	// once a newer one has put another drink's text up.
+	mu    sync.Mutex
 	gen   uint64
 	timer *time.Timer
 }
 
-// newSlotDisplays resolves each configured display. A display that is not
-// available is logged and skipped rather than failing the service: the sub-part
-// carrying it may be offline, and drinks must still be made. Every resolved
-// display is blanked with its backlight off, since a name left up by a previous
-// instance (rebuild, crash) has lost the timer that would have cleared it.
 func newSlotDisplays(deps resource.Dependencies, names []string, logger logging.Logger) *slotDisplays {
 	if len(names) == 0 {
 		return nil
@@ -80,10 +57,6 @@ func newSlotDisplays(deps resource.Dependencies, names []string, logger logging.
 	return sd
 }
 
-// show puts the customer's name on the first line of slot's display and the
-// drink on the second, turns the backlight on, and schedules the clear. It
-// returns at once; the display is written in the background so a slow or
-// unreachable sub-part never holds up the arm.
 func (sd *slotDisplays) show(slot int, customer, drink string) {
 	if sd == nil || slot < 0 || slot >= len(sd.displays) || sd.displays[slot] == nil {
 		return
@@ -100,8 +73,6 @@ func (sd *slotDisplays) show(slot int, customer, drink string) {
 		if d.timer != nil {
 			d.timer.Stop()
 		}
-		// The timer is armed even if a write fails, so a partly written display
-		// still goes dark.
 		d.timer = time.AfterFunc(sd.clearAfter, func() { sd.clear(d, gen) })
 
 		if err := sd.command(d, map[string]any{"command": "backlight", "on": true}); err != nil {
@@ -113,8 +84,6 @@ func (sd *slotDisplays) show(slot int, customer, drink string) {
 	}()
 }
 
-// clear blanks d and turns its backlight off, unless a show newer than gen has
-// put text up since.
 func (sd *slotDisplays) clear(d *slotDisplay, gen uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -136,8 +105,6 @@ func (sd *slotDisplays) command(d *slotDisplay, cmd map[string]any) error {
 	return err
 }
 
-// close stops the pending clears and abandons in-flight writes. The text left
-// up is cleared by the next instance on startup.
 func (sd *slotDisplays) close() {
 	if sd == nil {
 		return

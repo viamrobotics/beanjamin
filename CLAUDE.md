@@ -95,5 +95,5 @@ All models follow the standard Viam `Validate`/`newX` pattern — see `coffee/co
 ## Conventions
 
 - **Pose work**: when iterating on arm poses, use `viam robot part motion get-pose` / `set-pose` against a running machine (see the README "Development" section) rather than guessing coordinates; commit new poses into the `multi-poses-execution-switch` config only after verifying them physically.
-- **Ordered steps carry labels**: when editing `prepareDrink` or `prepareHotWater`, keep `setStep("...")` in sync with the numbered `logger.Infof("step N/9: ...")` (`step N/8` in `prepareHotWater`) — both surface to the UI and the tracker collapses/expands based on the raw label.
+- **Ordered steps carry labels**: the `step N/9: ...` (`step N/8` in `prepareHotWater`) progress lines are derived from the phase tables `drinkPhases` / `hotWaterPhases` in `coffee/steps.go`; when adding, removing or reordering a phase in `prepareDrink` or `prepareHotWater`, edit the table rather than writing numbers by hand. The `setStep` label surfaces to the UI and the tracker collapses/expands based on it.
 - **Config docs live in `README.md`**: when you add or rename a `Config` field, update the corresponding model section in `README.md` so operators have an accurate reference.

@@ -16,7 +16,6 @@ func TestDeliveryOrder_OldestActive(t *testing.T) {
 	}
 	first := enqueueDelivery(t, c, "espresso", "Ada", "ada@example.com")
 	_ = enqueueDelivery(t, c, "lungo", "Bea", "bea@example.com")
-	// A pickup order ahead of neither delivery must not surface.
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{
 		"drink": "espresso", "customer_name": "Cam",
 	}); err != nil {
@@ -52,7 +51,6 @@ func TestDeliveryHandover_SucceedsOnceDockedAndRunning(t *testing.T) {
 	id := enqueueDelivery(t, c, "iced_coffee", "Ada", "ada@example.com")
 	c.delivery.markReady(order.Order{ID: id, Drink: "iced_coffee", PickupPosition: 0}, c.deliveryHeartbeatTimeout())
 
-	// Asking whether to come does not dock, so the handoff has not started.
 	look, err := c.deliveryPending()
 	if err != nil {
 		t.Fatalf("deliveryPending: %v", err)
@@ -84,7 +82,6 @@ func TestDeliveryHandover_SucceedsOnceDockedAndRunning(t *testing.T) {
 		t.Fatalf("status = %v, want handed_over", done["status"])
 	}
 
-	// The handed-over drink is gone from the dock response.
 	empty, err := c.deliveryMachineReady()
 	if err != nil {
 		t.Fatalf("deliveryMachineReady: %v", err)
@@ -92,7 +89,6 @@ func TestDeliveryHandover_SucceedsOnceDockedAndRunning(t *testing.T) {
 	if empty["available"] != false {
 		t.Fatalf("deliveryMachineReady after handover = %v, want nothing", empty)
 	}
-	// And a later poll of the same id still reports success.
 	again, err := c.deliveryHandoverStatus(map[string]any{"order_id": id})
 	if err != nil || again["status"] != deliveryHandedOver {
 		t.Fatalf("repeat handover = %v, %v", again, err)
@@ -175,7 +171,6 @@ func TestDeliveryHandover_RetriesUntilHeartbeatRecovers(t *testing.T) {
 	if errText, _ := retrying["error"].(string); !strings.Contains(errText, "stopped") || !strings.Contains(errText, "bumper") {
 		t.Errorf("error = %q, want the state and last_error", errText)
 	}
-	// The cart keeps polling, and the drink is still the one waiting at the dock.
 	still, err := c.deliveryPending()
 	if err != nil || still["order_id"] != id || still["status"] != deliveryRetrying {
 		t.Fatalf("deliveryPending during retry = %v, %v", still, err)
@@ -271,8 +266,6 @@ func TestDelivery_FaultAfterServingStaysReady(t *testing.T) {
 		t.Fatalf("handover = %v, %v, want ready", got, err)
 	}
 	c.delivery.failIfMaking(id, "grind failed")
-	// Still ready: failIfMaking only applies before the drink is served.
-	// A failure that never reached the slot does fail it.
 	other := enqueueDelivery(t, c, "lungo", "Bea", "bea@example.com")
 	c.delivery.failIfMaking(other, "grind failed")
 	failed, err := c.deliveryHandoverStatus(map[string]any{"order_id": other})
@@ -295,9 +288,6 @@ func TestDelivery_LeavingClearsTheDock(t *testing.T) {
 	if err != nil || empty["available"] != false {
 		t.Fatalf("after reset = %v, %v", empty, err)
 	}
-	// reset cleared the dock. A drink that becomes ready afterward waits
-	// until the cart calls delivery_machine_ready again. delivery_pending
-	// does not start the handoff.
 	next := enqueueDelivery(t, c, "espresso", "Bea", "bea@example.com")
 	c.delivery.markReady(order.Order{ID: next, PickupPosition: 0}, c.deliveryHeartbeatTimeout())
 	look, err := c.deliveryPending()

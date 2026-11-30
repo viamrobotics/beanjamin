@@ -17,9 +17,6 @@ func hasPose(poses []requiredPose, name string) bool {
 	return false
 }
 
-// TestRequiredPosesConditional characterizes the config-driven pose contract:
-// the base brew poses are always required, while the extra-grinder and
-// iced/glass poses appear only when their feature flag is enabled.
 func TestRequiredPosesConditional(t *testing.T) {
 	base := (&beanjaminCoffee{cfg: &Config{}}).requiredPoses()
 	for _, name := range []string{
@@ -29,7 +26,6 @@ func TestRequiredPosesConditional(t *testing.T) {
 			t.Errorf("base requiredPoses missing always-on pose %q", name)
 		}
 	}
-	// Default config drives the single-toggle machine.
 	if !hasPose(base, clawPoseCoffeeButtonOn) || !hasPose(base, clawPoseCoffeeButtonOff) {
 		t.Error("base config should require the toggle-machine button poses")
 	}
@@ -67,8 +63,6 @@ func TestRequiredPosesConditional(t *testing.T) {
 			t.Errorf("bean_options should require %q", name)
 		}
 	}
-	// The regular grinder, and decaf enabled through can_serve_decaf, need
-	// their collect poses like any other grinder.
 	legacy := (&beanjaminCoffee{cfg: &Config{CanServeDecaf: true}}).requiredPoses()
 	for _, name := range []string{"grinder_collect", "decaf_grinder_activate", "decaf_grinder_collect"} {
 		if !hasPose(legacy, name) {
@@ -76,9 +70,6 @@ func TestRequiredPosesConditional(t *testing.T) {
 		}
 	}
 
-	// The two machine styles are mutually exclusive: enabling the separate
-	// buttons must also stop requiring the toggle poses, since a switch that
-	// still carried them would be validating against hardware that's gone.
 	buttons := (&beanjaminCoffee{cfg: &Config{HasSeparateBrewButtons: true}}).requiredPoses()
 	for _, name := range []string{
 		clawPoseEspressoButtonApproach, clawPoseEspressoButtonPress,
@@ -100,20 +91,16 @@ func TestRequiredPosesConditional(t *testing.T) {
 	if !hasPose(iced, glassPoseObserve) || !hasPose(iced, clawPoseIceMachineApproach) {
 		t.Error("can_serve_iced should require the glass and ice-machine poses")
 	}
-	// The milk pour poses belong to the latte alone: an iced-coffee machine has
-	// no fridge and must not be asked to resolve them.
 	if hasPose(iced, milkApproachPose("left")) {
 		t.Error("can_serve_iced alone should not require the milk poses")
 	}
 
 	latte := (&beanjaminCoffee{cfg: &Config{CanServeIced: true, CanServeIcedLatte: true, MilkOptions: testMilks}}).requiredPoses()
-	// Each spot's two poses are required, named after the spot, not the milk.
 	for _, name := range []string{"milk_left_approach", "milk_left_grab", "milk_right_approach", "milk_right_grab"} {
 		if !hasPose(latte, name) {
 			t.Errorf("can_serve_iced_latte should require %q", name)
 		}
 	}
-	// The pours are resolved against the staged glass, so no switch carries them.
 	for _, name := range []string{clawPosePourApproach, clawPosePour, clawPoseMilkPourApproach, clawPoseMilkPour} {
 		if hasPose(latte, name) {
 			t.Errorf("%q is resolved against the staged glass and must not be required on a switch", name)

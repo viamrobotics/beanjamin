@@ -14,8 +14,6 @@ import (
 	"beanjamin/coffee/geom"
 )
 
-// requireVecEqual fails the test unless got is within tol of want. Wraps the
-// shared vecAlmostEqual helper (serving_slots_test.go).
 func requireVecEqual(t *testing.T, got, want r3.Vector, tol float64) {
 	t.Helper()
 	if !vecAlmostEqual(got, want, tol) {
@@ -23,7 +21,6 @@ func requireVecEqual(t *testing.T, got, want r3.Vector, tol float64) {
 	}
 }
 
-// heldGeomService builds a service around the given frame system.
 func heldGeomService(t *testing.T, fs *referenceframe.FrameSystem) *beanjaminCoffee {
 	t.Helper()
 	return &beanjaminCoffee{
@@ -33,12 +30,8 @@ func heldGeomService(t *testing.T, fs *referenceframe.FrameSystem) *beanjaminCof
 	}
 }
 
-// gripPointOffsetMm is how far past the claws the grip point sits along the tool
-// axis, as on the real machine (see gripperFSWithHeldItem).
 const gripPointOffsetMm = 25.0
 
-// addGripPoint hangs grip-point off the claws at gripPointOffsetMm along the
-// tool axis — the frame addHeldItemFrame places the held item on.
 func addGripPoint(t *testing.T, fs *referenceframe.FrameSystem) {
 	t.Helper()
 	gp, err := referenceframe.NewStaticFrame(gripPoint, spatialmath.NewPoseFromPoint(r3.Vector{Z: gripPointOffsetMm}))
@@ -50,8 +43,6 @@ func addGripPoint(t *testing.T, fs *referenceframe.FrameSystem) {
 	}
 }
 
-// clawsStaticFS returns world -> coffee-claws-middle (static at clawsPose) ->
-// grip-point.
 func clawsStaticFS(t *testing.T, clawsPose spatialmath.Pose) *referenceframe.FrameSystem {
 	t.Helper()
 	fs := referenceframe.NewEmptyFrameSystem("test")
@@ -66,9 +57,6 @@ func clawsStaticFS(t *testing.T, clawsPose spatialmath.Pose) *referenceframe.Fra
 	return fs
 }
 
-// clawsRevoluteFS returns world -> j0 (revolute about Z) -> coffee-claws-middle
-// (static offset +100mm along X from j0) -> grip-point, so the gripper position
-// depends on j0.
 func clawsRevoluteFS(t *testing.T) *referenceframe.FrameSystem {
 	t.Helper()
 	fs := referenceframe.NewEmptyFrameSystem("test")
@@ -100,8 +88,6 @@ func testBox(t *testing.T, pose spatialmath.Pose) spatialmath.Geometry {
 	return box
 }
 
-// heldItemWorldCenter returns the world-frame center of the held-item geometry
-// at the given inputs, failing if the frame or its geometry is absent.
 func heldItemWorldCenter(t *testing.T, fs *referenceframe.FrameSystem, inputs referenceframe.FrameSystemInputs) r3.Vector {
 	t.Helper()
 	all, err := referenceframe.FrameSystemGeometries(fs, inputs)
@@ -119,12 +105,7 @@ func heldItemWorldCenter(t *testing.T, fs *referenceframe.FrameSystem, inputs re
 	return geos[0].Pose().Point()
 }
 
-// TestAttachRoundTrip exercises the same world->gripper->world math
-// attachDetectedGeometry uses: a geometry given in world coordinates, expressed
-// in the gripper frame and re-added as the held-item frame, reads back at the
-// same inputs at its original world pose.
 func TestAttachRoundTrip(t *testing.T) {
-	// Non-trivial gripper pose (translation + 90° about Z).
 	clawsPose := spatialmath.NewPose(
 		r3.Vector{X: 200, Y: -50, Z: 300},
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 0, OZ: 1, Theta: 90},
@@ -146,10 +127,6 @@ func TestAttachRoundTrip(t *testing.T) {
 	requireVecEqual(t, got, worldCenter, 1e-4)
 }
 
-// geometryToWorldInverse expresses a world-frame geometry in the grip-point
-// frame — the transform attachDetectedGeometry performs before caching. Defined
-// here so the round-trip test doesn't need a live arm (attachDetectedGeometry's
-// only extra step is reading current joint inputs from the arm).
 func geometryToWorldInverse(fs *referenceframe.FrameSystem, inputs referenceframe.FrameSystemInputs, worldGeom spatialmath.Geometry) (spatialmath.Geometry, error) {
 	tf, err := fs.Transform(
 		inputs.ToLinearInputs(),
@@ -162,13 +139,6 @@ func geometryToWorldInverse(fs *referenceframe.FrameSystem, inputs referencefram
 	return tf.(*referenceframe.GeometriesInFrame).Geometries()[0], nil
 }
 
-// TestHeldItemFrameIsContainerAligned verifies the frame is attached on the grip
-// point and rotated onto the container's axes — +Z up at the grab, +X along the
-// gripper's horizontal heading — while the geometry stays exactly where it was.
-// The rotation is what the no-spill goal cloud measures tilt against and the
-// placement is what the pour poses command; neither may move the collision box.
-// The heading comes from the gripper alone: however the box was turned when it
-// was built, a gripper pointing toward world +X reads theta 0.
 func TestHeldItemFrameIsContainerAligned(t *testing.T) {
 	headings := []struct {
 		toolAxis   r3.Vector
@@ -181,7 +151,6 @@ func TestHeldItemFrameIsContainerAligned(t *testing.T) {
 	}
 	for _, h := range headings {
 		for _, yawDeg := range []float64{0, -161.4, 37} {
-			// Claws well away from world-aligned: horizontal tool axis plus a roll.
 			clawsPose := spatialmath.NewPose(
 				r3.Vector{X: 200, Y: -50, Z: 300},
 				&spatialmath.OrientationVectorDegrees{OX: h.toolAxis.X, OY: h.toolAxis.Y, Theta: 30},
@@ -206,19 +175,13 @@ func TestHeldItemFrameIsContainerAligned(t *testing.T) {
 			}
 			framePose := tf.(*referenceframe.PoseInFrame).Pose()
 
-			// The frame reads back upright, turned to the gripper's heading.
 			want := &spatialmath.OrientationVectorDegrees{OZ: 1, Theta: h.wantYawDeg}
 			if !spatialmath.OrientationAlmostEqualEps(framePose.Orientation(), want, 1e-3) {
 				t.Errorf("tool %v, box yaw %v°: held-item world orientation = %v, want %v",
 					h.toolAxis, yawDeg, framePose.Orientation().OrientationVectorDegrees(), want)
 			}
-			// Its origin is the grip point's, so a held-item pose places the same point a
-			// grip-point pose would.
 			gripPointWorld := spatialmath.Compose(clawsPose, spatialmath.NewPoseFromPoint(r3.Vector{Z: gripPointOffsetMm})).Point()
 			requireVecEqual(t, framePose.Point(), gripPointWorld, 1e-6)
-			// And the geometry is unmoved by the frame's pose: RDK places a frame's
-			// geometry at the frame's parent, so it stays where the gripper-local pose
-			// puts it, turned as it was built.
 			requireVecEqual(t, heldItemWorldCenter(t, s.scene().fs, inputs), worldCenter, 1e-4)
 			worldGeoms, err := referenceframe.FrameSystemGeometries(s.scene().fs, inputs)
 			if err != nil {
@@ -233,20 +196,15 @@ func TestHeldItemFrameIsContainerAligned(t *testing.T) {
 	}
 }
 
-// TestHeldItemTracksGripper verifies the attached geometry moves with the gripper
-// as the joint angle changes.
 func TestHeldItemTracksGripper(t *testing.T) {
 	fs := clawsRevoluteFS(t)
 	s := heldGeomService(t, fs)
 
-	// Geometry at the grip point (grip-point-local zero pose).
 	addHeldItem(t, s, testBox(t, spatialmath.NewZeroPose()))
 
-	// At j0=0 the claws sit at world (100,0,0), the grip point above them.
 	at0 := referenceframe.NewZeroInputs(fs)
 	requireVecEqual(t, heldItemWorldCenter(t, s.scene().fs, at0), r3.Vector{X: 100, Z: gripPointOffsetMm}, 1e-4)
 
-	// At j0=+90° the gripper (and held item) rotate to world (0,100,·).
 	at90 := referenceframe.NewZeroInputs(fs)
 	at90["j0"] = []referenceframe.Input{math.Pi / 2}
 	requireVecEqual(t, heldItemWorldCenter(t, s.scene().fs, at90), r3.Vector{Y: 100, Z: gripPointOffsetMm}, 1e-4)
@@ -266,7 +224,6 @@ func TestDetachRemovesFrame(t *testing.T) {
 	if s.scene().fs.Frame(heldItemFrameName) != nil {
 		t.Fatalf("expected held-item frame removed from frame system")
 	}
-	// Idempotent.
 	s.detachHeldGeometry()
 }
 
@@ -274,7 +231,6 @@ func TestReattachUsesCache(t *testing.T) {
 	fs := clawsStaticFS(t, spatialmath.NewZeroPose())
 	s := heldGeomService(t, fs)
 
-	// Nothing cached -> no-op.
 	if err := s.reattachGeometry(pickupLabelCup); err != nil {
 		t.Fatalf("reattach with empty cache: %v", err)
 	}
@@ -291,7 +247,6 @@ func TestReattachUsesCache(t *testing.T) {
 	}
 }
 
-// gripPointStaticFS returns world -> grip-point (static at gpPose).
 func gripPointStaticFS(t *testing.T, gpPose spatialmath.Pose) *referenceframe.FrameSystem {
 	t.Helper()
 	fs := referenceframe.NewEmptyFrameSystem("test")
@@ -305,10 +260,6 @@ func gripPointStaticFS(t *testing.T, gpPose spatialmath.Pose) *referenceframe.Fr
 	return fs
 }
 
-// TestConfiguredContainerBox verifies the modeled box is centered on the grasp
-// centroid — the grip-point world position minus the grab offset, inverting
-// geom.PoseRelativeTo — and sized from the configured dimensions. The glass case is
-// what the with_glass override models.
 func TestConfiguredContainerBox(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -319,11 +270,10 @@ func TestConfiguredContainerBox(t *testing.T) {
 		wantCentroid r3.Vector
 	}{
 		{
-			name:      "cup",
-			label:     pickupLabelCup,
-			gripPoint: r3.Vector{X: 170, Y: -300, Z: 250},
-			dims:      &ContainerDimensions{DiameterMm: 60, HeightMm: 90},
-			// The grab sends the grip point 5mm +X and 30mm -Z off the centroid.
+			name:         "cup",
+			label:        pickupLabelCup,
+			gripPoint:    r3.Vector{X: 170, Y: -300, Z: 250},
+			dims:         &ContainerDimensions{DiameterMm: 60, HeightMm: 90},
 			grab:         &RelativePose{X: 5, Z: -30},
 			wantCentroid: r3.Vector{X: 165, Y: -300, Z: 280},
 		},
@@ -392,12 +342,10 @@ func TestAppendHeldItemCollisions(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{}}
 	base := []AllowedCollision{{Frame1: "a", Frame2: "b"}}
 
-	// Not attached: returned unchanged.
 	if got := s.scene().appendHeldItemCollisions(base); len(got) != 1 {
 		t.Fatalf("expected passthrough when not attached, got %v", got)
 	}
 
-	// Attached: base + 3 self pairs, and input is not mutated.
 	s.scene().heldItemAttached = true
 	got := s.scene().appendHeldItemCollisions(base)
 	if len(got) != 4 {
@@ -424,13 +372,10 @@ func TestHeldItemHalfHeightMm(t *testing.T) {
 	fs := clawsStaticFS(t, spatialmath.NewZeroPose())
 	s := heldGeomService(t, fs)
 
-	// Nothing attached: no height available, callers fall back to a fixed offset.
 	if _, ok := s.scene().heldItemHalfHeightMm(); ok {
 		t.Fatalf("expected ok=false when nothing is attached")
 	}
 
-	// Attached: half of the test box's 80mm Z extent, regardless of how the box
-	// is rotated into the gripper frame (a Box keeps its dims under transform).
 	rotated := spatialmath.NewPose(
 		r3.Vector{X: 10, Y: 20, Z: 30},
 		&spatialmath.OrientationVectorDegrees{OZ: 1, Theta: 37},
@@ -448,7 +393,6 @@ func TestHeldItemHalfHeightMm(t *testing.T) {
 func TestAreaShieldCollisions(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{}}
 
-	// Detached (the retreat): gripper + claws pairs only, no held-item pair.
 	got := s.areaShieldCollisions(servingAreaShieldFrameName)
 	if len(got) != 3 {
 		t.Fatalf("expected 3 pairs when detached, got %d (%v)", len(got), got)
@@ -462,7 +406,6 @@ func TestAreaShieldCollisions(t *testing.T) {
 		}
 	}
 
-	// Attached (the descent): adds the held-item↔shield pair.
 	s.scene().heldItemAttached = true
 	got = s.areaShieldCollisions(servingAreaShieldFrameName)
 	if len(got) != 4 {
@@ -479,9 +422,6 @@ func TestAreaShieldCollisions(t *testing.T) {
 	}
 }
 
-// Empty jaws and no glass configured: there is nothing to model the hand-loaded
-// vessel from, and dropping the filter alone would leave the arm carrying an
-// invisible glass.
 func TestSwapFilterForGlassNeedsGlassConfig(t *testing.T) {
 	s := heldGeomService(t, filterOnArmFS(t))
 
@@ -493,8 +433,6 @@ func TestSwapFilterForGlassNeedsGlassConfig(t *testing.T) {
 	}
 }
 
-// A glass the vision pickup already attached is the real detection; the swap
-// drops only the filter and leaves it — and the restore must not take it away.
 func TestSwapFilterForGlassKeepsAttachedItem(t *testing.T) {
 	s := heldGeomService(t, filterOnArmFS(t))
 	addHeldItem(t, s, testBox(t, spatialmath.NewZeroPose()))
@@ -523,9 +461,6 @@ func TestSwapFilterForGlassKeepsAttachedItem(t *testing.T) {
 	}
 }
 
-// glassSwapService builds a service swapFilterForGlass can run against: a
-// portafilter on the claws, a grip point to recover the grasp centroid from
-// (clawsStaticFS's), and an arm with no joints to read inputs off.
 func glassSwapService(t *testing.T) *beanjaminCoffee {
 	t.Helper()
 	s := heldGeomService(t, filterOnArmFS(t))
@@ -537,8 +472,6 @@ func glassSwapService(t *testing.T) *beanjaminCoffee {
 	return s
 }
 
-// The stand-in must not displace a grasp the vision pickup cached, and must not
-// survive the action that borrowed it.
 func TestSwapFilterForGlassKeepsCachedGrasp(t *testing.T) {
 	s := glassSwapService(t)
 	cached := testBox(t, spatialmath.NewZeroPose())
@@ -564,8 +497,6 @@ func TestSwapFilterForGlassKeepsCachedGrasp(t *testing.T) {
 	}
 }
 
-// An action that grabs something for real leaves the arm holding it, so the
-// stand-in's restore must leave that attachment alone.
 func TestSwapFilterForGlassKeepsItemAttachedByTheAction(t *testing.T) {
 	s := glassSwapService(t)
 
@@ -573,7 +504,6 @@ func TestSwapFilterForGlassKeepsItemAttachedByTheAction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("swapFilterForGlass: %v", err)
 	}
-	// Stand in for the action re-grabbing the real glass mid-call.
 	addHeldItem(t, s, testBox(t, spatialmath.NewZeroPose()))
 
 	restore()
@@ -582,7 +512,6 @@ func TestSwapFilterForGlassKeepsItemAttachedByTheAction(t *testing.T) {
 	}
 }
 
-// addHeldItem publishes a scene with gripperLocal attached as the held item.
 func addHeldItem(t *testing.T, s *beanjaminCoffee, gripperLocal spatialmath.Geometry) {
 	t.Helper()
 	if err := s.editScene(func(sc *sceneState) error { return sc.addHeldItemFrame([]spatialmath.Geometry{gripperLocal}) }); err != nil {
@@ -590,8 +519,6 @@ func addHeldItem(t *testing.T, s *beanjaminCoffee, gripperLocal spatialmath.Geom
 	}
 }
 
-// stageHeldGlassAt publishes a scene with the held glass staged with the frames
-// standing at fsInputs.
 func stageHeldGlassAt(s *beanjaminCoffee, fsInputs referenceframe.FrameSystemInputs) error {
 	return s.editScene(func(sc *sceneState) error {
 		_, err := sc.stageHeldGlass(placement{inputs: fsInputs})
@@ -599,7 +526,6 @@ func stageHeldGlassAt(s *beanjaminCoffee, fsInputs referenceframe.FrameSystemInp
 	})
 }
 
-// testMug returns a mug's [body, handle] boxes centered at centroid.
 func testMug(t *testing.T, centroid r3.Vector) []spatialmath.Geometry {
 	t.Helper()
 	mug, err := geom.MugGeometries(centroid, r3.Vector{X: 80, Y: 80, Z: 95}, 25, 30, 0, pickupLabelMug)
@@ -609,7 +535,6 @@ func testMug(t *testing.T, centroid r3.Vector) []spatialmath.Geometry {
 	return mug
 }
 
-// armlessService is a held-geometry service over fs whose arm has no joints.
 func armlessService(t *testing.T, fs *referenceframe.FrameSystem) *beanjaminCoffee {
 	t.Helper()
 	s := heldGeomService(t, fs)
@@ -619,7 +544,6 @@ func armlessService(t *testing.T, fs *referenceframe.FrameSystem) *beanjaminCoff
 	return s
 }
 
-// heldItemGeometries returns the geometries the held-item frame carries.
 func heldItemGeometries(t *testing.T, s *beanjaminCoffee) []spatialmath.Geometry {
 	t.Helper()
 	frame := s.scene().fs.Frame(heldItemFrameName)
@@ -633,8 +557,6 @@ func heldItemGeometries(t *testing.T, s *beanjaminCoffee) []spatialmath.Geometry
 	return gif.Geometries()
 }
 
-// Every geometry of a detected item reaches the frame and the cache, and the
-// labels survive the transform into the gripper frame.
 func TestAttachKeepsEveryGeometry(t *testing.T) {
 	fs := stagingFS(t, false)
 	s := armlessService(t, fs)
@@ -653,11 +575,9 @@ func TestAttachKeepsEveryGeometry(t *testing.T) {
 	if got := geos[1].Label(); got != pickupLabelMug+"-handle" {
 		t.Fatalf("handle label = %q, want %q", got, pickupLabelMug+"-handle")
 	}
-	// Body at the grip point, handle beside it, as detected.
 	requireVecEqual(t, geos[0].Pose().Point(), r3.Vector{}, 1e-6)
 }
 
-// The mug's slot is its own: a cup re-grabbed after a mug restores the cup.
 func TestCupAfterMugUsesCupCache(t *testing.T) {
 	fs := clawsStaticFS(t, spatialmath.NewZeroPose())
 	s := heldGeomService(t, fs)
@@ -682,15 +602,13 @@ func TestCupAfterMugUsesCupCache(t *testing.T) {
 	}
 }
 
-// Seating the mug body on the table shifts the handle by the same amount.
 func TestStageHeldItemShiftsHandleWithBody(t *testing.T) {
 	fs := stagingFS(t, true)
 	s := armlessService(t, fs)
-	mug := testMug(t, r3.Vector{}) // gripper-local: body centered on the grip point
+	mug := testMug(t, r3.Vector{})
 	if err := s.editScene(func(sc *sceneState) error { return sc.addHeldItemFrame(mug) }); err != nil {
 		t.Fatal(err)
 	}
-	// Body base is 47.5 mm below the grip point; the table top is at Z=600.
 	wantDZ := 600 + surfaceRestClearanceMm - (stagingGripZ - 47.5)
 
 	if err := stageHeldMugAt(s, referenceframe.NewZeroInputs(fs)); err != nil {
@@ -714,7 +632,6 @@ func TestStageHeldItemShiftsHandleWithBody(t *testing.T) {
 		requireVecEqual(t, staged[i].Pose().Point(), want, 1e-6)
 	}
 
-	// The re-grab takes both boxes back into the gripper and drops the obstacle.
 	if err := s.regrabStagedMug(context.Background()); err != nil {
 		t.Fatalf("regrabStagedMug: %v", err)
 	}

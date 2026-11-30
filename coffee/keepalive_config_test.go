@@ -31,8 +31,6 @@ func TestParseClock(t *testing.T) {
 	}
 }
 
-// validKeepAlive is a KeepAlive that parses cleanly, for tests that mutate one
-// field at a time.
 func validKeepAlive() *KeepAlive {
 	return &KeepAlive{
 		AutoStart: "07:45",
@@ -67,7 +65,6 @@ func TestNewKeepAliveWindowErrors(t *testing.T) {
 		})
 	}
 
-	// The happy path, including case-insensitive and padded day names.
 	ka := validKeepAlive()
 	ka.Days = []string{"Mon", " tue "}
 	w, err := newKeepAliveWindow(ka)
@@ -100,7 +97,7 @@ func TestKeepAliveWindowDefaultDays(t *testing.T) {
 }
 
 func TestKeepAliveWindowContains(t *testing.T) {
-	w, err := newKeepAliveWindow(validKeepAlive()) // 07:45–17:00 America/New_York, Mon–Fri
+	w, err := newKeepAliveWindow(validKeepAlive())
 	if err != nil {
 		t.Fatalf("newKeepAliveWindow: %v", err)
 	}
@@ -111,7 +108,6 @@ func TestKeepAliveWindowContains(t *testing.T) {
 		t    time.Time
 		want bool
 	}{
-		// 2026-01-15 is a Thursday, 2026-01-17 a Saturday.
 		{"just before open", time.Date(2026, 1, 15, 7, 44, 59, 0, ny), false},
 		{"exactly at open", time.Date(2026, 1, 15, 7, 45, 0, 0, ny), true},
 		{"midday", time.Date(2026, 1, 15, 12, 0, 0, 0, ny), true},
@@ -130,10 +126,6 @@ func TestKeepAliveWindowContains(t *testing.T) {
 	}
 }
 
-// TestKeepAliveWindowContainsAcrossDST proves the window is compared in local
-// wall-clock time, not as a fixed UTC offset. 12:30 UTC is 07:30 EST in January
-// (outside a 07:45 open) but 08:30 EDT in July (inside it) — the same instant of
-// day falling on opposite sides of the boundary.
 func TestKeepAliveWindowContainsAcrossDST(t *testing.T) {
 	w, err := newKeepAliveWindow(validKeepAlive())
 	if err != nil {
@@ -145,10 +137,8 @@ func TestKeepAliveWindowContainsAcrossDST(t *testing.T) {
 		utc  time.Time
 		want bool
 	}{
-		// 2026-01-15 is a Thursday (EST, UTC-5).
 		{"january 12:30 UTC is 07:30 EST", time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC), false},
 		{"january 13:00 UTC is 08:00 EST", time.Date(2026, 1, 15, 13, 0, 0, 0, time.UTC), true},
-		// 2026-07-15 is a Wednesday (EDT, UTC-4).
 		{"july 12:30 UTC is 08:30 EDT", time.Date(2026, 7, 15, 12, 30, 0, 0, time.UTC), true},
 		{"july 11:30 UTC is 07:30 EDT", time.Date(2026, 7, 15, 11, 30, 0, 0, time.UTC), false},
 	}
@@ -162,7 +152,6 @@ func TestKeepAliveWindowContainsAcrossDST(t *testing.T) {
 }
 
 func TestKeepAliveGetters(t *testing.T) {
-	// Unset fields fall back to the defaults.
 	ka := validKeepAlive()
 	if got, want := ka.idleThreshold(), time.Duration(defaultKeepAliveAfterMin*float64(time.Minute)); got != want {
 		t.Errorf("idleThreshold() = %v, want %v", got, want)
@@ -174,7 +163,6 @@ func TestKeepAliveGetters(t *testing.T) {
 		t.Errorf("hold() = %v, want %v", got, want)
 	}
 
-	// Configured values win.
 	ka.AfterMin = 30
 	ka.CheckIntervalMin = 2
 	ka.HoldSec = 1.5
@@ -221,7 +209,6 @@ func TestValidateKeepAlive(t *testing.T) {
 			name: "margin exactly at the limit is rejected",
 			cfg: &Config{HasSeparateBrewButtons: true, KeepAlive: &KeepAlive{
 				AutoStart: "07:45", End: "17:00", Timezone: "UTC",
-				// 45 + 2*5 = 55, which is the limit and therefore too tight.
 				AfterMin: 45, CheckIntervalMin: 5,
 			}},
 			wantErr: true,

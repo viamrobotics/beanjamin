@@ -1,0 +1,11 @@
+{
+  "stepTagPrefix": "step_",
+  "motionTagPrefix": "motion_",
+  "planningSuccessTag": "planning_success",
+  "planningFailureTag": "planning_failure",
+  "stamp": {
+    "utc": "2026-09-17T09:48:31.007Z",
+    "formatted": "20260917_094831.007",
+    "clock": "09:48:31.007"
+  }
+}

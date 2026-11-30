@@ -11,6 +11,12 @@ import (
 	"beanjamin/coffee/report"
 )
 
+func TestEpochIsAMonday(t *testing.T) {
+	if epoch.Weekday() != time.Monday {
+		t.Fatalf("epoch %s is a %s; weeks are counted from a Monday", epoch.Format(time.DateOnly), epoch.Weekday())
+	}
+}
+
 type fakeSlack struct {
 	sent []map[string]any
 	err  error
@@ -26,14 +32,10 @@ var (
 	testChores = []string{"Cleaning the ice maker", "Cleaning the table", "Tightening the claws"}
 )
 
-// Over a full cycle everyone should be on duty the same number of times. This
-// is the main thing the design promises, so check it for every crew size,
-// including ones that don't divide the roster.
 func TestPickCrewIsFairOverACycle(t *testing.T) {
 	n := len(testPeople)
 	for perWeek := 1; perWeek < n; perWeek++ {
 		count := map[string]int{}
-		// n weeks of perWeek seats is exactly perWeek laps of the roster.
 		for week := 0; week < n; week++ {
 			for _, p := range pickCrew(testPeople, perWeek, week) {
 				count[p]++
@@ -48,7 +50,6 @@ func TestPickCrewIsFairOverACycle(t *testing.T) {
 	}
 }
 
-// A crew never names the same person twice.
 func TestPickCrewHasDistinctPeople(t *testing.T) {
 	for perWeek := 1; perWeek < len(testPeople); perWeek++ {
 		for week := -10; week < 20; week++ {
@@ -67,8 +68,6 @@ func TestPickCrewHasDistinctPeople(t *testing.T) {
 	}
 }
 
-// Each week picks up where the last stopped, so with a crew of at most half the
-// roster nobody serves two weeks running.
 func TestPickCrewNoBackToBack(t *testing.T) {
 	for perWeek := 1; perWeek <= len(testPeople)/2; perWeek++ {
 		for week := -5; week < 20; week++ {
@@ -82,8 +81,6 @@ func TestPickCrewNoBackToBack(t *testing.T) {
 	}
 }
 
-// The same week always gives the same answer, and the next week gives a
-// different one. A wheel that never turns is the bug to catch.
 func TestPickCrewIsDeterministicAndAdvances(t *testing.T) {
 	a := pickCrew(testPeople, 2, 7)
 	if b := pickCrew(testPeople, 2, 7); !slices.Equal(a, b) {
@@ -94,10 +91,7 @@ func TestPickCrewIsDeterministicAndAdvances(t *testing.T) {
 	}
 }
 
-// A date before the epoch gives a negative week. It should wrap around instead
-// of going out of range.
 func TestPickCrewHandlesNegativeWeek(t *testing.T) {
-	// -1*2 mod 6 is 4, so the crew is people 4 and 5.
 	got := pickCrew(testPeople, 2, -1)
 	want := []string{"Cheuk", "Ale"}
 	if !slices.Equal(got, want) {
@@ -105,8 +99,6 @@ func TestPickCrewHandlesNegativeWeek(t *testing.T) {
 	}
 }
 
-// The week comes from the local date, so 9am Monday is the same week anywhere,
-// and Sunday night in New York does not count as the next week.
 func TestWeekNumberUsesLocalDate(t *testing.T) {
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
@@ -119,14 +111,12 @@ func TestWeekNumberUsesLocalDate(t *testing.T) {
 			weekNumber(mondayNY), weekNumber(mondayUTC))
 	}
 
-	// 11pm Sunday in New York is 3am Monday UTC, but it is still last week.
 	sundayNightNY := time.Date(2026, time.September, 20, 23, 0, 0, 0, ny)
 	if weekNumber(sundayNightNY) != weekNumber(mondayNY)-1 {
 		t.Errorf("Sunday 11pm NY is week %d, Monday 9am NY is week %d; want consecutive",
 			weekNumber(sundayNightNY), weekNumber(mondayNY))
 	}
 
-	// Consecutive Mondays are consecutive weeks.
 	if weekNumber(mondayNY.AddDate(0, 0, 7)) != weekNumber(mondayNY)+1 {
 		t.Error("a Monday and the next Monday are not consecutive weeks")
 	}
@@ -139,7 +129,6 @@ func TestPostRendersAndReports(t *testing.T) {
 	}
 	slack := &fakeSlack{}
 
-	// A Tuesday: the message must still be dated by its Monday.
 	tuesday := time.Date(2026, time.September, 22, 14, 0, 0, 0, ny)
 	res, err := post(context.Background(), report.NewNotifier(slack), testPeople, testChores, 2, tuesday)
 	if err != nil {
@@ -176,8 +165,6 @@ func TestPostRendersAndReports(t *testing.T) {
 		t.Errorf("section has %d chore lines, want %d", got, len(testChores))
 	}
 
-	// The result repeats the assignment, so you can see what was posted without
-	// opening Slack.
 	if res["sent"] != true {
 		t.Errorf("result.sent = %v, want true", res["sent"])
 	}
@@ -189,12 +176,8 @@ func TestPostRendersAndReports(t *testing.T) {
 	}
 }
 
-// A Slack mention must reach the message untouched: only the mrkdwn section
-// and the fallback text render <@U…> as a ping, so it must appear there
-// verbatim and never in the plain_text header.
 func TestPostKeepsSlackMentionsVerbatim(t *testing.T) {
 	mention := "<@U01NICOLAS>"
-	// Week 1 with one person a week puts people[1], the mention, on duty.
 	monday := epoch.AddDate(0, 0, 7)
 	slack := &fakeSlack{}
 	if _, err := post(context.Background(), report.NewNotifier(slack), testPeople, testChores, 1, monday); err != nil {

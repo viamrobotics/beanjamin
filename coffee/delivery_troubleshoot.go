@@ -1,11 +1,5 @@
 package coffee
 
-// Troubleshooting DoCommands for direct-to-cart placement, run by hand outside
-// an order: detect_delivery_slot runs the slot search alone, and
-// place_in_delivery_cart runs the search and then the placement with a cup or
-// glass modeled in the gripper. Neither waits for the cart nor touches the delivery
-// ledger, and a detector error is returned rather than reported as no slot.
-
 import (
 	"context"
 	"fmt"
@@ -18,9 +12,6 @@ func (s *beanjaminCoffee) requireDeliverySlots() error {
 	return nil
 }
 
-// detectDeliverySlotCommand moves through the delivery-cart observe poses and
-// reports the slot an order would place into. The arm stays at the observe pose
-// that saw it.
 func (s *beanjaminCoffee) detectDeliverySlotCommand(ctx context.Context) (map[string]any, error) {
 	if err := s.requireDeliverySlots(); err != nil {
 		return nil, err
@@ -42,13 +33,6 @@ func (s *beanjaminCoffee) detectDeliverySlotCommand(ctx context.Context) (map[st
 	return deliverySlotResponse(slot, found), nil
 }
 
-// placeInDeliveryCartCommand runs an order's cart placement with a stand-in for
-// the drink: the configured cup, or with arg "glass" the configured glass, is
-// modeled in the gripper at its current pose (unless something is already
-// modeled there), the observe poses find the slot, and the held container is
-// lowered in and released. Start with the gripper level, since the modeled
-// container is upright as of the call. A modeled container is dropped again if
-// the placement fails before the release.
 func (s *beanjaminCoffee) placeInDeliveryCartCommand(ctx context.Context, arg any) (map[string]any, error) {
 	if err := s.requireDeliverySlots(); err != nil {
 		return nil, err
@@ -100,9 +84,6 @@ func (s *beanjaminCoffee) placeInDeliveryCartCommand(ctx context.Context, arg an
 	return resp, nil
 }
 
-// deliveryStandIn picks the container place_in_delivery_cart models in the
-// gripper from the command's value: true or "cup" for the cup, "glass" for the
-// iced glass.
 func (s *beanjaminCoffee) deliveryStandIn(arg any) (func(context.Context) error, string, error) {
 	switch arg {
 	case true, pickupLabelCup:

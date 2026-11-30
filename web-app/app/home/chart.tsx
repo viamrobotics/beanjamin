@@ -8,8 +8,6 @@ import {
   formatDay,
 } from "./data";
 
-// --- Style tokens ---
-
 const COLORS = {
   outline: "#808080",
   axisText: "#374151",
@@ -28,16 +26,12 @@ const BAR_RADIUS = 2;
 const SELECTION_RADIUS = 2;
 const ERROR_STRIPES_ID = "error-stripes";
 
-// --- Color picker ---
-
 const ROBOT_COLOR_OVERRIDES: Record<string, string> = {
   Cappuccina: "#c4b5fd",
   AverageJoe: "#93c5fd",
   "Roast-Malone": "#d4a373",
 };
 
-// Hue ranges that stay clear of the override colors (purple ~258°,
-// blue ~213°, brown/orange ~28°): yellow→cyan and pink→magenta.
 const SAFE_HUE_RANGES: Array<[number, number]> = [
   [50, 195],
   [285, 350],
@@ -73,8 +67,6 @@ function colorFor(name: string): string {
   return ROBOT_COLOR_OVERRIDES[name] ?? pastelForRobot(name);
 }
 
-// --- Path helpers ---
-
 function topRoundedOutline(
   x: number,
   y: number,
@@ -98,8 +90,6 @@ function topRoundedRect(
   return open ? `${open} Z` : "";
 }
 
-// --- Hover state ---
-
 interface HoverInfo {
   cx: number;
   topY: number;
@@ -108,8 +98,6 @@ interface HoverInfo {
   okCount: number;
   errorCount: number;
 }
-
-// --- Bar (one robot × one day) ---
 
 interface BarProps {
   row: RobotDayRow | undefined;
@@ -230,8 +218,6 @@ function Bar({
   );
 }
 
-// --- Hover tooltip ---
-
 interface HoverTooltipProps {
   hover: HoverInfo;
   marginTop: number;
@@ -288,8 +274,6 @@ function HoverTooltip({
   );
 }
 
-// --- Legend ---
-
 interface ChartLegendProps {
   title: string;
   totals: RobotTotal[];
@@ -325,8 +309,6 @@ function ChartLegend({ title, totals }: ChartLegendProps) {
     </div>
   );
 }
-
-// --- Main chart ---
 
 export function OrdersChart({
   data,

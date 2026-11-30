@@ -43,7 +43,6 @@ from build123d import (
     fillet,
 )
 
-# --- The machine's dial (measured) ---
 # The dial may taper. Set its diameter at the face and right at the chrome
 # ring's lip (DIAL_PROTRUSION back from the face); the bore follows the line
 # between them. Equal values give a straight bore.
@@ -51,9 +50,6 @@ DIAL_DIAMETER_FACE = 43.0  # calipers at the front edge: 42.95-43.0
 DIAL_DIAMETER_BACK = 44.24  # calipers at the chrome ring: 44.16-44.24
 DIAL_PROTRUSION = 27.0  # how far the dial stands out of the chrome ring (measured 26-28)
 
-# --- Collar ---
-# Clearance on the diameter. Too tight to slide on: raise by 0.2. If the
-# screws close the gap before it grips, lower it or add a rubber liner.
 BORE_CLEARANCE = 0.4
 WALL = 4.0
 ENGAGEMENT = 18.0  # how far the collar slides over the dial (leaves 10 mm to the wall)
@@ -61,7 +57,6 @@ FACE_THICKNESS = 3.0  # half-plate on half A that seats against the dial's front
 HUB_HEIGHT = 18.0  # solid half-hub on half A in front of the dial, that the lever grows out of
 SPLIT_GAP = 1.0  # gap between the halves, so the screws can squeeze them
 
-# --- Clamp screws (M3 through both lugs, nut on half A) ---
 LUG_THICKNESS = 7.0  # each half's lug, along the screw
 LUG_REACH = 9.0  # how far the lugs stand out from the collar
 SCREW_CLEARANCE = 3.4
@@ -70,7 +65,6 @@ NUT_DEPTH = 2.6
 HEAD_DIAMETER = 6.2
 HEAD_DEPTH = 2.5
 
-# --- Lever (what the claws grip, end-on) ---
 # The lever is tilted LEVER_TILT out from the wall: a straight-out lever puts
 # the gripper in line with the arm's forearm mid-turn (a wrist singularity),
 # and the arm can't turn it smoothly through that. Its centreline runs from a
@@ -122,13 +116,10 @@ def tilted_lever() -> Part:
     """The lever, placed: its centreline leaves the dial axis at LEVER_APEX_Z
     and runs along +X, tilted LEVER_TILT toward +Z (away from the wall)."""
     with BuildPart() as lever:
-        # Built along +X from the apex, then tilted into place. The profile's
-        # long axis (the rounded ends) runs along Y.
         with BuildSketch(Plane.YZ.offset(LEVER_START)):
             SlotOverall(LEVER_WIDTH, LEVER_THICKNESS)
         extrude(amount=LEVER_END - LEVER_START)
         fillet(lever.faces().sort_by(Axis.X)[-1].edges(), LEVER_END_FILLET)
-        # A conical dimple in each rounded end, for the fingers' pegs.
         for sy in (1, -1):
             with Locations(Location((DIMPLE_DISTANCE, sy * (LEVER_WIDTH / 2 - DIMPLE_DEPTH / 2), 0), (sy * -90, 0, 0))):
                 Cone(DIMPLE_BOTTOM / 2, DIMPLE_TOP / 2, DIMPLE_DEPTH + 0.02, mode=Mode.SUBTRACT)
@@ -143,7 +134,6 @@ def half(side: int, lever: bool, height: float = ENGAGEMENT, face: bool = True) 
     """
     g = SPLIT_GAP / 2
     screw_z = height / 2
-    # The ring test covers the last `height` mm of the dial, next to its face.
     z0 = ENGAGEMENT - height
     with BuildPart() as part:
         body_h = height + (FACE_THICKNESS + (HUB_HEIGHT if lever else 0) if side > 0 and face else 0)
@@ -152,9 +142,7 @@ def half(side: int, lever: bool, height: float = ENGAGEMENT, face: bool = True) 
             with Locations((0, sy * (outer_r + LUG_REACH / 2), height / 2)):
                 Box(2 * (LUG_THICKNESS + g), LUG_REACH + 2, height)
         if lever:
-            add(tilted_lever())  # noqa: F405
-        # Keep only this side of the split, less half the gap, and nothing
-        # behind the collar's open end.
+            add(tilted_lever())
         keep = 400
         with Locations((side * (g + keep / 2), 0, keep / 2)):
             Box(keep, keep, keep, mode=Mode.INTERSECT)
@@ -166,13 +154,11 @@ def half(side: int, lever: bool, height: float = ENGAGEMENT, face: bool = True) 
             with Locations((side * (g + LUG_THICKNESS / 2), sy * lug_y, screw_z)):
                 Cylinder(SCREW_CLEARANCE / 2, LUG_THICKNESS + 2, rotation=(0, 90, 0), mode=Mode.SUBTRACT)
             if side > 0:
-                # Hex nut trap in the outer face of half A's lug.
                 with BuildSketch(Plane.YZ.offset(outer_x - NUT_DEPTH)):
                     with Locations((sy * lug_y, screw_z)):
                         RegularPolygon(NUT_ACROSS_FLATS / 3**0.5, 6)
                 extrude(amount=NUT_DEPTH + 0.01, mode=Mode.SUBTRACT)
             else:
-                # Counterbore for the screw head in half B's lug.
                 with Locations((outer_x + HEAD_DEPTH / 2, sy * lug_y, screw_z)):
                     Cylinder(HEAD_DIAMETER / 2, HEAD_DEPTH + 0.01, rotation=(0, 90, 0), mode=Mode.SUBTRACT)
     return part

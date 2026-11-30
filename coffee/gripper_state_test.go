@@ -10,14 +10,14 @@ import (
 )
 
 func TestClassifyGripper(t *testing.T) {
-	s := &beanjaminCoffee{cfg: &Config{}} // zero cfg → default thresholds 430/685
+	s := &beanjaminCoffee{cfg: &Config{}}
 	cases := []struct {
 		pos  float64
 		want gripperState
 	}{
-		{pos: 0, want: gripperClosed},    // below band
-		{pos: 510, want: gripperHolding}, // object in band
-		{pos: 850, want: gripperOpen},    // above band
+		{pos: 0, want: gripperClosed},
+		{pos: 510, want: gripperHolding},
+		{pos: 850, want: gripperOpen},
 	}
 	for _, tc := range cases {
 		if got := s.classifyGripper(tc.pos); got != tc.want {
@@ -28,21 +28,19 @@ func TestClassifyGripper(t *testing.T) {
 
 func TestGrabAndVerifyHolding(t *testing.T) {
 	cases := []struct {
-		name string
-		// positions returned by successive reads; the last repeats once exhausted.
-		positions  []float64
-		badResp    bool
-		doErr      error
-		timeoutSec float64
-		wantErr    bool
-		wantMiss   bool // expect errors.Is(err, errGripMissed)
-		wantOpen   bool // expect the jaws reopened
+		name              string
+		successiveReads   []float64
+		badResp           bool
+		doErr             error
+		timeoutSec        float64
+		wantErr           bool
+		wantErrGripMissed bool
+		wantOpenCalled    bool
 	}{
-		{name: "holding", positions: []float64{520}},
-		{name: "miss reopens", positions: []float64{357, 850}, wantErr: true, wantMiss: true, wantOpen: true},
-		// Order 66936cfa: the jaws snagged at 755 with the cup still between them.
-		{name: "snagged open reopens", positions: []float64{755, 850}, wantErr: true, wantMiss: true, wantOpen: true},
-		{name: "reopen fails not miss", positions: []float64{357}, timeoutSec: 0.001, wantErr: true, wantOpen: true},
+		{name: "holding", successiveReads: []float64{520}},
+		{name: "miss reopens", successiveReads: []float64{357, 850}, wantErr: true, wantErrGripMissed: true, wantOpenCalled: true},
+		{name: "snagged open reopens", successiveReads: []float64{755, 850}, wantErr: true, wantErrGripMissed: true, wantOpenCalled: true},
+		{name: "reopen fails not miss", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantOpenCalled: true},
 		{name: "read error not miss", doErr: errors.New("boom"), wantErr: true},
 		{name: "malformed resp", badResp: true, wantErr: true},
 	}
@@ -60,7 +58,7 @@ func TestGrabAndVerifyHolding(t *testing.T) {
 				if tc.badResp {
 					return map[string]any{}, nil
 				}
-				return map[string]any{"pos": tc.positions[min(reads-1, len(tc.positions)-1)]}, nil
+				return map[string]any{"pos": tc.successiveReads[min(reads-1, len(tc.successiveReads)-1)]}, nil
 			}
 			s := &beanjaminCoffee{
 				cfg:     &Config{GripperOpenTimeoutSec: tc.timeoutSec},
@@ -71,34 +69,30 @@ func TestGrabAndVerifyHolding(t *testing.T) {
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("grabAndVerifyHolding err = %v, wantErr = %v", err, tc.wantErr)
 			}
-			if got := errors.Is(err, errGripMissed); got != tc.wantMiss {
-				t.Errorf("errors.Is(err, errGripMissed) = %v, want %v (err=%v)", got, tc.wantMiss, err)
+			if got := errors.Is(err, errGripMissed); got != tc.wantErrGripMissed {
+				t.Errorf("errors.Is(err, errGripMissed) = %v, want %v (err=%v)", got, tc.wantErrGripMissed, err)
 			}
-			if opened != tc.wantOpen {
-				t.Errorf("Open called = %v, want %v", opened, tc.wantOpen)
+			if opened != tc.wantOpenCalled {
+				t.Errorf("Open called = %v, want %v", opened, tc.wantOpenCalled)
 			}
 		})
 	}
 }
 
-// TestOpenAndVerifyOpen covers the release-side wait: it returns only once the
-// jaws read open, surfaces errGripperNotOpen when they never get there, and keeps
-// an unreadable position distinct from a stuck gripper.
 func TestOpenAndVerifyOpen(t *testing.T) {
 	cases := []struct {
-		name string
-		// positions returned by successive reads; the last repeats once exhausted.
-		positions  []float64
-		doErr      error
-		timeoutSec float64
-		wantErr    bool
-		wantStuck  bool // expect errors.Is(err, errGripperNotOpen)
-		wantReads  int
+		name                  string
+		successiveReads       []float64
+		doErr                 error
+		timeoutSec            float64
+		wantErr               bool
+		wantErrGripperNotOpen bool
+		wantReads             int
 	}{
-		{name: "open on first read", positions: []float64{850}, wantReads: 1},
-		{name: "opens slowly", positions: []float64{357, 500, 850}, timeoutSec: 5, wantReads: 3},
-		{name: "never opens", positions: []float64{357}, timeoutSec: 0.001, wantErr: true, wantStuck: true, wantReads: 1},
-		{name: "read error not stuck", doErr: errors.New("boom"), wantErr: true, wantStuck: false, wantReads: 1},
+		{name: "open on first read", successiveReads: []float64{850}, wantReads: 1},
+		{name: "opens slowly", successiveReads: []float64{357, 500, 850}, timeoutSec: 5, wantReads: 3},
+		{name: "never opens", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 1},
+		{name: "read error not stuck", doErr: errors.New("boom"), wantErr: true, wantErrGripperNotOpen: false, wantReads: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -110,7 +104,7 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 				if tc.doErr != nil {
 					return nil, tc.doErr
 				}
-				return map[string]any{"pos": tc.positions[min(reads-1, len(tc.positions)-1)]}, nil
+				return map[string]any{"pos": tc.successiveReads[min(reads-1, len(tc.successiveReads)-1)]}, nil
 			}
 			s := &beanjaminCoffee{
 				cfg:     &Config{GripperOpenTimeoutSec: tc.timeoutSec},
@@ -121,8 +115,8 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("openAndVerifyOpen err = %v, wantErr = %v", err, tc.wantErr)
 			}
-			if got := errors.Is(err, errGripperNotOpen); got != tc.wantStuck {
-				t.Errorf("errors.Is(err, errGripperNotOpen) = %v, want %v (err=%v)", got, tc.wantStuck, err)
+			if got := errors.Is(err, errGripperNotOpen); got != tc.wantErrGripperNotOpen {
+				t.Errorf("errors.Is(err, errGripperNotOpen) = %v, want %v (err=%v)", got, tc.wantErrGripperNotOpen, err)
 			}
 			if opened != 1 {
 				t.Errorf("Open called %d times, want exactly 1 — the retry polls, it does not re-command", opened)
@@ -134,14 +128,11 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 	}
 }
 
-// TestOpenAndVerifyOpenHonorsCancel checks the poll aborts on context
-// cancellation rather than sleeping out the full timeout — an operator cancel
-// must interrupt the wait.
 func TestOpenAndVerifyOpenHonorsCancel(t *testing.T) {
 	g := inject.NewGripper("g")
 	g.OpenFunc = func(context.Context, map[string]any) error { return nil }
 	g.DoFunc = func(context.Context, map[string]any) (map[string]any, error) {
-		return map[string]any{"pos": 357.0}, nil // never opens
+		return map[string]any{"pos": 357.0}, nil
 	}
 	s := &beanjaminCoffee{
 		cfg:     &Config{GripperOpenTimeoutSec: 60},
@@ -157,14 +148,14 @@ func TestOpenAndVerifyOpenHonorsCancel(t *testing.T) {
 
 func TestNormalizeGripperAtStart(t *testing.T) {
 	cases := []struct {
-		name      string
-		positions []float64 // successive gripperPos reads
-		wantErr   bool
-		wantGrab  bool
+		name            string
+		successiveReads []float64
+		wantErr         bool
+		wantGrab        bool
 	}{
-		{name: "already closed", positions: []float64{357}, wantGrab: false},
-		{name: "open self-heals", positions: []float64{850, 357}, wantGrab: true},
-		{name: "jammed", positions: []float64{850, 520}, wantErr: true, wantGrab: true},
+		{name: "already closed", successiveReads: []float64{357}, wantGrab: false},
+		{name: "open self-heals", successiveReads: []float64{850, 357}, wantGrab: true},
+		{name: "jammed", successiveReads: []float64{850, 520}, wantErr: true, wantGrab: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,8 +167,8 @@ func TestNormalizeGripperAtStart(t *testing.T) {
 			}
 			i := 0
 			g.DoFunc = func(context.Context, map[string]any) (map[string]any, error) {
-				pos := tc.positions[i]
-				if i < len(tc.positions)-1 {
+				pos := tc.successiveReads[i]
+				if i < len(tc.successiveReads)-1 {
 					i++
 				}
 				return map[string]any{"pos": pos}, nil

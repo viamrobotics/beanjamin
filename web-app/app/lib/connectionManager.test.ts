@@ -7,7 +7,6 @@ import {
 } from "./connectionManager";
 import { type ViamConnection } from "./viamClient";
 
-// A deferred promise we can settle from the test body.
 function defer<T>() {
   let resolve!: (v: T) => void;
   let reject!: (e: unknown) => void;
@@ -31,8 +30,6 @@ function fakeConn(over: Partial<ViamConnection> = {}): ViamConnection {
   };
 }
 
-// --- withTimeout ---
-
 test("withTimeout resolves with the underlying value before the deadline", async () => {
   const value = await withTimeout(Promise.resolve(42), 1000, "x");
   assert.equal(value, 42);
@@ -44,8 +41,6 @@ test("withTimeout rejects with a labelled error when the promise hangs", async (
     /dial timed out after 10ms/
   );
 });
-
-// --- createConnectionManager ---
 
 test("get() dials once and caches the result for subsequent calls", async () => {
   let dials = 0;
@@ -99,7 +94,6 @@ test("a failed dial is evicted so the next get() re-dials", async () => {
   });
 
   await assert.rejects(() => mgr.get("a"), /boom/);
-  // The rejected promise must not stay cached.
   assert.equal(await mgr.get("a"), conn);
   assert.equal(dials, 2);
 });
@@ -123,7 +117,6 @@ test("invalidate() drops the cached connection, disconnects it, and forces a re-
   assert.equal(first, conns[0]);
 
   mgr.invalidate("a");
-  // Let the fire-and-forget teardown run.
   await Promise.resolve();
   assert.equal(disconnects, 1, "invalidate() should disconnect the channel");
 
@@ -132,26 +125,22 @@ test("invalidate() drops the cached connection, disconnects it, and forces a re-
 });
 
 test("a late-rejecting dial does not evict a newer entry that replaced it", async () => {
-  // Models the race the eviction guard exists for: get() #1 is still in flight
-  // when it's invalidated and get() #2 dials a fresh entry; #1 then rejects and
-  // must not delete #2's entry.
   const d1 = defer<ViamConnection>();
   const d2 = defer<ViamConnection>();
   const deferreds = [d1, d2];
   let i = 0;
   const mgr = createConnectionManager(() => deferreds[i++].promise);
 
-  const p1 = mgr.get("a"); // entry = d1
-  mgr.invalidate("a"); // evicts d1 (still pending)
-  const p2 = mgr.get("a"); // entry = d2
+  const p1 = mgr.get("a");
+  mgr.invalidate("a");
+  const p2 = mgr.get("a");
 
   const fresh = fakeConn({ machineId: "fresh" });
-  d1.reject(new Error("stale dial failed")); // must NOT touch d2's entry
+  d1.reject(new Error("stale dial failed"));
   await assert.rejects(() => p1, /stale dial failed/);
 
   d2.resolve(fresh);
   assert.equal(await p2, fresh);
-  // The entry survived #1's rejection, so this resolves from cache (no re-dial).
   assert.equal(await mgr.get("a"), fresh);
   assert.equal(i, 2, "only d1 and d2 should have been dialed");
 });
@@ -175,7 +164,6 @@ test("closeAll() tears down every cached connection", async () => {
   await Promise.resolve();
   assert.equal(disconnects, 2);
 
-  // After closeAll the pool is empty, so this re-dials rather than reusing.
   let redials = 0;
   const mgr2 = createConnectionManager(async () => {
     redials++;
@@ -186,8 +174,6 @@ test("closeAll() tears down every cached connection", async () => {
   await mgr2.get("a");
   assert.equal(redials, 2);
 });
-
-// --- disconnectQuietly ---
 
 test("disconnectQuietly skips dev-mode connections", () => {
   let called = false;
@@ -211,7 +197,6 @@ test("disconnectQuietly swallows a rejected disconnect", async () => {
       },
     } as unknown as ViamConnection["robotClient"],
   });
-  // Must not throw synchronously or reject an unhandled rejection.
   assert.doesNotThrow(() => disconnectQuietly(conn));
   await Promise.resolve();
 });

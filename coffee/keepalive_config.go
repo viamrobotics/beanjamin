@@ -1,8 +1,5 @@
 package coffee
 
-// Keep-alive configuration: the keepalive attribute, its validation, and the
-// weekly time window it resolves to. The purge loop itself is keepalive.go.
-
 import (
 	"fmt"
 	"strconv"
@@ -44,9 +41,6 @@ var weekdayNames = map[string]time.Weekday{
 	"sat": time.Saturday,
 }
 
-// keepAliveWindow is a KeepAlive schedule resolved for the tick: location,
-// open/close as minutes since midnight, weekday set. Built once so a tick does no
-// parsing and no repeated LoadLocation.
 type keepAliveWindow struct {
 	loc      *time.Location
 	startMin int
@@ -54,7 +48,6 @@ type keepAliveWindow struct {
 	days     map[time.Weekday]bool
 }
 
-// parseClock parses a "HH:MM" 24-hour time into minutes since midnight.
 func parseClock(s string) (int, error) {
 	parts := strings.Split(s, ":")
 	if len(parts) != 2 || len(parts[0]) != 2 || len(parts[1]) != 2 {
@@ -71,9 +64,6 @@ func parseClock(s string) (int, error) {
 	return h*60 + m, nil
 }
 
-// newKeepAliveWindow resolves a schedule, erroring on any unparseable field.
-// Config validation calls it and discards the result, so a bad schedule is
-// rejected at config time rather than at 3am.
 func newKeepAliveWindow(ka *KeepAlive) (*keepAliveWindow, error) {
 	// time.LoadLocation("") is UTC, not an error, so an omitted timezone has to be
 	// rejected here or the window silently means UTC hours.
@@ -115,13 +105,8 @@ func newKeepAliveWindow(ka *KeepAlive) (*keepAliveWindow, error) {
 const (
 	defaultKeepAliveAfterMin         = 40.0
 	defaultKeepAliveCheckIntervalMin = 5.0
-	// defaultKeepAliveHoldSec is shorter than Breville's documented 5-second
-	// purge: this only has to make the pump run, not stabilize temperature.
-	defaultKeepAliveHoldSec = 1.0
-	// keepAliveMarginLimitMin bounds after_min + 2*check_interval_min. The machine
-	// sleeps after ~60 idle minutes and the margin must absorb the tick period, a
-	// tick skipped by a running order, and the purge itself.
-	keepAliveMarginLimitMin = 55.0
+	defaultKeepAliveHoldSec          = 1.0
+	keepAliveMarginLimitMin          = 55.0
 )
 
 func (ka *KeepAlive) idleThreshold() time.Duration {
@@ -132,14 +117,10 @@ func (ka *KeepAlive) checkInterval() time.Duration {
 	return time.Duration(orDefault(ka.CheckIntervalMin, defaultKeepAliveCheckIntervalMin) * float64(time.Minute))
 }
 
-// hold is the dwell on the 1 CUP button, which sets how much water each purge
-// sends to the drip tray.
 func (ka *KeepAlive) hold() time.Duration {
 	return time.Duration(orDefault(ka.HoldSec, defaultKeepAliveHoldSec) * float64(time.Second))
 }
 
-// validate checks the schedule parses and the idle threshold leaves enough margin
-// below the machine's ~60-minute sleep.
 func (ka *KeepAlive) validate(path string) error {
 	if _, err := newKeepAliveWindow(ka); err != nil {
 		return fmt.Errorf("%s: keepalive: %w", path, err)
@@ -155,8 +136,6 @@ func (ka *KeepAlive) validate(path string) error {
 	return nil
 }
 
-// validateKeepAlive checks the block against the rest of the config. Split from
-// Config.Validate so it is testable without a fully-valid Config.
 func validateKeepAlive(cfg *Config, path string) error {
 	if cfg.KeepAlive == nil {
 		return nil
@@ -169,9 +148,6 @@ func validateKeepAlive(cfg *Config, path string) error {
 	return cfg.KeepAlive.validate(path)
 }
 
-// contains reports whether t is in the window. Half-open, [start, end). t is
-// converted into the window's location first, so the hours mean the same local
-// wall-clock time across a daylight-saving transition.
 func (w *keepAliveWindow) contains(t time.Time) bool {
 	local := t.In(w.loc)
 	if !w.days[local.Weekday()] {

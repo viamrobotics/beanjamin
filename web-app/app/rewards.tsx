@@ -12,12 +12,8 @@ import {
 } from "./lib/viamClient";
 import { useViamConnection } from "./lib/useViamConnection";
 
-// Others contribute too, so progress is re-read while the page is open.
 const REFRESH_MS = 15_000;
 
-// Open rewards come first, nearest to unlocking (by fraction funded) at the
-// top, ties going to the cheaper reward. Unlocked ones sink to the bottom since
-// they no longer take contributions.
 function compareRewards(a: Reward, b: Reward): number {
   if (a.funded !== b.funded) return a.funded ? 1 : -1;
   const progress = (r: Reward) => r.contributed / r.points_required;
@@ -56,8 +52,6 @@ function ContributeForm({
   const [requested, setPoints] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Clamped on read: the balance and the reward's remaining points both change
-  // underneath the field as the page refreshes.
   const points = Math.max(1, Math.min(requested, max));
 
   if (max < 1) {

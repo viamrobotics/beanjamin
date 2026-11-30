@@ -11,8 +11,6 @@ import (
 	"go.viam.com/rdk/resource"
 )
 
-// fakeUsageSensor is a minimal sensor.Sensor that returns a seeded Readings map
-// and records every DoCommand it receives, with injectable errors.
 type fakeUsageSensor struct {
 	resource.Named
 	resource.AlwaysRebuild
@@ -51,7 +49,6 @@ func (f *fakeUsageSensor) DoCommand(_ context.Context, cmd map[string]any) (map[
 	return map[string]any{}, nil
 }
 
-// lastSet returns the value written by the most recent DoCommand({"set": {field: v}}).
 func (f *fakeUsageSensor) lastSet(t *testing.T, field string) float64 {
 	t.Helper()
 	f.mu.Lock()
@@ -71,7 +68,6 @@ func (f *fakeUsageSensor) lastSet(t *testing.T, field string) float64 {
 	return v
 }
 
-// lastSetMap returns the full map written by the most recent DoCommand({"set": {...}}).
 func (f *fakeUsageSensor) lastSetMap(t *testing.T) map[string]any {
 	t.Helper()
 	f.mu.Lock()
@@ -140,8 +136,6 @@ func TestIncrementSensorReading_JSONNumberAccepted(t *testing.T) {
 
 func TestIncrementSensorReading_DistinctKeysOnOneSensor(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
-	// A single usage sensor carries every counter under its own key; each
-	// update reads and writes only that key.
 	sen := newFakeUsageSensor(map[string]any{
 		"regular_grinds":                float64(2),
 		"decaf_grinds":                  float64(5),
@@ -165,8 +159,6 @@ func TestIncrementSensorReading_DistinctKeysOnOneSensor(t *testing.T) {
 
 func TestIncrementSensorReading_PreservesOtherKeys(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
-	// Bumping one counter must write back every other key untouched, because
-	// the sensor replaces its whole readings map on `set`.
 	sen := newFakeUsageSensor(map[string]any{
 		"regular_grinds":                float64(2),
 		"decaf_grinds":                  float64(5),
@@ -177,7 +169,7 @@ func TestIncrementSensorReading_PreservesOtherKeys(t *testing.T) {
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
 	set := sen.lastSetMap(t)
 	want := map[string]float64{
-		"regular_grinds":                3, // the only key that changed
+		"regular_grinds":                3,
 		"decaf_grinds":                  5,
 		"water_used":                    10,
 		"cleaner_pucks":                 1,
@@ -195,8 +187,6 @@ func TestIncrementSensorReading_PreservesOtherKeys(t *testing.T) {
 
 func TestSetSensorReading_PreservesOtherKeys(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
-	// The failure path resets only successful_consecutive_orders; consumable
-	// counters must survive the write.
 	sen := newFakeUsageSensor(map[string]any{
 		"regular_grinds":                float64(2),
 		"cleaner_pucks":                 float64(4),
@@ -207,7 +197,7 @@ func TestSetSensorReading_PreservesOtherKeys(t *testing.T) {
 	want := map[string]float64{
 		"regular_grinds":                2,
 		"cleaner_pucks":                 4,
-		"successful_consecutive_orders": 0, // the only key that changed
+		"successful_consecutive_orders": 0,
 	}
 	if len(set) != len(want) {
 		t.Fatalf("set has %d keys, want %d: %#v", len(set), len(want), set)
@@ -233,7 +223,6 @@ func TestIncrementSensorReading_WriteErrorIsBestEffort(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	sen := newFakeUsageSensor(map[string]any{"regular_grinds": float64(4)})
 	sen.doErr = errors.New("boom")
-	// Must not panic or block; failure is swallowed.
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
 	if n := sen.doCount(); n != 1 {
 		t.Fatalf("expected one DoCommand attempt, got %d", n)
@@ -242,7 +231,6 @@ func TestIncrementSensorReading_WriteErrorIsBestEffort(t *testing.T) {
 
 func TestIncrementSensorReading_NilSensorNoOp(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
-	// Should not panic.
 	s.incrementSensorReading(context.Background(), nil, "grinder", "regular_grinds", 1)
 }
 
@@ -255,13 +243,11 @@ func TestConsecutiveOrders_SuccessIncrementsResetOnFailure(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	sen := newFakeUsageSensor(map[string]any{"successful_consecutive_orders": float64(3)})
 
-	// Success bumps the streak.
 	s.incrementSensorReading(context.Background(), sen, "consecutive orders", "successful_consecutive_orders", 1)
 	if got := sen.lastSet(t, "successful_consecutive_orders"); got != 4 {
 		t.Fatalf("after success = %v, want 4", got)
 	}
 
-	// Failure resets to 0 regardless of current value.
 	s.setSensorReading(context.Background(), sen, "consecutive orders", "successful_consecutive_orders", 0)
 	if got := sen.lastSet(t, "successful_consecutive_orders"); got != 0 {
 		t.Fatalf("after failure = %v, want 0", got)

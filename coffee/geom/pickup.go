@@ -141,9 +141,6 @@ func MugGeometries(centroid, bodyDims r3.Vector, handleDepthMm, handleWidthMm, y
 	return []spatialmath.Geometry{body, handle}, nil
 }
 
-// graspHeadingMinHorizontal is the smallest horizontal component of the unit
-// tool axis GraspYaw reads a heading from. Closer to vertical than that (about
-// 6°), the projection's direction is mostly noise.
 const graspHeadingMinHorizontal = 0.1
 
 // GraspYaw returns the heading, in radians about world Z, that a grasp at the

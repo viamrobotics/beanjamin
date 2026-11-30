@@ -15,8 +15,6 @@ import (
 	"go.viam.com/rdk/resource"
 )
 
-// fakeSpeech records say_async calls dispatched through s.speaker so tests can
-// assert how many announcements enqueueOrder produced.
 type fakeSpeech struct {
 	resource.AlwaysRebuild
 	mu   sync.Mutex
@@ -44,9 +42,6 @@ func (f *fakeSpeech) calls() []string {
 	return out
 }
 
-// newTestCoffee builds a minimal *beanjaminCoffee suitable for exercising
-// enqueueOrder. Real motion/arm wiring is intentionally absent — only the
-// fields enqueueOrder touches are populated.
 func newTestCoffee(t *testing.T, cfg *Config) (*beanjaminCoffee, *fakeSpeech) {
 	t.Helper()
 	if cfg == nil {
@@ -139,9 +134,8 @@ func TestEnqueueOrder_Fulfillment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := newTestCoffee(t, nil)
 			payload := map[string]any{
-				"drink":         "espresso",
-				"customer_name": "Alice",
-				// Required for the delivery case; harmless for the others.
+				"drink":          "espresso",
+				"customer_name":  "Alice",
 				"customer_email": "alice@example.com",
 			}
 			if tc.v != nil {
@@ -281,9 +275,6 @@ func TestEnqueueOrder_RejectsAboveCap(t *testing.T) {
 
 func TestEnqueueOrder_BatchSuppressesPerOrderAnnouncement(t *testing.T) {
 	c, sp := newTestCoffee(t, &Config{BeanOptions: []BeanOption{{Name: "decaf"}}, Conversational: true})
-	// Pre-populate the queue so the single-order path would normally fire
-	// speech.OrderReceived (pos > 1). The batch path should fire exactly one
-	// speech.OrderReceivedBatch line instead.
 	c.queue.Enqueue(order.NewOrder("lungo", "Bob", "", ""))
 
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{
@@ -297,7 +288,6 @@ func TestEnqueueOrder_BatchSuppressesPerOrderAnnouncement(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("expected exactly 1 speech call for batch, got %d: %v", len(calls), calls)
 	}
-	// The consolidated batch line mentions the count and the (plural) drink.
 	if !strings.Contains(calls[0], "5") || !strings.Contains(calls[0], "espressos") {
 		t.Errorf("batch line %q should reference count=5 and 'espressos'", calls[0])
 	}
@@ -316,9 +306,6 @@ func TestEnqueueOrder_RejectsBatchOfUnsupportedDrink(t *testing.T) {
 	}
 }
 
-// Clients that predate beans still order decaf by drink id ("decaf",
-// "decaf_lungo"): those are taken as espresso or lungo with decaf beans, on a
-// machine with a decaf grinder, whether configured the new or the old way.
 func TestEnqueueOrder_LegacyDecafDrinks(t *testing.T) {
 	for name, cfg := range map[string]*Config{
 		"bean_options":    {BeanOptions: []BeanOption{{Name: "decaf"}}},
@@ -329,7 +316,7 @@ func TestEnqueueOrder_LegacyDecafDrinks(t *testing.T) {
 			for _, req := range []map[string]any{
 				{"drink": "decaf"},
 				{"drink": "decaf_lungo"},
-				{"drink": "decaf", "beans": "decaf"}, // redundant but consistent
+				{"drink": "decaf", "beans": "decaf"},
 			} {
 				if _, err := c.enqueueOrder(context.Background(), req); err != nil {
 					t.Fatalf("%v: %v", req, err)
@@ -345,12 +332,10 @@ func TestEnqueueOrder_LegacyDecafDrinks(t *testing.T) {
 		})
 	}
 
-	// A legacy id that contradicts an explicit beans is refused.
 	c, _ := newTestCoffee(t, &Config{BeanOptions: []BeanOption{{Name: "decaf"}, {Name: "light_roast"}}})
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{"drink": "decaf", "beans": "light_roast"}); err == nil {
 		t.Error("decaf with light_roast beans should be rejected")
 	}
-	// And decaf still needs a decaf grinder.
 	plain, _ := newTestCoffee(t, &Config{})
 	if _, err := plain.enqueueOrder(context.Background(), map[string]any{"drink": "decaf"}); err == nil {
 		t.Error("decaf should be rejected without a decaf grinder")
@@ -360,8 +345,6 @@ func TestEnqueueOrder_LegacyDecafDrinks(t *testing.T) {
 	}
 }
 
-// The beans an order names are validated against bean_options and land on
-// every order of the batch; naming none gets the regular beans.
 func TestEnqueueOrder_Beans(t *testing.T) {
 	c, _ := newTestCoffee(t, &Config{
 		CanServeIced: true,
@@ -370,7 +353,6 @@ func TestEnqueueOrder_Beans(t *testing.T) {
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{"drink": "espresso"}); err != nil {
 		t.Fatalf("plain espresso: %v", err)
 	}
-	// Any drink takes any configured beans, iced ones included.
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{
 		"drink": "iced_coffee", "beans": "light_roast", "count": float64(2),
 	}); err != nil {
@@ -403,10 +385,9 @@ func TestEnqueueOrder_Beans(t *testing.T) {
 	}
 }
 
-// Speech names the beans of a non-regular order.
 func TestEnqueueOrder_SpeaksBeans(t *testing.T) {
 	c, sp := newTestCoffee(t, &Config{Conversational: true, BeanOptions: []BeanOption{{Name: "light_roast"}}})
-	c.queue.Enqueue(order.NewOrder("lungo", "Bob", "", "")) // so the order-received line fires
+	c.queue.Enqueue(order.NewOrder("lungo", "Bob", "", ""))
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{"drink": "lungo", "beans": "light_roast"}); err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +401,6 @@ func TestEnqueueOrder_SpeaksBeans(t *testing.T) {
 }
 
 func TestEnqueueOrder_IcedGatedByCanServeIced(t *testing.T) {
-	// Rejected when can_serve_iced is off.
 	c, _ := newTestCoffee(t, &Config{})
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{
 		"drink": "iced_coffee",
@@ -431,7 +411,6 @@ func TestEnqueueOrder_IcedGatedByCanServeIced(t *testing.T) {
 		t.Errorf("queue should stay empty after rejection, got len=%d", c.queue.Len())
 	}
 
-	// Accepted when can_serve_iced is on.
 	c2, _ := newTestCoffee(t, &Config{CanServeIced: true})
 	if _, err := c2.enqueueOrder(context.Background(), map[string]any{
 		"drink": "iced_coffee",
@@ -444,8 +423,6 @@ func TestEnqueueOrder_IcedGatedByCanServeIced(t *testing.T) {
 }
 
 func TestEnqueueOrder_IcedLatteGatedByCanServeIcedLatte(t *testing.T) {
-	// Rejected on a machine that serves iced coffee but has no milk configured —
-	// can_serve_iced alone doesn't buy the fridge trip.
 	c, _ := newTestCoffee(t, &Config{CanServeIced: true})
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{
 		"drink": "iced_latte",
@@ -467,8 +444,6 @@ func TestEnqueueOrder_IcedLatteGatedByCanServeIcedLatte(t *testing.T) {
 	}
 }
 
-// The order carries the milk it asked for, or the first configured milk when it
-// named none, and an unknown milk is rejected before anything is queued.
 func TestEnqueueOrder_IcedLatteMilkChoice(t *testing.T) {
 	cfg := &Config{CanServeIced: true, CanServeIcedLatte: true, MilkOptions: testMilks}
 	for _, tt := range []struct{ milk, want string }{{"", "whole"}, {"oat", "oat"}} {
@@ -481,7 +456,6 @@ func TestEnqueueOrder_IcedLatteMilkChoice(t *testing.T) {
 		}
 	}
 
-	// Every order in a batch carries the milk.
 	batch, _ := newTestCoffee(t, cfg)
 	if _, err := batch.enqueueOrder(context.Background(), map[string]any{"drink": "iced_latte", "milk": "oat", "count": float64(3)}); err != nil {
 		t.Fatalf("batch: unexpected error: %v", err)
@@ -558,9 +532,6 @@ func TestEnqueueOrder_CarriesBothNames(t *testing.T) {
 	}
 }
 
-// TestWaitForArmHoldsTheQueueUntilProceed: a paused queue does not claim the
-// arm, and the pause stays set while it waits, so a proceed arriving at any
-// moment sees a paused queue and grants the resume.
 func TestWaitForArmHoldsTheQueueUntilProceed(t *testing.T) {
 	s, _, _ := pausedCoffeeWithDirtyWorld(t, nil)
 	s.queueStop = make(chan struct{})
@@ -598,8 +569,6 @@ func TestWaitForArmHoldsTheQueueUntilProceed(t *testing.T) {
 	s.lease.release()
 }
 
-// TestWaitForArmWaitsOutABusyArm: an order queued behind another holder, such
-// as a keepalive purge, waits for the arm instead of failing as a fault.
 func TestWaitForArmWaitsOutABusyArm(t *testing.T) {
 	s, _, _ := coffeeWithDirtyWorld(t, nil)
 	s.queueStop = make(chan struct{})
@@ -633,8 +602,6 @@ func TestWaitForArmWaitsOutABusyArm(t *testing.T) {
 	close(s.queueStop)
 }
 
-// TestWaitForArmStopsOnShutdown: a waiting queue gives up once the service
-// closes.
 func TestWaitForArmStopsOnShutdown(t *testing.T) {
 	s, _, _ := pausedCoffeeWithDirtyWorld(t, nil)
 	s.queueStop = make(chan struct{})

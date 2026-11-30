@@ -1,7 +1,3 @@
-// The issues a customer can report about an order. Mirrors IssueKinds in
-// coffee/order/issue.go, which refuses a key it does not know and a severity
-// that disagrees with its own.
-
 export type Severity = "minor" | "medium" | "critical";
 
 export const SEVERITIES: Severity[] = ["minor", "medium", "critical"];

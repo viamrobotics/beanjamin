@@ -12,8 +12,6 @@ import (
 	"testing"
 )
 
-// gradient is a size x size image whose brightness runs from 0 to peak, so its
-// mean is about peak/2 and it has shadows and highlights to correct.
 func gradient(size int, peak uint8) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	for y := 0; y < size; y++ {
@@ -80,8 +78,6 @@ func TestNormalizeBrightnessLeavesBlackAndWhiteAlone(t *testing.T) {
 }
 
 func TestNormalizeBrightnessLimitsHowFarItCorrects(t *testing.T) {
-	// A near-black frame needs a huge gamma to reach 128; the clamp stops it
-	// being stretched all the way, which would only amplify noise.
 	img := solid(16, 3)
 	got, changed := normalizeBrightness(img)
 	if !changed {
@@ -132,7 +128,6 @@ func TestNormalizeFacesRewritesDarkPhotosBacksThemUpAndIsRepeatable(t *testing.T
 		t.Errorf("recompute_embeddings ran %d times, want 1", *recomputes)
 	}
 
-	// The dark photo was rewritten at the target brightness...
 	data, err := os.ReadFile(filepath.Join(dir, "dark.jpeg"))
 	if err != nil {
 		t.Fatal(err)
@@ -144,11 +139,9 @@ func TestNormalizeFacesRewritesDarkPhotosBacksThemUpAndIsRepeatable(t *testing.T
 	if m := meanLuma(img); math.Abs(m-targetMeanLuma) > 4 {
 		t.Errorf("rewritten photo mean brightness %.1f, want about %.0f", m, targetMeanLuma)
 	}
-	// ...the other was not touched...
 	if got, _ := os.ReadFile(filepath.Join(dir, "ok.jpeg")); !bytes.Equal(got, brightBytes) {
 		t.Error("a photo already at the target was rewritten")
 	}
-	// ...and the original is safe in the backup.
 	backup := res["backup"].(string)
 	if got, err := os.ReadFile(filepath.Join(backup, "alice@example.com", "dark.jpeg")); err != nil || !bytes.Equal(got, darkBytes) {
 		t.Errorf("backup of the original missing or altered: %v", err)
@@ -163,7 +156,6 @@ func TestNormalizeFacesRewritesDarkPhotosBacksThemUpAndIsRepeatable(t *testing.T
 		t.Errorf("known_faces/alice has %d files after, want 2 (no leftover .tmp)", len(entries))
 	}
 
-	// A second run finds nothing to do, and rebuilds nothing.
 	res, err = cd.normalizeFaces(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -193,4 +185,16 @@ func TestNormalizeFacesReportsAnUnreadablePhotoAndKeepsGoing(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(dir, "bad.jpeg")); string(got) != "not a jpeg" {
 		t.Error("the unreadable photo was modified")
 	}
+}
+
+func meanLuma(img image.Image) float64 {
+	b := img.Bounds()
+	var sum float64
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
+			sum += 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+		}
+	}
+	return sum / float64(b.Dx()*b.Dy())
 }

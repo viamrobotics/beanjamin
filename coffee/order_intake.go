@@ -9,7 +9,6 @@ import (
 	"beanjamin/coffee/speech"
 )
 
-// menu is the set of optional drinks this machine's config lets it serve.
 func (s *beanjaminCoffee) menu() order.Menu {
 	return order.Menu{
 		Beans:     s.cfg.beanNames(),
@@ -21,11 +20,6 @@ func (s *beanjaminCoffee) menu() order.Menu {
 	}
 }
 
-// enqueueOrder validates the order and adds it to the queue.
-// It returns immediately with the queue position. When the optional
-// "count" field is > 1, N identical orders are enqueued back-to-back
-// (each with its own UUID) and the per-order "Order received" line is
-// replaced with a single consolidated batch announcement.
 func (s *beanjaminCoffee) enqueueOrder(ctx context.Context, orderRaw any) (map[string]any, error) {
 	s.logger.Infof("received order request")
 
@@ -35,8 +29,6 @@ func (s *beanjaminCoffee) enqueueOrder(ctx context.Context, orderRaw any) (map[s
 		return nil, err
 	}
 	drink := req.Drink
-	// Legacy decaf ids name the beans too; they may not contradict an
-	// explicit beans.
 	if base, beans, ok := order.ParseLegacyDrink(drink); ok {
 		if req.Beans != "" && req.Beans != beans {
 			err := fmt.Errorf("drink %q is %s beans, but the order asks for beans %q", drink, beans, req.Beans)
@@ -92,16 +84,11 @@ func (s *beanjaminCoffee) enqueueOrder(ctx context.Context, orderRaw any) (map[s
 		s.logger.Warnf("rejected order: %v", err)
 		return nil, err
 	}
-	// Delivery orders must be attributable: the delivery bot identifies the
-	// recipient by email, so an anonymous delivery has nowhere to go. Pickup
-	// (the default) stays open to anonymous walk-ups.
 	if fulfillment == order.FulfillmentDelivery && req.CustomerEmail == "" {
 		err := fmt.Errorf("delivery orders require a customer_email")
 		s.logger.Warnf("rejected order: %v", err)
 		return nil, err
 	}
-	// A mug drink is served on the shelf only for now: the cart's slots are
-	// sized for cups, not mugs.
 	if fulfillment == order.FulfillmentDelivery && order.IsMug(drink) {
 		err := fmt.Errorf("delivery isn't available for %s yet", label)
 		s.logger.Warnf("rejected order: %v", err)
@@ -129,12 +116,6 @@ func (s *beanjaminCoffee) enqueueOrder(ctx context.Context, orderRaw any) (map[s
 	ids := make([]string, 0, count)
 	var firstPos int
 	for i := 0; i < count; i++ {
-		// For single orders, auto-pick a brew-start greeting if one wasn't
-		// supplied. For batches we deliberately leave Greeting empty: the
-		// consolidated batch announcement at submission already covered
-		// "we got your order", so executeQueuedOrder speaking another
-		// "let me whip up your espresso!" before each of N cups is just
-		// noise. (executeQueuedOrder skips the speech when Greeting is "".)
 		greeting := req.InitialGreeting
 		if greeting == "" && count == 1 {
 			greeting = speech.Greeting(label, displayName)
@@ -160,10 +141,6 @@ func (s *beanjaminCoffee) enqueueOrder(ctx context.Context, orderRaw any) (map[s
 			o.ID, pos, customerName, i+1, count)
 	}
 
-	// A batch gets one consolidated announcement rather than N blocking TTS
-	// calls back-to-back. A single order is acknowledged only when it isn't
-	// first in line; at position 1 the brew-start greeting follows right away
-	// and covers it.
 	switch {
 	case count == 1 && firstPos > 1:
 		if err := s.speaker.Say(ctx, speech.OrderReceived(label, displayName)); err != nil {
@@ -185,11 +162,8 @@ func (s *beanjaminCoffee) enqueueOrder(ctx context.Context, orderRaw any) (map[s
 	}, nil
 }
 
-// defaultMaxBatchSize is used when Config.MaxBatchSize is unset or zero.
 const defaultMaxBatchSize = 10
 
-// maxBatchSize returns the configured cap on prepare_order count, falling
-// back to defaultMaxBatchSize.
 func (s *beanjaminCoffee) maxBatchSize() int {
 	return orDefault(s.cfg.MaxBatchSize, defaultMaxBatchSize)
 }

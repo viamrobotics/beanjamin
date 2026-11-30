@@ -78,7 +78,6 @@ func TestSendRewardsRecapPostsTopRewardsWithLink(t *testing.T) {
 	c.rewardsURL = "https://example.com/?view=rewards&partId=p1"
 	c.recapHeader = "Rewards status: Cappuccina"
 	mustCredit(t, store, "ada@example.com", 100)
-	// r0 gets 1 point, r1 2, ... r5 6; r6 is funded and must not appear.
 	for i := range 6 {
 		if _, err := store.Contribute("ada@example.com", rewards[i].ID, i+1); err != nil {
 			t.Fatalf("Contribute: %v", err)

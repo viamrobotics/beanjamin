@@ -48,7 +48,6 @@ func printUsage() {
 	fmt.Println("  orders       Show the most recent orders and how they ended")
 }
 
-// connFlags holds the shared connection flags used by all commands.
 type connFlags struct {
 	address  *string
 	apiKey   *string

@@ -80,12 +80,6 @@ func LegacyDrink(drink, beans string, decaf bool) (string, string) {
 	return drink, beans
 }
 
-// The drink ids decaf was ordered by before beans were their own field. Older
-// clients (the kiosk's decaf toggle, voice-command and Stream Deck configs, the
-// Slack ordering bot) still send and expect them, so the service keeps
-// speaking them at its edges — accepted on prepare_order (ParseLegacyDrink),
-// and reported for decaf espresso and lungo wherever a drink id goes out
-// (WireDrink) — until those clients send beans. Remove both together.
 const (
 	legacyDecaf      = "decaf"
 	legacyDecafLungo = "decaf_lungo"

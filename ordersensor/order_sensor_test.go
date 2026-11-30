@@ -106,7 +106,6 @@ func TestOrderSensor_Readings_Failure(t *testing.T) {
 	if r["beans"] != "decaf" {
 		t.Fatalf("beans: want %q got %#v", "decaf", r["beans"])
 	}
-	// Readers that predate beans keep their decaf flag and legacy drink id.
 	if d, _ := r["decaf"].(bool); !d {
 		t.Fatalf("decaf: want true got %#v", r["decaf"])
 	}
@@ -140,7 +139,6 @@ func TestOrderSensor_Readings_OperatorCancelled(t *testing.T) {
 	if cancelled, _ := r["operator_cancelled"].(bool); !cancelled {
 		t.Fatal("expected operator_cancelled true")
 	}
-	// failed_step is still recorded so we know where the cancel interrupted.
 	if r["failed_step"] != "Brewing" {
 		t.Fatalf("failed_step: want %q got %q", "Brewing", r["failed_step"])
 	}

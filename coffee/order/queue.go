@@ -23,10 +23,10 @@ const RecentDisplayDuration = 15 * time.Second
 // whole lifecycle is owned by the backend.
 type Queue struct {
 	mu      sync.Mutex
-	pending []Order       // backlog still waiting to be made, FIFO
-	current *Order        // the order being made right now; nil when idle
-	recent  []Order       // completed orders, append-most-recent-last
-	notify  chan struct{} // buffered(1), poked on enqueue to wake consumer
+	pending []Order
+	current *Order
+	recent  []Order
+	notify  chan struct{}
 }
 
 // NewQueue creates a new empty order queue.
@@ -58,7 +58,6 @@ func (q *Queue) Enqueue(order Order) int {
 	}
 	q.mu.Unlock()
 
-	// Non-blocking poke to wake consumer.
 	select {
 	case q.notify <- struct{}{}:
 	default:
@@ -172,7 +171,6 @@ func (q *Queue) List() []Order {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	// Prune expired recent entries in place.
 	cutoff := time.Now().Add(-RecentDisplayDuration)
 	kept := q.recent[:0]
 	for _, o := range q.recent {
@@ -183,7 +181,6 @@ func (q *Queue) List() []Order {
 	q.recent = kept
 
 	out := make([]Order, 0, len(q.recent)+1+len(q.pending))
-	// Recent orders rendered most-recent-first (top of the UI).
 	for i := len(q.recent) - 1; i >= 0; i-- {
 		out = append(out, copyOrder(q.recent[i]))
 	}

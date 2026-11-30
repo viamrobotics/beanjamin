@@ -1,9 +1,5 @@
 package chorewheel
 
-// The rotation and the Slack message it posts. Who is on duty is worked out
-// from the date, so nothing is stored. Restarting the module or running the
-// command twice gives the same answer.
-
 import (
 	"context"
 	"fmt"
@@ -13,36 +9,31 @@ import (
 	"beanjamin/coffee/report"
 )
 
-// epoch is the Monday the week count starts from. Any fixed Monday
-// works, but it has to be a Monday so weeks start when the job runs.
 var epoch = time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC)
 
-// weekNumber returns how many weeks have passed since the epoch. It uses the
-// local calendar date, so 9am Monday is the same week in every timezone.
 func weekNumber(now time.Time) int {
 	y, m, d := now.Date()
 	local := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	return int(local.Sub(epoch).Hours() / (24 * 7))
 }
 
-// pickCrew returns the perWeek people on duty in the given week.
-//
-// The crew is the next perWeek people in roster order, wrapping around the end
-// of the list: week w takes positions w*perWeek, w*perWeek+1, ... mod n. Each
-// week starts where the last one stopped, so the crews tile the roster lap
-// after lap and everyone is picked equally often. Nobody is picked two weeks
-// running unless perWeek is more than half the roster.
-//
-// The order of people is the order of the wheel, so keep it stable in config.
 func pickCrew(people []string, perWeek, week int) []string {
 	n := len(people)
-	// Go's % can return a negative number, so add n to bring it back in range.
-	start := ((week*perWeek)%n + n) % n
+	start := positiveMod(week*perWeek, n)
 	crew := make([]string, perWeek)
 	for i := range crew {
 		crew[i] = people[(start+i)%n]
 	}
 	return crew
+}
+
+func positiveMod(a, n int) int {
+	return (a%n + n) % n
+}
+
+func mondayOf(t time.Time) time.Time {
+	daysSinceMonday := positiveMod(int(t.Weekday())-int(time.Monday), 7)
+	return t.AddDate(0, 0, -daysSinceMonday)
 }
 
 // messageText is the plain-text version Slack shows in notifications. It
@@ -94,16 +85,11 @@ func assignment(week int, crew, chores []string) map[string]any {
 	return map[string]any{"week": float64(week), "people": people, "chores": todo}
 }
 
-// post works out the crew for the week containing now and sends it to Slack.
-// The message is dated by that week's Monday, so running it on a Tuesday still
-// shows the same date.
 func post(ctx context.Context, n *report.Notifier, people, chores []string, perWeek int, now time.Time) (map[string]any, error) {
 	week := weekNumber(now)
 	crew := pickCrew(people, perWeek, week)
 
-	// Step back to Monday. Weekday() counts Sunday as 0, so Sunday goes back 6.
-	back := (int(now.Weekday()) + 6) % 7
-	weekOf := now.AddDate(0, 0, -back)
+	weekOf := mondayOf(now)
 
 	if _, err := n.Send(ctx, messageText(crew, chores, weekOf), messageBlocks(crew, chores, weekOf)); err != nil {
 		return nil, fmt.Errorf("sending chore wheel to slack: %w", err)
@@ -114,8 +100,6 @@ func post(ctx context.Context, n *report.Notifier, people, chores []string, perW
 	return result, nil
 }
 
-// parseTime reads the command argument. true means now. An object like
-// {"date": "2026-09-21"} reads the wheel for that day instead.
 func parseTime(v any, now time.Time) (time.Time, error) {
 	switch x := v.(type) {
 	case bool:

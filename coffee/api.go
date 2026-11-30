@@ -1,9 +1,5 @@
 package coffee
 
-// DoCommand dispatch: the command handlers reachable over the wire
-// (prepare_order, execute_action, get_queue, run_cup_flow, gripper actions, …)
-// and the Status reporting they build on.
-
 import (
 	"context"
 	"fmt"
@@ -26,8 +22,6 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 	// the slice element type must be any.
 	orderMaps := make([]any, len(orders))
 	for i, o := range orders {
-		// structpb.NewStruct rejects []map[string]any as list values,
-		// so step_history must also be []any.
 		history := make([]any, len(o.StepHistory))
 		for j, e := range o.StepHistory {
 			history[j] = map[string]any{
@@ -35,8 +29,6 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 				"started_at": e.StartedAt.Format(time.RFC3339),
 			}
 		}
-		// Empty string when the order is still pending; the frontend uses
-		// completed_at presence as the signal to render the green ready card.
 		completedAt := ""
 		if !o.CompletedAt.IsZero() {
 			completedAt = o.CompletedAt.Format(time.RFC3339)
@@ -64,50 +56,34 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 		// to depth. Returned as float64 so in-process callers see the
 		// same type as gRPC callers (structpb forces all numbers to
 		// double on the wire).
-		"count":        float64(s.queue.Len()),
-		"orders":       orderMaps,
-		"is_paused":    s.lease.isPaused(),
-		"is_busy":      s.lease.busy(),
-		"arm_holder":   s.lease.holderName(),
-		"current_step": step,
-		// The beans an order may name, regular first, for a client to offer.
-		"bean_options": stringsToAny(s.menu().BeanOptions()),
-		// Kept for clients that predate bean_options.
-		"can_serve_decaf": slices.Contains(s.menu().Beans, "decaf"),
-		"fault_active":    s.faultAlarm.Active(),
-		"accept_delivery": s.deliveryAccepting(),
-		// Whether the machine serves the mug drinks (americano, hot_water), for
-		// the kiosk to grey them out where it doesn't.
-		"mug_drinks_available": s.cfg.CanServeMugDrinks,
-		// Whether report_issue is wired to a sensor, for the kiosk to offer it.
+		"count":                   float64(s.queue.Len()),
+		"orders":                  orderMaps,
+		"is_paused":               s.lease.isPaused(),
+		"is_busy":                 s.lease.busy(),
+		"arm_holder":              s.lease.holderName(),
+		"current_step":            step,
+		"bean_options":            stringsToAny(s.menu().BeanOptions()),
+		"can_serve_decaf":         slices.Contains(s.menu().Beans, "decaf"),
+		"fault_active":            s.faultAlarm.Active(),
+		"accept_delivery":         s.deliveryAccepting(),
+		"mug_drinks_available":    s.cfg.CanServeMugDrinks,
 		"issue_reports_available": s.issueSink != nil,
 	}
-	// Whether the ice machine answered its last probe, for the kiosk to grey out
-	// the iced drinks. Only on a machine serving them.
 	if s.cfg.CanServeIced {
 		ok, reason := s.iceAvailability()
 		resp["iced_available"] = ok
 		resp["iced_unavailable_reason"] = reason
 	}
-	// The milks an iced latte can be ordered with, the default first; the kiosk
-	// builds its milk choice from these. Only on a machine serving the latte,
-	// the only one whose milk_options are validated.
 	if s.cfg.CanServeIcedLatte {
-		// []any for the same structpb reason as orders.
 		milkOptions := make([]any, len(s.cfg.MilkOptions))
 		for i, m := range s.cfg.MilkOptions {
 			milkOptions[i] = m.Name
 		}
 		resp["milk_options"] = milkOptions
 	}
-	// How long a new order would wait for the drinks ahead of it, from recent
-	// drinks' durations. Absent until a drink has been made, so a client shows
-	// nothing rather than a made-up number.
 	if wait, ok := s.drinkDurations.expectedWait(orders, currentID, time.Now()); ok {
 		resp["expected_wait_sec"] = wait.Round(time.Second).Seconds()
 	}
-	// The spices an iced latte can be dashed with; absent when none are
-	// configured, which is the kiosk's cue to hide the spice choice.
 	if len(s.cfg.SpiceOptions) > 0 {
 		resp["spice_options"] = stringsToAny(s.cfg.spiceNames())
 	}
@@ -115,13 +91,10 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 	return resp, nil
 }
 
-// parseCupFlowCount extracts the iteration count from a run_cup_flow command
-// value. A JSON number is the count; bool true means a single iteration.
 func parseCupFlowCount(v any) (int, error) {
 	count := 1
 	switch n := v.(type) {
 	case bool:
-		// run_cup_flow: true → one iteration.
 	case float64:
 		count = int(n)
 	default:
@@ -133,8 +106,6 @@ func parseCupFlowCount(v any) (int, error) {
 	return count, nil
 }
 
-// parseOptionalBool reads an optional boolean beside a command. A wrong type is
-// an error rather than a silent false the caller would never notice.
 func parseOptionalBool(cmd map[string]any, key string) (bool, error) {
 	v, ok := cmd[key]
 	if !ok {
@@ -147,12 +118,9 @@ func parseOptionalBool(cmd map[string]any, key string) (bool, error) {
 	return b, nil
 }
 
-// commandDef is one entry in the DoCommand dispatch table. needsStr restricts a
-// match to string values (execute_action/action dispatch on the string).
 type commandDef struct {
 	key      string
 	needsStr bool
-	// spanName overrides the trace-span suffix; nil uses key verbatim.
 	spanName func(cmd map[string]any) string
 	run      func(s *beanjaminCoffee, ctx context.Context, cmd map[string]any) (map[string]any, error)
 }
@@ -169,7 +137,6 @@ func (d commandDef) matches(cmd map[string]any) bool {
 	return true
 }
 
-// coffeeCommands is the ordered DoCommand dispatch table (first match wins).
 var coffeeCommands = []commandDef{
 	{key: "prepare_order", run: func(s *beanjaminCoffee, ctx context.Context, cmd map[string]any) (map[string]any, error) {
 		return s.enqueueOrder(ctx, cmd["prepare_order"])
@@ -183,9 +150,6 @@ var coffeeCommands = []commandDef{
 			if err != nil {
 				return nil, err
 			}
-			// Orders save their ice frames unconditionally; this only adds the
-			// hand-run actions, which are a tuning loop and would otherwise bury
-			// them.
 			annotate, err := parseOptionalBool(cmd, "annotate")
 			if err != nil {
 				return nil, err
@@ -237,8 +201,6 @@ var coffeeCommands = []commandDef{
 	{key: "place_in_delivery_cart", run: func(s *beanjaminCoffee, ctx context.Context, cmd map[string]any) (map[string]any, error) {
 		return s.placeInDeliveryCartCommand(ctx, cmd["place_in_delivery_cart"])
 	}},
-	// Normally fired by a cron entry in the machine config's "jobs" block
-	// (see README); safe to invoke by hand to test the digest off-schedule.
 	{key: "send_daily_summary", run: func(s *beanjaminCoffee, ctx context.Context, _ map[string]any) (map[string]any, error) {
 		return s.sendDailySummary(ctx)
 	}},
@@ -249,7 +211,6 @@ var coffeeCommands = []commandDef{
 		}
 		return s.runCupFlow(ctx, count)
 	}},
-	// Stream deck key commands.
 	{key: "action", needsStr: true,
 		spanName: func(cmd map[string]any) string { return "action[" + cmd["action"].(string) + "]" },
 		run: func(s *beanjaminCoffee, ctx context.Context, cmd map[string]any) (map[string]any, error) {
@@ -279,8 +240,6 @@ func (s *beanjaminCoffee) DoCommand(ctx context.Context, cmd map[string]any) (ma
 	return nil, err
 }
 
-// runCommand runs a matched command inside its trace span, logging any
-// returned error.
 func (s *beanjaminCoffee) runCommand(ctx context.Context, def commandDef, cmd map[string]any) (map[string]any, error) {
 	suffix := def.key
 	if def.spanName != nil {
@@ -327,8 +286,6 @@ func (s *beanjaminCoffee) handleCloseGripper(ctx context.Context) (map[string]an
 	return map[string]any{"status": "closed", "grabbed": grabbed}, nil
 }
 
-// stringsToAny converts a string slice to []any, the list type the
-// structpb-backed DoCommand wire format accepts.
 func stringsToAny(ss []string) []any {
 	out := make([]any, len(ss))
 	for i, v := range ss {

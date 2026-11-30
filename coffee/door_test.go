@@ -12,7 +12,7 @@ import (
 )
 
 func TestComputeDoorSweep_StepCountAndEndpoints(t *testing.T) {
-	got := computeDoorSweep(0, 90, 10) // round(90/10)=9 steps -> 10 waypoints
+	got := computeDoorSweep(0, 90, 10)
 	if len(got) != 10 {
 		t.Fatalf("len = %d, want 10", len(got))
 	}
@@ -34,36 +34,23 @@ func TestComputeDoorSweep_Monotonic(t *testing.T) {
 }
 
 func TestComputeDoorSweep_Reverse(t *testing.T) {
-	got := computeDoorSweep(90, 0, 10) // a close sweep
+	got := computeDoorSweep(90, 0, 10)
 	if got[0] != 90 || math.Abs(got[len(got)-1]) > 1e-9 {
 		t.Errorf("reverse sweep endpoints = (%v..%v), want (90..0)", got[0], got[len(got)-1])
 	}
 }
 
-// buildTestDoorFS constructs the fridge subtree through the RDK's real
-// frame-system construction path, so the two-frame split every part gets is
-// reproduced exactly as it is on the machine: "<name>_origin" carries the offset
-// from the parent AND the collision geometry, and "<name>" is a child model
-// frame that, for a geometry-only part, holds nothing. Hand-attaching geometry
-// to a single frame instead does NOT match the machine, and is what hid the bug
-// where the handle swept but the panel obstacle stayed frozen shut.
-//
-// Returns the frame system and the door origin frame's base transform, which is
-// what setHingeTheta expects as its absolute reference.
 func buildTestDoorFS(t *testing.T) (*referenceframe.FrameSystem, spatialmath.Pose) {
 	t.Helper()
 
-	// Panel geometry offset -300 in Y from the hinge (like the real -235 offset).
 	box, err := spatialmath.NewBox(
 		spatialmath.NewPoseFromPoint(r3.Vector{X: 0, Y: -300, Z: 0}),
 		r3.Vector{X: 45, Y: 600, Z: 500}, "panel")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Door root at (500,0,0), identity orientation: origin == hinge.
 	doorLink := referenceframe.NewLinkInFrame(referenceframe.World,
 		spatialmath.NewPoseFromPoint(r3.Vector{X: 500, Y: 0, Z: 0}), "door", box)
-	// Handle ball 300mm out along the door's -Y, as a child of the door.
 	ballLink := referenceframe.NewLinkInFrame("door",
 		spatialmath.NewPoseFromPoint(r3.Vector{X: 0, Y: -300, Z: 0}), "ball", nil)
 
@@ -79,9 +66,6 @@ func buildTestDoorFS(t *testing.T) (*referenceframe.FrameSystem, spatialmath.Pos
 	return fs, base
 }
 
-// panelWorldCenter returns the world-space center of the door panel geometry,
-// resolved the way the planner does: read the geometry off the frame it lives
-// on, then let the frame system lift it to world.
 func panelWorldCenter(t *testing.T, fs *referenceframe.FrameSystem) r3.Vector {
 	t.Helper()
 	f := fs.Frame("door_origin")
@@ -122,28 +106,20 @@ func TestSetDoorTheta_BallSweepsArc(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Ball local (0,-300,0) rotated +90° about Z -> (300,0,0), + hinge (500,0,0).
 	got := worldPoint(t, fs, "ball")
 	want := r3.Vector{X: 800, Y: 0, Z: 0}
 	if got.Sub(want).Norm() > 0.5 {
 		t.Errorf("ball world = %v, want ~%v", got, want)
 	}
 
-	// Hinge (door origin) must be unchanged — pure rotation about the origin.
 	if origin := worldPoint(t, fs, "door"); origin.Sub(r3.Vector{X: 500}).Norm() > 0.01 {
 		t.Errorf("door origin moved to %v, want (500,0,0)", origin)
 	}
 }
 
-// TestSetDoorTheta_PanelGeometrySweeps is the regression test for the reported
-// bug: on the machine the handle swept but the panel obstacle stayed put, so
-// every plan was collision-checked against a door frozen shut. The panel must
-// ride the same arc as the ball.
 func TestSetDoorTheta_PanelGeometrySweeps(t *testing.T) {
 	fs, base := buildTestDoorFS(t)
 
-	// The RDK puts part geometry on "<name>_origin", never on the model frame.
-	// If this stops holding, setHingeTheta is rotating the wrong frame again.
 	modelGeos, err := fs.Frame("door").Geometries([]referenceframe.Input{})
 	if err != nil {
 		t.Fatal(err)
@@ -160,19 +136,11 @@ func TestSetDoorTheta_PanelGeometrySweeps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Panel local (0,-300,0) rotated +90° about Z -> (300,0,0), + hinge (500,0,0):
-	// the same arc the ball sweeps.
 	if got := panelWorldCenter(t, fs); got.Sub(r3.Vector{X: 800, Y: 0, Z: 0}).Norm() > 0.5 {
 		t.Errorf("panel world center = %v after 90° swing, want ~(800,0,0)", got)
 	}
 }
 
-// TestSetDoorTheta_CloseSweepReturnsToClosed walks the whole close sweep the way
-// sweepDoor does — open angle first, then every waypoint down to 0 — and checks
-// the ball lands back where the closed door put it. This is what makes a close
-// safe: each setHingeTheta is absolute against the authored closed transform, so
-// stepping 90°→0° cannot accumulate residual rotation and leave the world model
-// believing the door is ajar after it has physically shut.
 func TestSetDoorTheta_CloseSweepReturnsToClosed(t *testing.T) {
 	fs, base := buildTestDoorFS(t)
 	closedBall := worldPoint(t, fs, "ball")
@@ -185,29 +153,17 @@ func TestSetDoorTheta_CloseSweepReturnsToClosed(t *testing.T) {
 		}
 	}
 
-	// The sweep's first waypoint must have actually opened the door, or the
-	// "returns to closed" assertions below would pass on a door that never moved.
 	if closedBall.Sub(r3.Vector{X: 500, Y: -300, Z: 0}).Norm() > 0.5 {
 		t.Fatalf("closed ball = %v, want ~(500,-300,0)", closedBall)
 	}
 	if got := worldPoint(t, fs, "ball"); got.Sub(closedBall).Norm() > 0.5 {
 		t.Errorf("ball after close sweep = %v, want closed position %v", got, closedBall)
 	}
-	// sweepDoor's deferred undo restores θ=0 in place rather than rebuilding the
-	// frame system, so returning to the authored closed pose has to be exact —
-	// otherwise the stale door leaks into whatever action runs next.
 	if got := panelWorldCenter(t, fs); got.Sub(closedPanel).Norm() > 0.5 {
 		t.Errorf("panel after close sweep = %v, want closed position %v", got, closedPanel)
 	}
 }
 
-// TestRecoverBasePoseFromSweptDoor pins the arithmetic sweepDoor uses to start a
-// sweep on a door that is already open. The modeled door is left standing open
-// between actions (a rebuild re-applies doorOpenDegs), so the frame no longer
-// carries the authored shut transform that setHingeTheta needs as its absolute
-// reference — it has to be recovered by backing the known angle out. Get this
-// wrong and every subsequent sweep composes onto a rotated base and the door
-// walks away from the hinge.
 func TestRecoverBasePoseFromSweptDoor(t *testing.T) {
 	fs, base := buildTestDoorFS(t)
 	closedBall := worldPoint(t, fs, "ball")
@@ -222,8 +178,6 @@ func TestRecoverBasePoseFromSweptDoor(t *testing.T) {
 		t.Fatal("door did not open; the recovery below would be vacuous")
 	}
 
-	// What sweepDoor does: read the live (already-swung) transform, back out the
-	// recorded angle, and treat the result as the absolute base.
 	current, err := fs.Frame("door_origin").Transform([]referenceframe.Input{})
 	if err != nil {
 		t.Fatal(err)
@@ -234,8 +188,6 @@ func TestRecoverBasePoseFromSweptDoor(t *testing.T) {
 		t.Errorf("recovered base = %v, want authored base %v", recovered, base)
 	}
 
-	// Closing from the open position using the recovered base must land exactly
-	// back on the authored shut pose — panel and handle together.
 	if err := setHingeTheta(fs, "door", recovered, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -247,49 +199,31 @@ func TestRecoverBasePoseFromSweptDoor(t *testing.T) {
 	}
 }
 
-// TestGraspTracksBallPointFixedOrientation pins the contract openDoor uses
-// through the swing: the grip-point goal tracks the ball's *point* but keeps the
-// grasp orientation fixed. The handle knob is spherical, so the grasp doesn't
-// constrain wrist roll; letting the gripper ride the ball's rotation twisted the
-// wrist off the handle, so the goal orientation must stay the grasp orientation
-// regardless of how far the ball's own frame has rotated.
 func TestGraspTracksBallPointFixedOrientation(t *testing.T) {
-	// The fixed grasp orientation (what approachRel.Orientation() supplies).
 	graspOrient := &spatialmath.OrientationVectorDegrees{OZ: 1, Theta: 45}
 
-	// The ball sweeps: its point moves to (100,0,0) and its own frame rotates
-	// +90° about Z as the door panel turns.
 	ballNow := spatialmath.NewPose(
 		r3.Vector{X: 100, Y: 0, Z: 0},
 		&spatialmath.OrientationVectorDegrees{OZ: 1, Theta: 90})
 
 	goalPose := spatialmath.NewPose(ballNow.Point(), graspOrient)
 
-	// 1. The goal tracks the ball's point exactly.
 	if goalPose.Point().Sub(ballNow.Point()).Norm() > 0.5 {
 		t.Errorf("goal point = %v, want ball point %v", goalPose.Point(), ballNow.Point())
 	}
-	// 2. The goal orientation is the fixed grasp orientation...
 	if !spatialmath.OrientationAlmostEqual(goalPose.Orientation(), graspOrient) {
 		t.Errorf("goal orientation = %v, want fixed grasp orientation %v",
 			goalPose.Orientation(), graspOrient)
 	}
-	// 3. ...and did NOT follow the ball's rotation — the whole point of the fix.
 	if spatialmath.OrientationAlmostEqual(goalPose.Orientation(), ballNow.Orientation()) {
 		t.Error("goal orientation followed the ball's rotation; it must stay fixed to the grasp")
 	}
 }
 
-// TestNearestTheta pins the mid-sweep abort recovery. The sweep is now one arm
-// call, so a failure does not say which waypoint it stopped on; the gripper is
-// holding the handle, so the arm's joints do. Getting this wrong leaves the world
-// model believing the panel is at an angle it is not, and the next plan routes the
-// arm through it.
 func TestNearestTheta(t *testing.T) {
 	inputs := func(v float64) []referenceframe.Input {
 		return []referenceframe.Input{v, 2 * v}
 	}
-	// Two waypoints' worth of trajectory: θ=10 then θ=20.
 	positions := [][]referenceframe.Input{inputs(0), inputs(1), inputs(2), inputs(3)}
 	thetaOf := []float64{10, 10, 20, 20}
 
@@ -310,8 +244,6 @@ func TestNearestTheta(t *testing.T) {
 		})
 	}
 
-	// Nothing planned (or nothing executed) must fall back, not report 0° — a
-	// spurious 0 would claim the door is shut.
 	if got := nearestTheta(inputs(0), nil, nil, 75); got != 75 {
 		t.Errorf("empty trajectory = %v, want fallback 75", got)
 	}
@@ -337,9 +269,6 @@ func TestDoorGetters_Configured(t *testing.T) {
 	}
 }
 
-// TestDoorApproachFromBall pins how approach/grasp derive from the ball frame:
-// grasp sits at the ball center with the relative pose's orientation; approach
-// is offset from the ball center by the relative pose's translation.
 func TestDoorApproachFromBall(t *testing.T) {
 	ballPoint := r3.Vector{X: 200, Y: 50, Z: 400}
 	rel := &RelativePose{X: 0, Y: -120, Z: 0, OX: 0, OY: 0, OZ: 1, Theta: 30}
@@ -351,7 +280,7 @@ func TestDoorApproachFromBall(t *testing.T) {
 	}
 
 	approach := geom.PoseRelativeTo(ballPoint, relSpatial)
-	wantApproach := r3.Vector{X: 200, Y: -70, Z: 400} // ball + (0,-120,0)
+	wantApproach := r3.Vector{X: 200, Y: -70, Z: 400}
 	if approach.Point().Sub(wantApproach).Norm() > 0.01 {
 		t.Errorf("approach point = %v, want %v", approach.Point(), wantApproach)
 	}
@@ -366,9 +295,6 @@ func TestDoorGraspFrameName(t *testing.T) {
 	}
 }
 
-// TestDoorGraspYawRatio pins that 0 and negative ratios survive as configured
-// values — they are real settings (hold the orientation fixed / counter-rotate),
-// and the orDefault helper the other door tunables use would swallow both.
 func TestDoorGraspYawRatio(t *testing.T) {
 	if got := (&beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{}}).doorGraspYawRatio(); got != defaultDoorGraspYawRatio {
 		t.Errorf("default yaw ratio = %v, want %v", got, defaultDoorGraspYawRatio)
@@ -380,19 +306,13 @@ func TestDoorGraspYawRatio(t *testing.T) {
 	}
 }
 
-// TestYawAboutWorldZ checks the rotation lands in the world frame and not the
-// tool's own: a tool pointing straight down — where a tool-frame roll would come
-// out mirrored — must still yaw the way the door does, and the standoff
-// translation must swing with it.
 func TestYawAboutWorldZ(t *testing.T) {
-	// +X offset, tool pointing straight down.
 	base := spatialmath.NewPose(r3.Vector{X: 100}, &spatialmath.OrientationVectorDegrees{OZ: -1})
 
 	if got := yawAboutWorldZ(base, 0); got.Point().Sub(base.Point()).Norm() > 1e-6 {
 		t.Errorf("yaw of 0 moved the point to %v", got.Point())
 	}
 
-	// +90° about world Z sends +X to +Y and leaves the down-pointing axis alone.
 	got := yawAboutWorldZ(base, 90)
 	if got.Point().Sub(r3.Vector{Y: 100}).Norm() > 1e-6 {
 		t.Errorf("yawed point = %v, want (0,100,0)", got.Point())
@@ -401,7 +321,6 @@ func TestYawAboutWorldZ(t *testing.T) {
 		t.Errorf("yawed OZ = %v, want -1 (still pointing down)", ov.OZ)
 	}
 
-	// The opposite sign must mirror it — the counter-rotating setting.
 	if back := yawAboutWorldZ(base, -90); back.Point().Sub(r3.Vector{Y: -100}).Norm() > 1e-6 {
 		t.Errorf("counter-yawed point = %v, want (0,-100,0)", back.Point())
 	}

@@ -28,7 +28,6 @@ func TestShelfTileCenters(t *testing.T) {
 			pose:    spatialmath.NewZeroPose(),
 			dims:    r3.Vector{X: 800, Y: 200, Z: 20},
 			spacing: 120, margin: 60,
-			// usable = 800 - 120 = 680. N = floor(680/120)+1 = 6. span=5*120=600. centers from -300 to +300.
 			want: []r3.Vector{
 				{X: -300, Y: 0, Z: 10},
 				{X: -180, Y: 0, Z: 10},
@@ -60,9 +59,6 @@ func TestShelfTileCenters(t *testing.T) {
 			),
 			dims:    r3.Vector{X: 800, Y: 200, Z: 20},
 			spacing: 120, margin: 60,
-			// 90deg around Z maps local +X -> world +Y. Local Z stays world Z.
-			// shelf center is at (1000, 500, 100); top face Z = 110.
-			// Local x in [-300..300] -> world y in [500-300..500+300] = [200..800].
 			want: []r3.Vector{
 				{X: 1000, Y: 200, Z: 110},
 				{X: 1000, Y: 320, Z: 110},
@@ -77,7 +73,6 @@ func TestShelfTileCenters(t *testing.T) {
 			pose:    spatialmath.NewZeroPose(),
 			dims:    r3.Vector{X: 150, Y: 100, Z: 10},
 			spacing: 120, margin: 60,
-			// usable = 150 - 120 = 30. N = floor(30/120)+1 = 1. span=0. tile at center.
 			want: []r3.Vector{{X: 0, Y: 0, Z: 5}},
 		},
 		{
@@ -85,7 +80,6 @@ func TestShelfTileCenters(t *testing.T) {
 			pose:    spatialmath.NewZeroPose(),
 			dims:    r3.Vector{X: 100, Y: 100, Z: 10},
 			spacing: 120, margin: 60,
-			// usable = 100 - 120 = -20. nil.
 			want: nil,
 		},
 	}

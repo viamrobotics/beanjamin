@@ -11,8 +11,6 @@ import (
 	"beanjamin/ordersensor"
 )
 
-// newBeanjaminCoffee only accepts an order_sensor_name dependency that
-// satisfies orderSensorSink, and that check happens at runtime, so pin it here.
 func TestOrderSensorModelSatisfiesSink(t *testing.T) {
 	reg, ok := resource.LookupRegistration(sensor.API, ordersensor.Model)
 	if !ok {

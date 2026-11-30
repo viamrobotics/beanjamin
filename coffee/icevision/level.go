@@ -1,14 +1,5 @@
 package icevision
 
-// Visual ice-level measurement. Ice dispensed into the held glass is bright
-// against the dark ice machine behind it, so its surface is a horizontal
-// brightness edge: average each row of a strip through the glass and the
-// surface is the largest step in that profile.
-//
-// The step is measured rather than absolute brightness because a fixed cutoff
-// is fitted to one afternoon's light — brighter ambient lifts an empty glass
-// past it and reports "full".
-
 import (
 	"context"
 	"fmt"
@@ -20,29 +11,10 @@ import (
 )
 
 const (
-	// defaultIceStopRowPx is the image row the ice surface has to reach. The
-	// camera rides the gripper, so a row is a fixed height above the jaws —
-	// which is what makes a bare pixel row meaningful rather than pose-dependent.
-	//
-	// Provisional: it rests on a single observed fetch_glass seating (46% full at
-	// rim row 277, 70% at rim 379). Chosen for the worst seating, because
-	// overflow is the expensive direction.
-	defaultIceStopRowPx = 595
-	// defaultIceContrastWindow is the half-width, in rows, that the step is
-	// averaged over. The surface is a gradual edge spanning tens of rows: at a
-	// window of 8 the gap between an empty glass's worst false step and ice's
-	// weakest true step is 3, at 48 it is 39. Averaging is also what stops
-	// glare — a single bright row — from presenting as a step.
+	defaultIceStopRowPx      = 595
 	defaultIceContrastWindow = 48
-	// defaultIceMinContrast is the smallest step counted as a surface, from a
-	// synthetic 0.5x-1.8x luminance sweep: worst false positive 22, weakest true
-	// positive 29. Step magnitudes shrink at both ends of that range, since
-	// saturated ice clips just as dim light gives less contrast.
-	defaultIceMinContrast = 25.0
+	defaultIceMinContrast    = 25.0
 
-	// The strip is inset from the glass walls, whose bright vertical edges would
-	// drag the row means around, and stops above the ice machine's ledge, which
-	// occludes the base of the glass.
 	defaultIceROIX0 = 700
 	defaultIceROIX1 = 910
 	defaultIceROIY1 = 670
@@ -121,9 +93,6 @@ type Measurement struct {
 	Frame      image.Image
 }
 
-// surfaceRow finds the ice surface in the band: the largest brightness step
-// above minContrast, reported as an absolute image row. Pure, so it tests
-// against the committed fixtures.
 func surfaceRow(img image.Image, b Band) (Reading, error) {
 	rows, err := rowBrightness(img, b)
 	if err != nil {
@@ -132,8 +101,6 @@ func surfaceRow(img image.Image, b Band) (Reading, error) {
 	return contrastReading(rows, b), nil
 }
 
-// contrastReading is surfaceRow over a profile already in hand, so the
-// shadow reads the same rows rather than fetching a second frame.
 func contrastReading(rows []float64, b Band) Reading {
 	step, idx := contrastStep(rows, b.Window)
 	if idx < 0 || step < b.MinContrast {
@@ -142,28 +109,12 @@ func contrastReading(rows []float64, b Band) Reading {
 	return Reading{Row: b.Y0 + idx, Step: step, Found: true}
 }
 
-// strongestStepAboveBand scans the region the measurement deliberately skips.
-// On an empty glass that step is the rim — dark ice-machine interior above,
-// bright glass wall below — which is the one number that shows how the seating
-// drifted between grabs, so check_ice_level logs it.
-//
-// It is the rim only while the glass is empty. Once ice rises past the band the
-// strongest step up there is the ice surface itself (an 80%-full fixture reports
-// 434, its real surface, not its rim at 277), so read it on the pre-roll.
 func strongestStepAboveBand(img image.Image, b Band) (Reading, error) {
 	above := b
 	above.Y0, above.Y1 = 0, b.Y0
 	return surfaceRow(img, above)
 }
 
-// rowBrightness returns the mean brightness of each row of the band, top to
-// bottom — the profile both measurements read.
-//
-// Every coordinate in the band is a raw pixel, so a camera reconfigured to a
-// different frame size invalidates all of them silently and in an unknown
-// direction. That is why a band reaching outside the frame is an error rather
-// than a clamp: a clamped band measures a different part of the glass and says
-// nothing about it.
 func rowBrightness(img image.Image, b Band) ([]float64, error) {
 	if b.X0 >= b.X1 || b.Y0 >= b.Y1 || b.Y0 < 0 {
 		return nil, fmt.Errorf("empty ice band: x %d..%d, y %d..%d", b.X0, b.X1, b.Y0, b.Y1)
@@ -193,12 +144,6 @@ func rowBrightness(img image.Image, b Band) ([]float64, error) {
 	return rows, nil
 }
 
-// contrastStep finds the largest brightness step in the profile: below the
-// surface is bright ice, above it is the dark machine seen through empty glass.
-// Returns the step magnitude and its index into rows.
-//
-// This is illumination-invariant where an absolute threshold is not — brighter
-// ambient raises both sides of the step and leaves its size alone.
 func contrastStep(rows []float64, w int) (step float64, idx int) {
 	if w < 1 {
 		w = 1
@@ -210,8 +155,8 @@ func contrastStep(rows []float64, w int) (step float64, idx int) {
 	for i := w; i+w <= len(rows); i++ {
 		var above, below float64
 		for j := 0; j < w; j++ {
-			above += rows[i-1-j] // higher in the image: empty glass
-			below += rows[i+j]   // lower in the image: ice
+			above += rows[i-1-j]
+			below += rows[i+j]
 		}
 		if d := (below - above) / float64(w); d > best {
 			best, bestIdx = d, i
@@ -229,7 +174,6 @@ func (d *Detector) Measure(ctx context.Context) (Measurement, error) {
 	return d.measureFrame(img)
 }
 
-// measureFrame runs both methods over one frame.
 func (d *Detector) measureFrame(img image.Image) (Measurement, error) {
 	b := d.p.Band()
 	rows, err := rowBrightness(img, b)
@@ -239,12 +183,6 @@ func (d *Detector) measureFrame(img image.Image) (Measurement, error) {
 	return d.measureRows(rows, b, img), nil
 }
 
-// measureRows runs both methods over a profile already in hand. One profile,
-// not two: readings taken a poll apart would compare the ice machine against
-// itself rather than the two methods against each other. The shadow is pure
-// over rows the deciding method has already read, so it has no failure of its
-// own and can never contribute to the camera-error count that falls back to a
-// fixed dwell.
 func (d *Detector) measureRows(rows []float64, b Band, img image.Image) Measurement {
 	m := Measurement{Contrast: contrastReading(rows, b), Frame: img}
 	if d.p.ShadowOn() {
@@ -254,10 +192,6 @@ func (d *Detector) measureRows(rows []float64, b Band, img image.Image) Measurem
 	return m
 }
 
-// frame grabs one frame from the arm-mounted camera. Filtering to the color
-// source keeps the depth payload — 1.8 MB that nothing here reads — off the
-// wire, which is a latency decision: the check has to fit inside the poll
-// interval.
 func (d *Detector) frame(ctx context.Context) (image.Image, error) {
 	if d.cam == nil {
 		return nil, fmt.Errorf("no source camera")
@@ -325,11 +259,6 @@ func (d *Detector) CheckLevel(ctx context.Context, logger logging.Logger, orderI
 	return nil
 }
 
-// reportCheckBrightness prints the brightness shadow's read of the same frame,
-// and — whether or not the shadow is configured — the range of row means it
-// found. That range is how ice_brightness_thresh gets chosen in the first
-// place: an empty glass has to sit below it and ice above it, at this machine's
-// lighting rather than the one the fixtures were shot under.
 func (d *Detector) reportCheckBrightness(logger logging.Logger, rows []float64, shadow Reading, stopRow int) {
 	lo, hi := rows[0], rows[0]
 	for _, v := range rows {
@@ -355,9 +284,6 @@ func (d *Detector) reportCheckBrightness(logger logging.Logger, rows []float64, 
 		d.p.BrightnessThresh, d.p.ShadowRun(), shadow.Row, shadow.Step, rowRelativeToStop(shadow.Row, stopRow))
 }
 
-// rowRelativeToStop says which side of the stop row a row falls on, in
-// words, because the sign of the difference is the thing a bare row number
-// hides.
 func rowRelativeToStop(row, stopRow int) string {
 	switch {
 	case row > stopRow:
@@ -369,12 +295,8 @@ func rowRelativeToStop(row, stopRow int) string {
 	}
 }
 
-// colorSourceName is the camera source the measurement reads.
 const colorSourceName = "color"
 
-// firstDecodableImage decodes the first image in the response. The filter is a
-// request, not a guarantee — a camera that ignores filterSourceNames returns
-// everything — so the color image is preferred by name when several come back.
 func firstDecodableImage(ctx context.Context, images []camera.NamedImage) (image.Image, error) {
 	if len(images) == 0 {
 		return nil, fmt.Errorf("camera returned no images")
@@ -386,11 +308,6 @@ func firstDecodableImage(ctx context.Context, images []camera.NamedImage) (image
 			break
 		}
 	}
-	// Falling back to the first of several images would measure row brightness
-	// off whatever the camera happened to list first — a depth frame reads as a
-	// perfectly good brightness profile and yields a stop row from nothing. One
-	// image is the ordinary case for a camera that serves a single stream, named
-	// or not, so only an ambiguous response is refused.
 	if !named && len(images) > 1 {
 		names := make([]string, 0, len(images))
 		for i := range images {

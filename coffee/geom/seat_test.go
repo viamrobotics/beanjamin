@@ -9,7 +9,6 @@ import (
 )
 
 func TestSeatOnSurface(t *testing.T) {
-	// A table whose top face is Z=700 under the origin.
 	boxes := []SurfaceBox{{minX: -100, maxX: 100, minY: -100, maxY: 100, topZ: 700}}
 	const clearance = 1.0
 
@@ -20,7 +19,6 @@ func TestSeatOnSurface(t *testing.T) {
 		wantOK  bool
 		wantPos r3.Vector
 	}{
-		// A 40 mm-tall box: its bottom sits 20 mm below its center.
 		{name: "hanging above the table drops onto it", center: r3.Vector{X: 10, Y: -5, Z: 750}, wantDz: -29, wantOK: true, wantPos: r3.Vector{X: 10, Y: -5, Z: 721}},
 		{name: "sunk into the table rises onto it", center: r3.Vector{Z: 710}, wantDz: 11, wantOK: true, wantPos: r3.Vector{Z: 721}},
 		{name: "nothing beneath it stays put", center: r3.Vector{X: 300, Z: 750}, wantOK: false, wantPos: r3.Vector{X: 300, Z: 750}},

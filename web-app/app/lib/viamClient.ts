@@ -1,4 +1,3 @@
-// Types only — no runtime side effects
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { ViamClient, RobotClient } from "@viamrobotics/sdk";
 import type { PoseValue } from "./calibration";
@@ -13,10 +12,6 @@ import { withTimeout } from "./timeout";
  */
 export const MACHINE_CALL_TIMEOUT_MS = 15_000;
 
-/**
- * finish_registration retrains the face embeddings before it answers, which
- * takes far longer than an ordinary command.
- */
 const FINISH_REGISTRATION_TIMEOUT_MS = 120_000;
 
 export interface ViamConnection {
@@ -27,16 +22,6 @@ export interface ViamConnection {
   isDev: boolean;
 }
 
-// --------------- Dev mode (localhost) ---------------
-
-// Dev mode returns mock data so the app runs without a real robot.
-//
-// Detection rules:
-//   - No `userToken` cookie → dev mode (no way to make a real connection).
-//   - userToken present:
-//       1. ?mock=1 query param → force dev mode
-//       2. ?mock=0 query param → force real mode
-//       3. otherwise → real mode
 function isDevMode(): boolean {
   if (typeof window === "undefined") return false;
 
@@ -59,7 +44,6 @@ function hasUserToken(): boolean {
   return false;
 }
 
-// Simulated queue: each order takes DEV_ORDER_DURATION_MS to process
 const DEV_ORDER_DURATION_MS = 15_000;
 const DEV_STEPS = [
   "Grinding",
@@ -67,7 +51,7 @@ const DEV_STEPS = [
   "Locking portafilter",
   "Brewing",
   "Serving",
-  "Cleaning", // exercises the "Ready to pick up" green card in dev mode
+  "Cleaning",
 ];
 
 interface DevOrder {
@@ -76,15 +60,13 @@ interface DevOrder {
   drink: string;
   beans: string;
 }
-// Mirrors the backend's recent buffer in dev mode so the frontend can poll
-// a single shape regardless of which environment it's running in.
 interface DevRecentOrder {
   id: string;
   name: string;
   drink: string;
   beans: string;
   rawStep: string;
-  completedAt: number; // ms epoch
+  completedAt: number;
 }
 const DEV_RECENT_DISPLAY_MS = 15_000;
 const devQueue: DevOrder[] = [];
@@ -122,7 +104,6 @@ function startDevProcessing() {
           status: "done",
         });
       }
-      // Start timing the next order
       devProcessingStartedAt = Date.now();
       tick();
     }, DEV_ORDER_DURATION_MS);
@@ -137,9 +118,6 @@ function pruneDevRecent() {
   }
 }
 
-// Stands in for the machine's order-events readings: dev orders land here as
-// they finish. Seeded so the report flow has orders to show before any dev
-// order has run.
 const devFinished: RecentOrder[] = [
   {
     id: "dev-seed-2",
@@ -167,8 +145,6 @@ const devFinished: RecentOrder[] = [
   },
 ];
 
-// Mirrors the backend's "claimed order" rule in dev mode: the front order is
-// only being made while the simulated consumer is running.
 function isDevOrderInFlight(index: number): boolean {
   return index === 0 && devProcessing;
 }
@@ -183,8 +159,6 @@ function getDevStep(): string {
   );
   return DEV_STEPS[stepIndex];
 }
-
-// --------------- Lazy SDK loader ---------------
 
 let sdkCache: {
   createViamClient: typeof import("@viamrobotics/sdk").createViamClient;
@@ -206,19 +180,9 @@ async function loadSDK() {
   return sdkCache;
 }
 
-// --------------- Public API ---------------
-
 const COFFEE_SERVICE_NAME = "coffee-lifecycle";
 const CUSTOMER_DETECTOR_SERVICE_NAME = "customer-detector";
 
-/**
- * Issue a DoCommand against a generic service on the machine. The SDK is
- * imported lazily (loadSDK), so every call has to build its client from the
- * loaded module rather than holding one.
- *
- * The backend returns plain JSON maps, which the SDK types only as `unknown`;
- * callers name the shape they expect via T.
- */
 async function doCommand<T>(
   conn: ViamConnection,
   serviceName: string,
@@ -277,7 +241,6 @@ export async function connectToViam(partId: string): Promise<ViamConnection> {
   return { viamClient, robotClient, machineId, hostname, isDev: false };
 }
 
-/** Read a key from the machine's user-defined metadata. */
 export async function getMachineMetadataKey(
   conn: ViamConnection,
   key: string,
@@ -291,7 +254,6 @@ export async function getMachineMetadataKey(
   return typeof value === "string" ? value : undefined;
 }
 
-/** Get the human-readable machine name from the Viam app. */
 export async function getMachineName(conn: ViamConnection): Promise<string> {
   const robot = await conn.viamClient.appClient.getRobot(conn.machineId);
   return robot?.name ?? "";
@@ -412,9 +374,6 @@ export async function hasCoffeeService(conn: ViamConnection): Promise<boolean> {
     MACHINE_CALL_TIMEOUT_MS,
     "resourceNames",
   );
-  // The coffee service is a generic service (type "service", subtype
-  // "generic"). Match all three so a component or sensor that happens to share
-  // the name can't be mistaken for the service.
   return names.some(
     (n) =>
       n.name === COFFEE_SERVICE_NAME &&
@@ -427,8 +386,6 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
   if (isDevMode()) {
     pruneDevRecent();
     const devStep = getDevStep();
-    // Recent first (most-recent-first), then pending — same shape as the
-    // real backend's List() / Status() output.
     const recentOrders: QueueOrder[] = [...devRecent].reverse().map((r) => ({
       id: r.id,
       drink: r.drink,
@@ -462,15 +419,10 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
       is_paused: false,
       is_busy: devQueue.length > 0,
       current_step: devStep,
-      // Cappuccina's grinders, so the bean picker shows in dev mode.
       bean_options: ["regular", "light_roast", "decaf"],
-      // Stand-in for a machine's milk_options so the kiosk's milk choice
-      // renders in dev mode.
       milk_options: ["whole", "oat"],
-      // A flat two minutes per queued drink, so the wait label renders.
       expected_wait_sec: devQueue.length * 120,
       iced_available: true,
-      // So the mug drinks render orderable in dev mode.
       mug_drinks_available: true,
       spice_options: ["cinnamon", "nutmeg"],
       issue_reports_available: true,
@@ -482,7 +434,6 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
     conn.robotClient,
     COFFEE_SERVICE_NAME,
   );
-  // getStatus, not doCommand — the queue is served off the service's Status().
   return (await withTimeout(
     coffeeService.getStatus(),
     MACHINE_CALL_TIMEOUT_MS,
@@ -615,7 +566,6 @@ export interface RecentOrder {
 /** How many days back the report screen offers finished orders from. */
 export const RECENT_ORDERS_DAYS = 7;
 const RECENT_ORDERS_WINDOW_MS = RECENT_ORDERS_DAYS * 24 * 60 * 60 * 1000;
-// A busy week stays well under this; it only bounds the read.
 const RECENT_ORDERS_LIMIT = 1000;
 
 /**
@@ -715,8 +665,6 @@ export async function reportIssue(
   });
 }
 
-// --- Customer Detector ---
-
 export interface CustomerIdentification {
   identified: boolean;
   name?: string;
@@ -782,8 +730,6 @@ export interface FaceProfile {
   truncated: boolean;
 }
 
-// Dev mode has no detector, so the profile page runs against a dozen drawn
-// placeholders (enough to need scrolling) held here for the session.
 const DEV_FACE_COLORS = [
   "#d4a373",
   "#a98467",
@@ -871,8 +817,6 @@ export async function getUsualOrders(
   email: string,
 ): Promise<UsualOrder[]> {
   if (!email) return [];
-  // Dev mode has no detector; give a link's email two sample usuals so the
-  // welcome screen can be tried without a machine.
   if (isDevMode()) {
     return [
       { drink: "espresso", beans: "regular", fulfillment: "pickup" },
@@ -902,14 +846,10 @@ export async function getCustomerDetectorInfo(
   conn: ViamConnection,
 ): Promise<{ camera_name: string }> {
   if (isDevMode()) {
-    // No customer-detector in dev; let the caller's catch path skip face
-    // registration rather than stranding it on an empty camera stream.
     throw new Error("dev mode: customer detector unavailable");
   }
   return doCommand(conn, CUSTOMER_DETECTOR_SERVICE_NAME, { get_info: true });
 }
-
-// --- CRM (loyalty) ---
 
 const CRM_SERVICE_NAME = "crm";
 
@@ -1034,7 +974,6 @@ export async function getCurrentUserEmail(
   );
 }
 
-/** Decodes a JWT's claims without verifying it; the browser has no key to. */
 function decodeJwtPayload(token: string): Record<string, unknown> {
   const payload = token.split(".")[1];
   if (!payload) throw new Error("access token is not a JWT");
@@ -1097,8 +1036,6 @@ export async function contributePoints(
   });
 }
 
-// --- Live frame poses ---
-
 /**
  * Where the machine currently believes the named frame is, in world
  * coordinates — the same reading as `viam robot part motion get-pose`. The
@@ -1118,9 +1055,6 @@ export async function getFramePose(
   );
   const p = pif.pose;
   if (!p) throw new Error(`no pose returned for ${frame}`);
-  // Rounded at the source so the page can serialize once and use that single
-  // string for both the on-screen preview and the clipboard — a reading shown
-  // at one precision and copied at another is the bug this view exists to stop.
   return round({
     x: p.x,
     y: p.y,
@@ -1140,8 +1074,6 @@ function round(pose: PoseValue): PoseValue {
   ) as unknown as PoseValue;
 }
 
-// A slowly drifting pose, so dev mode shows the reading is live rather than a
-// frozen constant.
 function devFramePose(frame: string): PoseValue {
   const seed = [...frame].reduce((n, c) => n + c.charCodeAt(0), 0);
   const drift = Math.sin(Date.now() / 2000 + seed) * 5;

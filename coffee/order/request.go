@@ -27,8 +27,6 @@ type Request struct {
 	Spice                string   `json:"spice"`
 }
 
-// requestKeys lists the wire keys of Request in declaration order, for error
-// messages.
 var requestKeys = func() []string {
 	t := reflect.TypeOf(Request{})
 	keys := make([]string, 0, t.NumField())
@@ -48,8 +46,6 @@ func DecodeRequest(raw any) (Request, error) {
 	if !ok {
 		return req, fmt.Errorf("prepare_order value must be an object with keys: %s", strings.Join(requestKeys, ", "))
 	}
-	// A JSON round trip gives encoding/json's field matching and type checks;
-	// the payload is a handful of keys, so the copy costs nothing.
 	b, err := json.Marshal(m)
 	if err != nil {
 		return req, fmt.Errorf("prepare_order: %w", err)

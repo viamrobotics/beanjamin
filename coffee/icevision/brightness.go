@@ -1,16 +1,5 @@
 package icevision
 
-// The brightness shadow: a second, independent read of every dispense frame,
-// logged beside the contrast step and never allowed to decide anything.
-//
-// The contrast step ships because it is illumination-invariant and an absolute
-// cutoff is not. But the threshold method sees rows the step structurally
-// cannot — it needs no window, so it has no dead band at either end of the scan
-// — and on the committed fixtures it separates the same glasses correctly. That
-// is worth measuring on real dispenses rather than arguing about from fixtures.
-// Set ice_brightness_thresh and every dispense reports what the other method
-// would have done, and when.
-
 import (
 	"fmt"
 	"time"
@@ -18,10 +7,6 @@ import (
 	"go.viam.com/rdk/logging"
 )
 
-// defaultIceBrightRun is how many consecutive rows must clear the threshold.
-// One bright row is a glint off the glass; ice holds its brightness over many
-// rows. This is the threshold method's whole glare defense — the job the
-// contrast window does for the step.
 const defaultIceBrightRun = 8
 
 // ShadowOn reports whether the shadow runs. An unset threshold is the off
@@ -38,17 +23,6 @@ func (p Params) ShadowRun() int {
 	return orDefault(p.BrightRun, defaultIceBrightRun)
 }
 
-// brightnessSurfaceRow finds the ice surface by absolute brightness: the
-// topmost run of `run` consecutive rows at or above thresh, as an absolute
-// image row. Pure, so it tests against the same fixtures the step does.
-//
-// Two differences from contrastStep are what the shadow exists to measure. It
-// takes the topmost hit rather than the strongest edge anywhere in the band,
-// and it needs no rows above the candidate, so it can name rows the step cannot
-// — the whole band instead of the band inset by a window at each end. A full
-// glass therefore reports a row near the band top rather than reporting
-// nothing, which is why the shadow's stop test is a row comparison and not the
-// absence the step's latch is built around.
 func brightnessSurfaceRow(rows []float64, b Band, thresh float64, run int) Reading {
 	if run < 1 {
 		run = 1
@@ -80,18 +54,11 @@ type Shadow struct {
 	firstSeen  time.Duration
 	firstRow   int
 
-	wouldStop   bool
-	wouldStopAt time.Duration
-	stoppedRow  int
-	// stoppedOnFirstSighting means the very first surface it ever saw was
-	// already at or above the stop row. A real fill is watched rising: seen low
-	// in the band, reaching the stop row polls later. Arriving already there
-	// means it latched onto something that was there all along — the glass rim,
-	// or a reflection — which on a live run is a pin closed over an empty glass.
+	wouldStop              bool
+	wouldStopAt            time.Duration
+	stoppedRow             int
 	stoppedOnFirstSighting bool
 
-	// closestRow is the nearest the shadow ever came to the stop row, which is
-	// the only useful thing to report about a run where it never fired.
 	closestRow int
 }
 

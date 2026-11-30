@@ -235,14 +235,14 @@ func TestResolvePoses(t *testing.T) {
 	basePose := &commonpb.Pose{X: 100, Y: 200, Z: 300, OX: 0, OY: 0, OZ: 1, Theta: 45}
 
 	t.Run("absolute pose", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 		})
 		assertPoseEqual(t, resolved[0], poseValues{X: 100, Y: 200, Z: 300, OZ: 1, Theta: 45})
 	})
 
 	t.Run("baseline with translation", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "b", Baseline: "a", Translation: &Translation{X: -50, Z: 100}},
 		})
@@ -250,7 +250,7 @@ func TestResolvePoses(t *testing.T) {
 	})
 
 	t.Run("baseline with orientation override", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "b", Baseline: "a", Orientation: &Orientation{OY: 1, Theta: 90}},
 		})
@@ -258,7 +258,7 @@ func TestResolvePoses(t *testing.T) {
 	})
 
 	t.Run("baseline with translation and orientation", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "c", Baseline: "a", Translation: &Translation{Z: 100}, Orientation: &Orientation{OX: 1, Theta: 180}},
 		})
@@ -266,7 +266,7 @@ func TestResolvePoses(t *testing.T) {
 	})
 
 	t.Run("baseline alias (no translation or orientation)", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "b", Baseline: "a"},
 		})
@@ -274,27 +274,25 @@ func TestResolvePoses(t *testing.T) {
 	})
 
 	t.Run("chained baselines", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "b", Baseline: "a", Translation: &Translation{X: 10}},
 			{PoseName: "c", Baseline: "b", Translation: &Translation{Y: 20}},
 		})
-		// c = a + {X:10} + {Y:20}
 		assertPoseEqual(t, resolved[2], poseValues{X: 110, Y: 220, Z: 300, OZ: 1, Theta: 45})
 	})
 
 	t.Run("forward reference", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", Baseline: "b", Translation: &Translation{X: -50}},
 			{PoseName: "b", PoseValue: basePose},
 		})
-		// a = b + {X:-50} = (100-50, 200, 300)
 		assertPoseEqual(t, resolved[0], poseValues{X: 50, Y: 200, Z: 300, OZ: 1, Theta: 45})
 		assertPoseEqual(t, resolved[1], poseValues{X: 100, Y: 200, Z: 300, OZ: 1, Theta: 45})
 	})
 
 	t.Run("multiple poses sharing same baseline", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", Baseline: "base", Translation: &Translation{X: 10}},
 			{PoseName: "base", PoseValue: basePose},
 			{PoseName: "c", Baseline: "base", Translation: &Translation{Z: 50}},
@@ -305,37 +303,34 @@ func TestResolvePoses(t *testing.T) {
 	})
 
 	t.Run("baseline with along_orientation only", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "b", Baseline: "a", Translation: &Translation{AlongOrientation: 75}},
 		})
-		// baseline OV = (0,0,1), norm=1 → add (0,0,75)
 		assertPoseEqual(t, resolved[1], poseValues{X: 100, Y: 200, Z: 375, OZ: 1, Theta: 45})
 	})
 
 	t.Run("baseline with along_orientation plus xyz translation", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "b", Baseline: "a", Translation: &Translation{X: 10, Y: -20, Z: 5, AlongOrientation: 50}},
 		})
-		// xyz: (110, 180, 305); along OV (0,0,1)*50 → (110, 180, 355)
 		assertPoseEqual(t, resolved[1], poseValues{X: 110, Y: 180, Z: 355, OZ: 1, Theta: 45})
 	})
 
 	t.Run("along_orientation uses baseline OV, not override", func(t *testing.T) {
 		xBasePose := &commonpb.Pose{X: 100, Y: 200, Z: 300, OX: 1, OY: 0, OZ: 0, Theta: 45}
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: xBasePose},
 			{PoseName: "b", Baseline: "a",
 				Translation: &Translation{AlongOrientation: 40},
 				Orientation: &Orientation{OZ: 1, Theta: 90}},
 		})
-		// baseline OV = (1,0,0) → +40 on X; override then replaces orientation
 		assertPoseEqual(t, resolved[1], poseValues{X: 140, Y: 200, Z: 300, OZ: 1, Theta: 90})
 	})
 
 	t.Run("chained baselines with along_orientation", func(t *testing.T) {
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: basePose},
 			{PoseName: "b", Baseline: "a", Translation: &Translation{AlongOrientation: 100}},
 			{PoseName: "c", Baseline: "b", Translation: &Translation{AlongOrientation: 25}},
@@ -346,13 +341,38 @@ func TestResolvePoses(t *testing.T) {
 
 	t.Run("along_orientation with zero-norm baseline OV is a no-op", func(t *testing.T) {
 		zeroOVPose := &commonpb.Pose{X: 100, Y: 200, Z: 300, OX: 0, OY: 0, OZ: 0, Theta: 0}
-		resolved := resolvePoses([]PoseConf{
+		resolved := mustResolvePoses(t, []PoseConf{
 			{PoseName: "a", PoseValue: zeroOVPose},
 			{PoseName: "b", Baseline: "a", Translation: &Translation{X: 5, AlongOrientation: 100}},
 		})
-		// along_orientation skipped silently; X offset still applied.
 		assertPoseEqual(t, resolved[1], poseValues{X: 105, Y: 200, Z: 300})
 	})
+}
+
+func TestResolvePosesRejectsBadBaselines(t *testing.T) {
+	for name, poses := range map[string][]PoseConf{
+		"self cycle": {{PoseName: "a", Baseline: "a"}},
+		"two-pose cycle": {
+			{PoseName: "a", Baseline: "b"},
+			{PoseName: "b", Baseline: "a"},
+		},
+		"unknown baseline": {{PoseName: "a", Baseline: "missing"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := resolvePoses(poses); err == nil {
+				t.Fatal("resolvePoses accepted a pose that cannot be resolved")
+			}
+		})
+	}
+}
+
+func mustResolvePoses(t *testing.T, poses []PoseConf) []poseValues {
+	t.Helper()
+	resolved, err := resolvePoses(poses)
+	if err != nil {
+		t.Fatalf("resolvePoses: %v", err)
+	}
+	return resolved
 }
 
 func assertPoseEqual(t *testing.T, got, want poseValues) {

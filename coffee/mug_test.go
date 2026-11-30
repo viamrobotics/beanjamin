@@ -11,8 +11,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// stageHeldMugAt publishes a scene with the held item staged as the mug with
-// the frames standing at fsInputs.
 func stageHeldMugAt(s *beanjaminCoffee, fsInputs referenceframe.FrameSystemInputs) error {
 	return s.editScene(func(sc *sceneState) error {
 		_, err := sc.stageHeldItem(placement{inputs: fsInputs}, stagedMug)
@@ -29,7 +27,6 @@ func TestResetClearsStagedMug(t *testing.T) {
 	if !s.scene().stagedMugPlaced || s.scene().fs.Frame(stagedMugFrameName) == nil {
 		t.Fatal("the mug should be staged before the reset")
 	}
-	// A staged mug is in-flight state: the clean-world refresh must leave it.
 	if err := s.refreshFrameSystemIfClean(context.Background()); err != nil {
 		t.Fatalf("refreshFrameSystemIfClean: %v", err)
 	}
@@ -72,8 +69,6 @@ func TestStagedMugGrabCollisions(t *testing.T) {
 	}
 }
 
-// TestDispenseHotWaterNeedsTheLever: the hot water comes from the arm turning
-// the valve's lever, so without the lever configured there is none to add.
 func TestDispenseHotWaterNeedsTheLever(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	err := s.dispenseHotWater(context.Background(), context.Background(), "americano")

@@ -26,9 +26,9 @@ func TestRankCentroidsByProximity_Single(t *testing.T) {
 
 func TestRankCentroidsByProximity_SortsClosestFirst(t *testing.T) {
 	c := []r3.Vector{
-		{X: 200, Y: 0, Z: 0}, // 100mm from gripper
-		{X: 110, Y: 0, Z: 0}, // 10mm
-		{X: 150, Y: 0, Z: 0}, // 50mm
+		{X: 200, Y: 0, Z: 0},
+		{X: 110, Y: 0, Z: 0},
+		{X: 150, Y: 0, Z: 0},
 	}
 	gripper := r3.Vector{X: 100, Y: 0, Z: 0}
 	got := RankCentroidsByProximity(c, gripper)
@@ -59,8 +59,8 @@ func TestRankCentroidsByProximity_KeepsAllNoCutoff(t *testing.T) {
 
 func TestRankCentroidsByProximity_TiesStable(t *testing.T) {
 	c := []r3.Vector{
-		{X: 110, Y: 0, Z: 0}, // 10mm
-		{X: 90, Y: 0, Z: 0},  // 10mm — tie
+		{X: 110, Y: 0, Z: 0},
+		{X: 90, Y: 0, Z: 0},
 	}
 	gripper := r3.Vector{X: 100, Y: 0, Z: 0}
 	got := RankCentroidsByProximity(c, gripper)
@@ -105,12 +105,11 @@ func TestMergeNearbyCentroids_NoNearDuplicates(t *testing.T) {
 func TestMergeNearbyCentroids_AveragesWithinRadius(t *testing.T) {
 	in := []r3.Vector{
 		{X: 0, Y: 0, Z: 0},
-		{X: 30, Y: 0, Z: 0}, // within 40 of cluster 0 -> merged
+		{X: 30, Y: 0, Z: 0},
 		{X: 100, Y: 0, Z: 0},
-		{X: 110, Y: 0, Z: 0}, // within 40 of cluster 1 -> merged
+		{X: 110, Y: 0, Z: 0},
 	}
 	got := MergeNearbyCentroids(in, 40)
-	// Each cluster collapses to the mean of its members, not the first hit.
 	want := []r3.Vector{{X: 15}, {X: 105}}
 	if len(got) != len(want) {
 		t.Fatalf("expected %d, got %d (%v)", len(want), len(got), got)
@@ -123,8 +122,6 @@ func TestMergeNearbyCentroids_AveragesWithinRadius(t *testing.T) {
 }
 
 func TestMergeNearbyCentroids_SeparatesBeyondRadius(t *testing.T) {
-	// 0, 35, 70: 35 is within 40 of cluster {0}, so it merges and the
-	// running mean moves to 17.5; 70 is >40 from 17.5, so it stays separate.
 	in := []r3.Vector{{X: 0}, {X: 35}, {X: 70}}
 	got := MergeNearbyCentroids(in, 40)
 	want := []r3.Vector{{X: 17.5}, {X: 70}}
@@ -277,9 +274,6 @@ func TestCameraToWorldPose_MissingFrame(t *testing.T) {
 	}
 }
 
-// TestContainerBox verifies that ContainerBox builds an upright box of the
-// configured size centered on the grasp centroid — not on any
-// point-cloud-derived midpoint — turned the given yaw about world Z.
 func TestContainerBox(t *testing.T) {
 	centroid := r3.Vector{X: 110, Y: 20, Z: 40}
 	dims := r3.Vector{X: 70, Y: 70, Z: 140}
@@ -303,8 +297,6 @@ func TestContainerBox(t *testing.T) {
 	}
 }
 
-// TestGraspYaw verifies the heading is read off the tool axis for a side grasp,
-// whatever the roll about that axis, and off the tool +X for a top-down one.
 func TestGraspYaw(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -327,9 +319,6 @@ func TestGraspYaw(t *testing.T) {
 	}
 }
 
-// TestHeadingAligned verifies an upright container, expressed in the grasp's
-// coordinates, is turned to read the grasp's own heading (GraspYaw) in the world
-// — whatever yaw the container was built at, and for a top-down grasp too.
 func TestHeadingAligned(t *testing.T) {
 	grasps := []spatialmath.Orientation{
 		&spatialmath.OrientationVectorDegrees{OX: 1, Theta: 30},
@@ -354,9 +343,6 @@ func TestHeadingAligned(t *testing.T) {
 	}
 }
 
-// TestContainerBoxFollowsGrasp verifies the point of the yaw: expressed in the
-// grasp frame, the box built at a grasp's GraspYaw has the same orientation
-// whichever heading the grasp approaches from.
 func TestContainerBoxFollowsGrasp(t *testing.T) {
 	dims := r3.Vector{X: 70, Y: 70, Z: 60}
 	var first spatialmath.Pose
@@ -391,7 +377,6 @@ func TestMugGeometriesHandleOnLeft(t *testing.T) {
 		if got := geos[0].Pose().Point(); got.Sub(centroid).Norm() > 1e-6 {
 			t.Errorf("yaw %v: body center %v, want %v", yaw, got, centroid)
 		}
-		// The arm's left is the heading turned +90 degrees.
 		want := centroid.Add(r3.Vector{X: -math.Sin(yaw), Y: math.Cos(yaw)}.Mul(40 + 19.5))
 		if got := geos[1].Pose().Point(); got.Sub(want).Norm() > 1e-6 {
 			t.Errorf("yaw %v: handle center %v, want %v", yaw, got, want)
@@ -399,7 +384,6 @@ func TestMugGeometriesHandleOnLeft(t *testing.T) {
 		if got := geos[1].Pose().Point().Z; math.Abs(got-50) > 1e-6 {
 			t.Errorf("yaw %v: handle Z %v, want 50", yaw, got)
 		}
-		// Width 15 along the heading, depth 39 out to the left, in the body's frame.
 		dims := geos[1].ToProtobuf().GetBox().GetDimsMm()
 		if dims.X != 15 || dims.Y != 39 || dims.Z != 97 {
 			t.Errorf("yaw %v: handle dims %v, want (15,39,97)", yaw, dims)
@@ -411,8 +395,6 @@ func TestMugGeometriesHandleOnLeft(t *testing.T) {
 			t.Errorf("yaw %v: handle label %q", yaw, geos[1].Label())
 		}
 	}
-	// GraspYaw is the approach heading (tool +Z): yaw 0 approaches along +X,
-	// so the arm's left is +Y.
 	yaw := GraspYaw(&spatialmath.OrientationVector{OX: 1})
 	if yaw != 0 {
 		t.Fatalf("GraspYaw of +X approach = %v, want 0", yaw)

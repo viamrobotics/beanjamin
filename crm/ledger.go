@@ -1,12 +1,5 @@
 package crm
 
-// The loyalty ledger: points earned per customer email, and the points
-// customers pool toward shared rewards.
-//
-// Balances are never stored. Every credit and contribution is recorded, and a
-// balance is what an email has been credited minus what it has contributed, so
-// the numbers cannot drift from the history that explains them.
-
 import (
 	"encoding/json"
 	"errors"
@@ -20,7 +13,6 @@ import (
 	"time"
 )
 
-// ledgerFileName is the ledger's file under data_dir.
 const ledgerFileName = "loyalty.json"
 
 // Reward is one improvement customers can fund, as configured on the service.
@@ -31,9 +23,6 @@ type Reward struct {
 	PointsRequired int    `json:"points_required"`
 }
 
-// validateRewards rejects rewards that could not be funded or told apart.
-// Reward IDs key the recorded contributions, so renaming one orphans what was
-// put in.
 func validateRewards(path string, rewards []Reward) error {
 	seen := map[string]bool{}
 	for i, r := range rewards {
@@ -74,15 +63,12 @@ type Contribution struct {
 	At       time.Time `json:"at"`
 }
 
-// ledger is the persisted file.
 type ledger struct {
-	Credits       map[string][]Credit `json:"credits"`
-	Contributions []Contribution      `json:"contributions"`
-	// FundedAt records when each reward first reached its target.
-	FundedAt map[string]time.Time `json:"funded_at,omitempty"`
+	Credits       map[string][]Credit  `json:"credits"`
+	Contributions []Contribution       `json:"contributions"`
+	FundedAt      map[string]time.Time `json:"funded_at,omitempty"`
 }
 
-// Account is one email's standing.
 type Account struct {
 	Email       string
 	Points      int // available to contribute
@@ -90,13 +76,11 @@ type Account struct {
 	Contributed int
 }
 
-// Contributor is one email's total toward a reward.
 type Contributor struct {
 	Email  string
 	Points int
 }
 
-// RewardStatus is a reward and how far along its funding is.
 type RewardStatus struct {
 	Reward
 	Contributed int
@@ -107,12 +91,10 @@ type RewardStatus struct {
 	Contributors []Contributor
 }
 
-// Remaining is how many more points the reward needs.
 func (r RewardStatus) Remaining() int {
 	return max(r.PointsRequired-r.Contributed, 0)
 }
 
-// ContributeResult reports what a contribution did.
 type ContributeResult struct {
 	// Applied is what was taken from the balance. It is less than asked when
 	// the reward needed fewer points than were offered.
@@ -123,7 +105,6 @@ type ContributeResult struct {
 	JustFunded bool
 }
 
-// Errors callers may want to tell apart.
 var (
 	ErrUnknownReward     = errors.New("unknown reward")
 	ErrRewardFunded      = errors.New("reward is already fully funded")
@@ -131,9 +112,6 @@ var (
 )
 
 // Store is the loyalty ledger, persisted to one JSON file.
-//
-// Every write rewrites the whole file, which is fine at an office's scale of a
-// few thousand credits a year.
 type Store struct {
 	path    string
 	rewards []Reward
@@ -194,8 +172,8 @@ func (s *Store) Credit(email string, points int, reason, orderID string) (bool, 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if orderID != "" && s.orderCredited(orderID) {
-		return false, s.account(email), nil
+	if orderID != "" && s.orderCreditedInLock(orderID) {
+		return false, s.accountInLock(email), nil
 	}
 	prev := s.ledger.Credits[email]
 	s.ledger.Credits[email] = append(prev, Credit{Points: points, Reason: reason, OrderID: orderID, At: s.now()})
@@ -203,7 +181,7 @@ func (s *Store) Credit(email string, points int, reason, orderID string) (bool, 
 		s.ledger.Credits[email] = prev
 		return false, Account{}, err
 	}
-	return true, s.account(email), nil
+	return true, s.accountInLock(email), nil
 }
 
 // Contribute moves up to points from email's balance to the reward. It takes
@@ -223,11 +201,11 @@ func (s *Store) Contribute(email, rewardID string, points int) (ContributeResult
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	status := s.status(reward)
+	status := s.statusInLock(reward)
 	if status.Funded {
 		return ContributeResult{}, fmt.Errorf("%q: %w", reward.Name, ErrRewardFunded)
 	}
-	acct := s.account(email)
+	acct := s.accountInLock(email)
 	if points > acct.Points {
 		return ContributeResult{}, fmt.Errorf("%w: %s has %d, tried to contribute %d", ErrInsufficientFunds, email, acct.Points, points)
 	}
@@ -254,8 +232,8 @@ func (s *Store) Contribute(email, rewardID string, points int) (ContributeResult
 	}
 	return ContributeResult{
 		Applied:    applied,
-		Account:    s.account(email),
-		Reward:     s.status(reward),
+		Account:    s.accountInLock(email),
+		Reward:     s.statusInLock(reward),
 		JustFunded: justFunded,
 	}, nil
 }
@@ -268,7 +246,7 @@ func (s *Store) Account(email string) (Account, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.account(email), nil
+	return s.accountInLock(email), nil
 }
 
 // Accounts returns every email that has ever been credited, by balance largest
@@ -310,7 +288,7 @@ func (s *Store) Rewards() []RewardStatus {
 	defer s.mu.Unlock()
 	out := make([]RewardStatus, len(s.rewards))
 	for i, r := range s.rewards {
-		out[i] = s.status(r)
+		out[i] = s.statusInLock(r)
 	}
 	return out
 }
@@ -324,9 +302,7 @@ func (s *Store) reward(id string) (Reward, bool) {
 	return Reward{}, false
 }
 
-// orderCredited reports whether any email was credited for orderID. Callers
-// hold mu.
-func (s *Store) orderCredited(orderID string) bool {
+func (s *Store) orderCreditedInLock(orderID string) bool {
 	for _, credits := range s.ledger.Credits {
 		for _, c := range credits {
 			if c.OrderID == orderID {
@@ -337,8 +313,7 @@ func (s *Store) orderCredited(orderID string) bool {
 	return false
 }
 
-// account computes email's standing. Callers hold mu.
-func (s *Store) account(email string) Account {
+func (s *Store) accountInLock(email string) Account {
 	a := Account{Email: email}
 	for _, c := range s.ledger.Credits[email] {
 		a.Earned += c.Points
@@ -352,10 +327,7 @@ func (s *Store) account(email string) Account {
 	return a
 }
 
-// status computes a reward's funding. A reward whose points_required is later
-// raised above what it holds reopens; FundedAt is only reported while funded.
-// Callers hold mu.
-func (s *Store) status(r Reward) RewardStatus {
+func (s *Store) statusInLock(r Reward) RewardStatus {
 	st := RewardStatus{Reward: r}
 	byEmail := map[string]int{}
 	for _, c := range s.ledger.Contributions {
@@ -381,9 +353,6 @@ func (s *Store) status(r Reward) RewardStatus {
 	return st
 }
 
-// saveInLock writes the ledger through a temp file and a rename, so a crash mid-write
-// leaves the previous ledger intact rather than a truncated one. Callers hold
-// mu.
 func (s *Store) saveInLock() error {
 	data, err := json.MarshalIndent(s.ledger, "", "  ")
 	if err != nil {
@@ -393,7 +362,6 @@ func (s *Store) saveInLock() error {
 	if err != nil {
 		return fmt.Errorf("writing loyalty ledger: %w", err)
 	}
-	// A no-op once the rename below has moved the file into place.
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()

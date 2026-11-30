@@ -29,11 +29,6 @@ func loadFixture(t *testing.T, name string) image.Image {
 	return img
 }
 
-// TestIceSurfaceRowFixtures pins the measurement against the captured glasses.
-// With the shipping band the answer is not a level but a side: a surface found
-// below the stop row is "not yet", and no surface at all means either "no ice
-// yet" or "risen past the stop row" — which is why the loop, not the
-// measurement, carries the latch that tells those apart.
 func TestIceSurfaceRowFixtures(t *testing.T) {
 	b := Params{}.Band()
 	for _, tc := range []struct {
@@ -42,15 +37,11 @@ func TestIceSurfaceRowFixtures(t *testing.T) {
 		found   bool
 		row     int
 	}{
-		// Seating A (rim row 277): hand-poured levels.
 		{"empty", "fill_0.jpg", false, 0},
 		{"30 percent, under the ledge", "fill_30.jpg", false, 0},
 		{"40 percent, below the stop row", "fill_40.jpg", true, 595},
 		{"80 percent, past the stop row", "fill_80.jpg", false, 0},
 		{"full, past the stop row", "fill_100.jpg", false, 0},
-		// Seating B (rim row 379, a real fetch_glass grab, 102 px lower). The
-		// empty case is the one that matters: the rim is a stronger step than any
-		// ice surface, and it must not be mistaken for one.
 		{"empty at the low seating", "rim379_empty.jpg", false, 0},
 		{"rising, still below the stop row", "rim379_rising.jpg", true, 595},
 		{"risen past the stop row", "rim379_passed.jpg", false, 0},
@@ -73,10 +64,6 @@ func TestIceSurfaceRowFixtures(t *testing.T) {
 	}
 }
 
-// TestIceSurfaceRowIgnoresBrightness is the test the design exists for. An
-// absolute-brightness cutoff reads a brightly-lit empty glass as full, which
-// fails toward serving a drink with a second of ice in it. The contrast step
-// must hold across the lighting range.
 func TestIceSurfaceRowIgnoresBrightness(t *testing.T) {
 	b := Params{}.Band()
 	for _, fixture := range []string{"fill_0.jpg", "rim379_empty.jpg"} {
@@ -93,8 +80,6 @@ func TestIceSurfaceRowIgnoresBrightness(t *testing.T) {
 			})
 		}
 	}
-	// The other half of the same claim: a real surface survives the dim end,
-	// where the step shrinks for want of contrast.
 	got, err := surfaceRow(scaleLuminance(loadFixture(t, "fill_40.jpg"), 0.5), b)
 	if err != nil {
 		t.Fatalf("surfaceRow: %v", err)
@@ -104,10 +89,6 @@ func TestIceSurfaceRowIgnoresBrightness(t *testing.T) {
 	}
 }
 
-// TestIceSurfaceRowExcludesTheRim encodes the defense directly: a step as strong
-// as any rim, placed above the band, is not reported. Only its position keeps it
-// out — rim steps (55-90 in the fixtures) overlap real ice surfaces (33-58), so
-// no magnitude test could separate them.
 func TestIceSurfaceRowExcludesTheRim(t *testing.T) {
 	b := Params{}.Band()
 	for _, edge := range []int{100, 300, b.Y0 - 1} {
@@ -120,8 +101,6 @@ func TestIceSurfaceRowExcludesTheRim(t *testing.T) {
 			t.Errorf("a step at row %d (above the band top %d) was reported at row %d", edge, b.Y0, got.Row)
 		}
 	}
-	// The same step inside the band is found, so the test above is about where
-	// it sits and not about the step being invisible.
 	got, err := surfaceRow(stepImage(1280, 720, 600, 20, 200), b)
 	if err != nil {
 		t.Fatalf("surfaceRow: %v", err)
@@ -131,10 +110,6 @@ func TestIceSurfaceRowExcludesTheRim(t *testing.T) {
 	}
 }
 
-// TestIceScanBandReportsTheStopRowFirst pins the identity the band is built
-// around: the topmost row the scan can nominate is the stop row itself. Break
-// it — by deriving the band top from anything other than the stop row — and the
-// scan starts reaching above the stop row, where the glass rim lives.
 func TestIceScanBandReportsTheStopRowFirst(t *testing.T) {
 	for _, tc := range []struct{ stopRow, window, roiY1 int }{
 		{defaultIceStopRowPx, defaultIceContrastWindow, defaultIceROIY1},
@@ -151,8 +126,6 @@ func TestIceScanBandReportsTheStopRowFirst(t *testing.T) {
 		}
 	}
 
-	// The config path has to agree with it, or the exported helper describes a
-	// band nothing scans.
 	b := Params{}.Band()
 	top, bottom, _, _ := ScanBand(defaultIceStopRowPx, defaultIceContrastWindow, defaultIceROIY1)
 	if b.Y0 != top || b.Y1 != bottom {
@@ -160,9 +133,6 @@ func TestIceScanBandReportsTheStopRowFirst(t *testing.T) {
 	}
 }
 
-// TestIceSurfaceRowRejectsWrongResolution: the rows are pixels at the
-// resolution they were measured at, so a reconfigured camera has to fail loudly
-// rather than measure a different part of the glass.
 func TestIceSurfaceRowRejectsWrongResolution(t *testing.T) {
 	if _, err := surfaceRow(image.NewRGBA(image.Rect(0, 0, 640, 480)), Params{}.Band()); err == nil {
 		t.Error("measuring a 640x480 frame with 1280x720 bounds succeeded, want an error")
@@ -188,9 +158,6 @@ func TestStrongestStepAboveBandFindsTheRim(t *testing.T) {
 	}
 }
 
-// scaleLuminance multiplies every channel and clamps, standing in for brighter
-// or dimmer ambient light. Clamping is deliberate: saturated ice clipping is
-// why the step shrinks at the bright end too.
 func scaleLuminance(src image.Image, scale float64) image.Image {
 	bounds := src.Bounds()
 	out := image.NewRGBA(bounds)
@@ -214,8 +181,6 @@ func scaleLuminance(src image.Image, scale float64) image.Image {
 	return out
 }
 
-// stepImage builds a frame that is dark above edge and bright below it — a
-// synthetic brightness step at a known row.
 func stepImage(w, h, edge int, dark, bright uint8) image.Image {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
@@ -230,10 +195,6 @@ func stepImage(w, h, edge int, dark, bright uint8) image.Image {
 	return img
 }
 
-// TestFirstDecodableImageNeedsTheColorSource: the depth payload reads as a
-// perfectly good brightness profile, so picking it would produce a stop row out
-// of nothing. A camera serving one stream is the ordinary case and is taken
-// whatever it calls it; only an ambiguous response is refused.
 func TestFirstDecodableImageNeedsTheColorSource(t *testing.T) {
 	named := func(t *testing.T, source string) camera.NamedImage {
 		t.Helper()

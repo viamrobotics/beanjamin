@@ -10,10 +10,6 @@ import (
 	"go.viam.com/rdk/spatialmath"
 )
 
-// buildTestFrameSystem returns a FrameSystem containing one SimpleModel named
-// "test-arm" built from a serial chain of two revolute joints named "j0" and
-// "j1", each with a wide initial limit. The inner function is kept small —
-// tests only exercise limit overriding, not kinematics.
 func buildTestFrameSystem(t *testing.T) *referenceframe.FrameSystem {
 	t.Helper()
 
@@ -57,11 +53,9 @@ func TestApplyJointLimits_ByIndex(t *testing.T) {
 		t.Fatalf("apply: %v", err)
 	}
 	dof := fs.Frame("test-arm").DoF()
-	// j0 should be untouched.
 	if math.Abs(dof[0].Min-(-2*math.Pi)) > 1e-9 {
 		t.Errorf("j0 min = %v, want %v", dof[0].Min, -2*math.Pi)
 	}
-	// j1 should be narrowed to ±270° (= ±3π/2 rad).
 	want := 270 * math.Pi / 180.0
 	if math.Abs(dof[1].Min-(-want)) > 1e-9 {
 		t.Errorf("j1 min = %v, want %v", dof[1].Min, -want)

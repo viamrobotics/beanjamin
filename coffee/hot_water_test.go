@@ -10,17 +10,11 @@ import (
 	"go.viam.com/rdk/spatialmath"
 )
 
-// Cappuccina's collar and lever as configured: the collar's origin on the dial
-// axis with local Z along world +Y (the direction that opens the valve), the
-// lever its child, and the grip the arm was taught on the re-clamped lever.
 var (
 	testHingeOrigin = spatialmath.NewPose(r3.Vector{X: 872.5, Y: -21, Z: 322.8}, &spatialmath.OrientationVectorDegrees{OY: 1})
 	testLeverGrip   = &RelativePose{X: 10, Y: 63.9, Z: 13.2, OX: -0.1384, OY: -0.8272, OZ: -0.5446, Theta: -0.01}
 )
 
-// buildTestLeverFS builds the collar and lever through the RDK's real
-// frame-system construction, so they get the same "<name>_origin" split as on
-// the machine.
 func buildTestLeverFS(t *testing.T) (*referenceframe.FrameSystem, spatialmath.Pose) {
 	t.Helper()
 	collarBox, err := spatialmath.NewBox(spatialmath.NewPoseFromPoint(r3.Vector{X: 9.4}), r3.Vector{X: 74, Y: 74, Z: 40}, frameHotWaterCollar)
@@ -56,9 +50,6 @@ func gripAt(t *testing.T, fs *referenceframe.FrameSystem) spatialmath.Pose {
 
 func near(a, b r3.Vector) bool { return a.Distance(b) < 0.1 }
 
-// TestHotWaterGripFollowsTheLever checks the grip against the poses measured on
-// the robot: closed, the taught grip; turned 45°, where dialsim's turn ended
-// with the valve pouring fully. The lever turns with the collar.
 func TestHotWaterGripFollowsTheLever(t *testing.T) {
 	fs, base := buildTestLeverFS(t)
 	closed := r3.Vector{X: 808.6, Y: -7.8, Z: 312.8}
@@ -77,7 +68,6 @@ func TestHotWaterGripFollowsTheLever(t *testing.T) {
 		t.Errorf("the lever obstacle stayed at %v after the turn (was %v): it must turn with the collar", got, leverBefore)
 	}
 
-	// Turning back shut lands on the closed grip, recovered from the turned frame.
 	closedBase, err := hingeClosedOrigin(fs, frameHotWaterHinge, defaultHotWaterOpenDegs)
 	if err != nil {
 		t.Fatal(err)
@@ -93,8 +83,6 @@ func TestHotWaterGripFollowsTheLever(t *testing.T) {
 	}
 }
 
-// TestHotWaterStandoffIsOutAlongTheLever: the claws open and back out beyond
-// the lever's tip, not beside it.
 func TestHotWaterStandoffIsOutAlongTheLever(t *testing.T) {
 	fs, _ := buildTestLeverFS(t)
 	grip := gripAt(t, fs)
@@ -119,8 +107,6 @@ func TestHotWaterOpenDegs(t *testing.T) {
 	}
 }
 
-// TestHotWaterActionsNeedTheGripConfig: the actions are only offered once the
-// lever is configured.
 func TestHotWaterActionsNeedTheGripConfig(t *testing.T) {
 	s := &beanjaminCoffee{cfg: &Config{}}
 	if _, ok := s.actionFuncs()["open_hot_water"]; ok {
@@ -134,9 +120,6 @@ func TestHotWaterActionsNeedTheGripConfig(t *testing.T) {
 	}
 }
 
-// TestHotWaterRefusesWithTheFilterOnTheClaws: opening the jaws round the lever
-// would drop a portafilter still in them, and a closed gripper reads the same
-// on the filter handle as empty, so only a filter locked in the machine counts.
 func TestHotWaterRefusesWithTheFilterOnTheClaws(t *testing.T) {
 	fs, _ := buildTestLeverFS(t)
 	s := &beanjaminCoffee{cfg: &Config{HotWaterLeverGripRelativePose: testLeverGrip}, settledScene: &sceneState{fs: fs}}
@@ -146,8 +129,6 @@ func TestHotWaterRefusesWithTheFilterOnTheClaws(t *testing.T) {
 	}
 }
 
-// TestHotWaterSkipsATurnToWhereTheLeverIs: close on a closed lever moves
-// nothing (the service has no arm here, so any motion would panic).
 func TestHotWaterSkipsATurnToWhereTheLeverIs(t *testing.T) {
 	fs, _ := buildTestLeverFS(t)
 	s, _ := newTestCoffee(t, &Config{HotWaterLeverGripRelativePose: testLeverGrip})
@@ -157,8 +138,6 @@ func TestHotWaterSkipsATurnToWhereTheLeverIs(t *testing.T) {
 	}
 }
 
-// TestProceedClearsTheHotWaterLeverAngle mirrors the fridge-door test: proceed
-// asserts the valve has been shut by hand, and says so.
 func TestProceedClearsTheHotWaterLeverAngle(t *testing.T) {
 	s, _ := coffeeWithFridge(t)
 	s.scene().hotWaterOpenDegs = 37.5
@@ -175,8 +154,6 @@ func TestProceedClearsTheHotWaterLeverAngle(t *testing.T) {
 	}
 }
 
-// TestHotWaterApproachPoseRequiredWithTheLever: the approach pose is validated
-// at startup once the lever is configured, and not before.
 func TestHotWaterApproachPoseRequiredWithTheLever(t *testing.T) {
 	has := func(s *beanjaminCoffee) bool {
 		for _, rp := range s.requiredPoses() {

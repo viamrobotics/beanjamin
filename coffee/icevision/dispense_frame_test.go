@@ -8,10 +8,6 @@ import (
 	"go.viam.com/rdk/logging"
 )
 
-// TestFrameTagDir: the tag= segments are what the Viam data manager turns
-// into tags on sync, so they are the whole reason the frames are findable on
-// the data page. A dispense outside an order has no order ID and must not leave
-// an empty segment behind, which would tag the upload with "".
 func TestFrameTagDir(t *testing.T) {
 	for _, tc := range []struct {
 		orderID, outcome string
@@ -26,10 +22,6 @@ func TestFrameTagDir(t *testing.T) {
 	}
 }
 
-// TestSaveFrameIsOptInOffAnOrder: a hand-run action writes nothing
-// without "annotate" on the DoCommand, however good the frame and however
-// configured the directory. That is what keeps a tuning loop from burying the
-// orders in the same directory.
 func TestSaveFrameIsOptInOffAnOrder(t *testing.T) {
 	dir := t.TempDir()
 	d := NewDetector(nil, Params{SaveDir: dir})
@@ -41,9 +33,6 @@ func TestSaveFrameIsOptInOffAnOrder(t *testing.T) {
 		t.Errorf("wrote %v without the annotate flag", wrote)
 	}
 
-	// With the flag: written, and written where frameTagDir says. The path
-	// segments are the contract with the data manager, which turns them into the
-	// tags the data page filters on.
 	d.SaveFrame(WithFrameSaving(context.Background()), logger, "", m, "stopped", "", 0)
 	wrote, err := filepath.Glob(filepath.Join(dir, "tag=ice_dispense", "tag=ice_stopped", "*_ice_dispense.jpg"))
 	if err != nil {
@@ -54,9 +43,6 @@ func TestSaveFrameIsOptInOffAnOrder(t *testing.T) {
 	}
 }
 
-// TestSaveFrameDuringAnOrder: an order's steps carry no DoCommand to
-// set the flag on, and an order's dispense is the one nobody watched — so it
-// writes on its own, under its order ID.
 func TestSaveFrameDuringAnOrder(t *testing.T) {
 	dir := t.TempDir()
 	d := NewDetector(nil, Params{SaveDir: dir})
@@ -71,9 +57,6 @@ func TestSaveFrameDuringAnOrder(t *testing.T) {
 	}
 }
 
-// TestSaveFrameNeedsADirAndAFrame: an unset directory writes
-// nothing, and a measurement with no frame behind it — which is every unit test
-// of the loop — must not panic on the way past.
 func TestSaveFrameNeedsADirAndAFrame(t *testing.T) {
 	ctx := WithFrameSaving(context.Background())
 	logger := logging.NewTestLogger(t)

@@ -103,7 +103,6 @@ func TestDeliveryCart_MarkHandedOverReportsTheCartSlot(t *testing.T) {
 	}
 
 	c.delivery.markHandedOver(id, 7)
-	// A fault later in the order must not undo the handoff.
 	c.delivery.failIfMaking(id, "homing failed")
 
 	got, err := c.deliveryHandoverStatus(map[string]any{"order_id": id})
@@ -129,8 +128,6 @@ func TestDeliveryCart_ReadyForCartWaitsForThePlacement(t *testing.T) {
 	}
 
 	c.delivery.markReadyForCart(id)
-	// The cart polls while the tray is out; that must not settle the handoff
-	// before the drink is in.
 	got, err := c.deliveryHandoverStatus(map[string]any{"order_id": id})
 	if err != nil || got["status"] != deliveryReady {
 		t.Fatalf("handover while placing = %v, %v, want ready", got, err)
@@ -168,7 +165,6 @@ func TestDeliveryCart_ShelfFallbackAfterReadyForCart(t *testing.T) {
 
 	c.delivery.markReadyForCart(id)
 	c.delivery.markReady(order.Order{ID: id, PickupPosition: 2}, c.deliveryHeartbeatTimeout())
-	// The drink is on the shelf now, so a later fault leaves it ready.
 	c.delivery.failIfMaking(id, "homing failed")
 
 	got, err := c.deliveryHandoverStatus(map[string]any{"order_id": id})
@@ -217,8 +213,6 @@ func TestValidateDeliverySlots(t *testing.T) {
 	}
 }
 
-// withCart turns on direct-to-cart placement in cfg, keeping any relative pose
-// it already sets.
 func withCart(cfg Config) Config {
 	cfg.DeliveryCartObservePoseSwitcherName = "sw"
 	cfg.DeliverySlotsVisionServiceName = "vis"
@@ -231,9 +225,6 @@ func withCart(cfg Config) Config {
 	return cfg
 }
 
-// heldAtCartGrasp attaches a container of the given height to a gripper held
-// level and pointing along world +Y, as it carries a drink to the cart, with
-// the container's centroid centroidBelowGripMm below the grip point.
 func heldAtCartGrasp(t *testing.T, heightMm, centroidBelowGripMm float64) *beanjaminCoffee {
 	t.Helper()
 	clawsPose := spatialmath.NewPose(r3.Vector{X: 300, Y: -100, Z: 250}, &spatialmath.OrientationVectorDegrees{OY: 1})
@@ -256,8 +247,6 @@ func heldAtCartGrasp(t *testing.T, heightMm, centroidBelowGripMm float64) *beanj
 	return s
 }
 
-// heldBottomAt returns the world Z of the bottom of the held container when
-// the held-item frame stands at goal.
 func heldBottomAt(t *testing.T, s *beanjaminCoffee, goal spatialmath.Pose) float64 {
 	t.Helper()
 	frame, box, heightMm, ok := s.scene().heldItemBox()
@@ -272,9 +261,6 @@ func heldBottomAt(t *testing.T, s *beanjaminCoffee, goal spatialmath.Pose) float
 	return spatialmath.Compose(gripAtGoal, box.Pose()).Point().Z - heightMm/2
 }
 
-// A cup and a glass, held at different heights, both come to rest with their
-// bottoms where the release pose's z puts them, and clear the slot by the
-// approach pose's z on the way over.
 func TestDeliverySlotPoses_SetTheContainerDownByItsBottom(t *testing.T) {
 	slot := deliverySlot{point: r3.Vector{X: 450, Y: 300, Z: 80}, tagID: 2}
 	for _, tc := range []struct {
@@ -309,7 +295,6 @@ func TestDeliverySlotPoses_SetTheContainerDownByItsBottom(t *testing.T) {
 			}
 			requireVecEqual(t, release.pose.Point(), r3.Vector{X: slot.point.X, Y: slot.point.Y, Z: slot.point.Z - 6 + depth}, 1e-6)
 
-			// The retreat is the gripper pose that held the container at the approach.
 			if retreat.componentName != gripPoint {
 				t.Fatalf("retreat moves %q, want %q", retreat.componentName, gripPoint)
 			}
@@ -321,7 +306,6 @@ func TestDeliverySlotPoses_SetTheContainerDownByItsBottom(t *testing.T) {
 			if !spatialmath.PoseAlmostEqual(spatialmath.Compose(retreat.pose, framePose), approach.pose) {
 				t.Errorf("held item at retreat = %v, want the approach %v", spatialmath.Compose(retreat.pose, framePose), approach.pose)
 			}
-			// theta 90 is the gripper pointing along world +Y, level.
 			toolAxis := spatialmath.Compose(retreat.pose, spatialmath.NewPoseFromPoint(r3.Vector{Z: 1})).Point().Sub(retreat.pose.Point())
 			requireVecEqual(t, toolAxis, r3.Vector{Y: 1}, 1e-6)
 		})

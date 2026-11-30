@@ -1,7 +1,3 @@
-// Package coffee registers the viam:beanjamin:coffee generic service, which
-// orchestrates a Viam arm through a full espresso brew cycle, together with the
-// viam:beanjamin:order-sensor component that records one observability reading
-// per completed order attempt.
 package coffee
 
 import (
@@ -32,12 +28,9 @@ import (
 	"beanjamin/coffee/report"
 	"beanjamin/coffee/speech"
 
-	// Register the multi-poses-execution-switch model.
 	_ "beanjamin/multiposesexecutionswitch"
 )
 
-// Model is the viam:beanjamin:coffee model triple, registered as a generic
-// service.
 var Model = resource.NewModel("viam", "beanjamin", "coffee")
 
 func init() {
@@ -57,95 +50,55 @@ type beanjaminCoffee struct {
 	// handler — without one the query fails at call time rather than here.
 	module.ResourceDataConsumer
 
-	name             resource.Name
-	logger           logging.Logger
-	cfg              *Config
-	filterSw         toggleswitch.Switch
-	clawsSw          toggleswitch.Switch
-	cameraObserveSw  toggleswitch.Switch // holds the camera observation vantages for cup pickup.
-	arm              arm.Arm
-	fsSvc            framesystem.Service
-	speaker          *speech.Speaker // says nothing when speech_service_name is not configured
-	gripper          gripper.Gripper
-	clips            *clips.Saver     // saves order clips via cam_storage_mux_name; records pending clips under data_dir
-	iceBoard         board.Board      // optional; drives the ice-machine GPIO pin; nil if ice_board_name unset
-	iceHealth        iceHealth        // whether iceBoard answered its last probe (ice_health.go)
-	slackNotifier    *report.Notifier // optional; viam:notifications:slack; nil if slack_notifier_name unset
-	customerDetector generic.Service  // optional; viam:beanjamin:customer-detector; nil if customer_detector_name unset
-	delivery         *deliveryCart    // cart heartbeat, docked order, and handover state
-	// deliverySlotsVision and deliveryCartObserveSw are nil unless direct-to-cart
-	// placement is configured (delivery_slots_vision_service_name).
+	name                  resource.Name
+	logger                logging.Logger
+	cfg                   *Config
+	filterSw              toggleswitch.Switch
+	clawsSw               toggleswitch.Switch
+	cameraObserveSw       toggleswitch.Switch
+	arm                   arm.Arm
+	fsSvc                 framesystem.Service
+	speaker               *speech.Speaker
+	gripper               gripper.Gripper
+	clips                 *clips.Saver
+	iceBoard              board.Board
+	iceHealth             iceHealth
+	slackNotifier         *report.Notifier
+	customerDetector      generic.Service
+	delivery              *deliveryCart
 	deliverySlotsVision   vision.Service
 	deliveryCartObserveSw toggleswitch.Switch
-	crm                   generic.Service // optional; viam:beanjamin:crm; nil if crm_name unset or not yet up
-	machineLogsURL        string          // app.viam.com logs deep-link from VIAM_MACHINE_ID/VIAM_PRIMARY_ORG_ID env; "" when unavailable (e.g. local/test machine)
-	dataLocationID        string          // VIAM_LOCATION_ID env; used to build per-order clip data-page links; "" when unavailable
-	primaryOrgID          string          // VIAM_PRIMARY_ORG_ID env; scopes app.viam.com deep-links to the owning org; "" when unavailable
-	// lease holds running, paused and the shared cancelCtx (arm_lease.go).
-	lease       armLease
-	currentStep atomic.Value // string: current step label for the active order (debug)
-	// run is the arm run of whoever holds the lease (arm_run.go), nil between
-	// runs. Only the lease holder touches it.
-	run *armRun
-	// settledScene is the scene the last run left the cell in, where the next one
-	// starts (scene.go). Only the lease holder touches it.
-	settledScene *sceneState
-	// failedStep holds the step label the most recent order errored at,
-	// captured inside prepareDrink before `running` flips false so cancel
-	// recovery can't overwrite it. "" when the order succeeded. Reported on
-	// the order sensor; reset at the start of each order.
-	failedStep atomic.Value
-	// faultAlarm raises fault_active in Status() after a genuine fault.
-	faultAlarm *speech.FaultAlarm
-	// activeLogger holds the order-scoped logger (tagged with order_id) for the
-	// order currently being processed; set by processQueue and cleared when it
-	// finishes. Entry points that run outside the queue goroutine, such as
-	// cancel, read it via activeOrderLogger() so their logs carry the in-flight
-	// order's order_id. nil when idle.
-	activeLogger atomic.Pointer[logging.Logger]
-	queue        *order.Queue
-	queueStop    chan struct{}
-	closeOnce    sync.Once // guards close(queueStop), so a second Close is a no-op
-	// portafilterInMachine is true between releaseFilter and grabFilter:
-	// the bayonet holds the filter and the arm is free. A fault's log reports
-	// it, since the operator then has to take the filter out by hand.
-	portafilterInMachine atomic.Bool
-	// portafilterHasGrounds is true once grinding has put grounds in the
-	// filter, until cleanPortafilter clears them. A fault's log reports it,
-	// since the operator then has to clean the filter by hand.
+	crm                   generic.Service
+	machineLogsURL        string
+	dataLocationID        string
+	primaryOrgID          string
+	lease                 armLease
+	currentStep           atomic.Value
+	run                   *armRun
+	settledScene          *sceneState
+	failedStep            atomic.Value
+	faultAlarm            *speech.FaultAlarm
+	activeLogger          atomic.Pointer[logging.Logger]
+	queue                 *order.Queue
+	queueStop             chan struct{}
+	closeOnce             sync.Once
+	portafilterInMachine  atomic.Bool
 	portafilterHasGrounds atomic.Bool
-	orderSensorSink       orderSensorSink // optional; named order-sensor from deps, nil if unset
-	issueSink             issueSink       // optional; issue_sensor_name from deps, nil if unset
-	// Optional usage sensor updated during the brew lifecycle (sensor_usage.go).
-	// nil when usage_sensor_name is unset, in which case every update is a
-	// no-op. Holds all counters keyed by <beans>_grinds, water_used,
-	// cleaner_pucks, espresso_cups_used, latte_glasses_used, and
-	// successful_consecutive_orders.
-	usageSensor sensor.Sensor
-	// machineActivity is when water last ran through the espresso machine, driving
-	// the keep-alive loop (keepalive.go). nil when keepalive is unconfigured.
-	machineActivity *machineActivityStore
-	// drinkDurations holds recent successful drinks' durations, behind the
-	// expected_wait_sec in Status. nil in tests that build the service by hand.
-	drinkDurations *drinkDurationStore
-	cupVision      vision.Service // vision service for cup pickup (always configured)
-	cupCameraName  string         // SrcCameraName, validated to exist in the frame system
-	// iceVision reads the same camera as cupCameraName, held as a resource so
-	// the ice-level measurement (coffee/icevision) can read frames directly. The
-	// vision pipelines reach it by name through their own services instead.
-	iceVision      *icevision.Detector
-	glassVision    vision.Service // optional; nil unless CanServeIced
-	glassObserveSw toggleswitch.Switch
-	mugVision      vision.Service // optional; nil unless CanServeMugDrinks
-	mugObserveSw   toggleswitch.Switch
-	// servingSlot and dirtyContainerSlot are the round-robin counters for the
-	// serving-area and dirty-container-area placements (serving_slots.go), persisted
-	// across rebuilds.
-	servingSlot        *servingSlotStore
-	dirtyContainerSlot *servingSlotStore
-	// slotDisplays shows who each serving-area slot's drink is for; nil unless
-	// serving_slot_displays is set.
-	slotDisplays *slotDisplays
+	orderSensorSink       orderSensorSink
+	issueSink             issueSink
+	usageSensor           sensor.Sensor
+	machineActivity       *machineActivityStore
+	drinkDurations        *drinkDurationStore
+	cupVision             vision.Service
+	cupCameraName         string
+	iceVision             *icevision.Detector
+	glassVision           vision.Service
+	glassObserveSw        toggleswitch.Switch
+	mugVision             vision.Service
+	mugObserveSw          toggleswitch.Switch
+	servingSlot           *servingSlotStore
+	dirtyContainerSlot    *servingSlotStore
+	slotDisplays          *slotDisplays
 }
 
 func newBeanjaminCoffee(ctx context.Context, deps resource.Dependencies, rawConf resource.Config, logger logging.Logger) (resource.Resource, error) {
@@ -159,8 +112,6 @@ func newBeanjaminCoffee(ctx context.Context, deps resource.Dependencies, rawConf
 	return NewCoffee(ctx, deps, rawConf.ResourceName(), conf, logger)
 }
 
-// switchDep resolves a pose switch by its configured name. configKey names the
-// config field in errors so a misconfiguration points at what to edit.
 func switchDep(deps resource.Dependencies, configKey, name string) (toggleswitch.Switch, error) {
 	res, ok := deps[toggleswitch.Named(name)]
 	if !ok {
@@ -173,10 +124,6 @@ func switchDep(deps resource.Dependencies, configKey, name string) (toggleswitch
 	return sw, nil
 }
 
-// optionalGenericDep resolves an optional generic service. An unset name yields
-// (nil, nil) — the feature is simply off — but a name that is set and does not
-// resolve fails construction, so a typo surfaces at config time rather than as a
-// silently disabled feature.
 func optionalGenericDep(deps resource.Dependencies, logger logging.Logger, configKey, name, enables string) (generic.Service, error) {
 	if name == "" {
 		return nil, nil
@@ -189,9 +136,6 @@ func optionalGenericDep(deps resource.Dependencies, logger logging.Logger, confi
 	return svc, nil
 }
 
-// visionPickup resolves the vision service and observe-pose switch backing one
-// vision-driven pickup (cup or glass). Both share the cup
-// camera, so only the per-target pair is resolved here.
 func visionPickup(deps resource.Dependencies, logger logging.Logger, label, visionName, switchName, cameraName string) (vision.Service, toggleswitch.Switch, error) {
 	vis, err := vision.FromProvider(deps, visionName)
 	if err != nil {
@@ -243,7 +187,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		return nil, fmt.Errorf("apply joint limits: %w", err)
 	}
 
-	// The camera backs every vision pickup, so it is checked once here.
 	if frameSystem.Frame(conf.SrcCameraName) == nil {
 		return nil, fmt.Errorf("src_camera_name %q not found in frame system — add the camera to the frame system fragment", conf.SrcCameraName)
 	}
@@ -252,8 +195,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		return nil, err
 	}
 
-	// Cup pickup is always vision-driven; the glass pipeline mirrors it behind
-	// its feature flag. The milk bottles stand at fixed poses and need no vision.
 	cupVision, cameraObserveSw, err := visionPickup(deps, logger, "cup",
 		conf.CupVisionServiceName, conf.CameraObservePoseSwitcherName, conf.SrcCameraName)
 	if err != nil {
@@ -287,8 +228,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		}
 	}
 
-	// Speech is the one optional dependency a missing resource does not fail on:
-	// the service stays usable without a voice.
 	var speechRes resource.Resource
 	if conf.SpeechServiceName != "" {
 		if res, ok := deps[generic.Named(conf.SpeechServiceName)]; ok {
@@ -312,9 +251,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 	if err != nil {
 		return nil, err
 	}
-	// Unlike the other optional services, a CRM that won't come up must not stop
-	// drinks being made; it is an optional dependency, so this service is rebuilt
-	// with it once it resolves.
 	var crmSvc generic.Service
 	if conf.CRMName != "" {
 		if crmSvc, err = generic.FromProvider(deps, conf.CRMName); err != nil {
@@ -355,7 +291,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 
 	var sink orderSensorSink
 	if conf.OrderSensorName != "" {
-		// Same component instance as elsewhere on the robot (not a copy).
 		sen, err := sensor.FromProvider(deps, conf.OrderSensorName)
 		if err != nil {
 			return nil, fmt.Errorf("order sensor %q: %w", conf.OrderSensorName, err)
@@ -376,8 +311,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		logger.Infof("usage sensor %q connected", conf.UsageSensorName)
 	}
 
-	// Created last: every failure above returns before there is a context to
-	// cancel, so only the two checks below have to tear it down.
 	cancelCtx, cancelFunc := context.WithCancel(context.Background())
 
 	s := &beanjaminCoffee{
@@ -423,15 +356,11 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		deliveryCartObserveSw: deliveryCartObserveSw,
 	}
 
-	// Fail fast if the enabled configuration references poses that are missing
-	// from (or unset on) the switches, rather than discovering it mid-order.
 	if err := s.validateConfiguredPoses(ctx); err != nil {
 		cancelFunc()
 		return nil, err
 	}
 
-	// Started after pose validation so a bad purge pose fails construction rather
-	// than surfacing as a failed tick an hour later.
 	if conf.KeepAlive != nil {
 		window, err := newKeepAliveWindow(conf.KeepAlive)
 		if err != nil {
@@ -445,8 +374,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 	if conf.CanServeIced {
 		go s.iceHealthLoop()
 	}
-	// Built last: it blanks the displays in the background, which a construction
-	// failure above would leave running.
 	s.slotDisplays = newSlotDisplays(deps, conf.ServingSlotDisplays, logger)
 	go s.processQueue()
 	return s, nil
@@ -456,36 +383,19 @@ func (s *beanjaminCoffee) Name() resource.Name {
 	return s.name
 }
 
-// resetCancelWaitTimeout caps how long cancel and reset_world wait for
-// a running sequence to observe its cancelled context and return. Generous
-// enough to cover any motion-plan cleanup; if exceeded, something is wedged and
-// the operator should look at logs rather than have the command appear to
-// "succeed".
 const resetCancelWaitTimeout = 30 * time.Second
 
 const cancelAnnouncement = "Stopping the current order. Nothing else will move until an operator says so."
 
-// closeStopTimeout bounds the arm.Stop call Close makes.
 const closeStopTimeout = 5 * time.Second
 
-// closeWaitTimeout bounds how long Close waits for the holder of the arm to
-// unwind once it is cancelled and the arm stopped. A rebuild constructs the
-// replacement only after Close returns, so this is the window in which the old
-// instance's order can no longer race the new one for the arm. Shorter than
-// resetCancelWaitTimeout so a wedged sequence cannot stall a reconfigure for
-// long; past it Close returns an error and the rebuild goes ahead.
 const closeWaitTimeout = 15 * time.Second
 
 func (s *beanjaminCoffee) Close(ctx context.Context) error {
 	s.closeOnce.Do(func() { close(s.queueStop) })
 	held := s.lease.shutdown()
-	// Cancelling the sequence context is not the same as closing the ice pin: a
-	// rebuild or a crash mid-dispense would otherwise leave the ice machine
-	// running until somebody notices.
 	s.closeIcePin()
 
-	// Cancelling the context does not by itself halt a trajectory already handed
-	// to the arm driver, so stop it where it stands, as cancel does.
 	if held && s.arm != nil {
 		stopCtx, stopCancel := context.WithTimeout(ctx, closeStopTimeout)
 		if err := s.arm.Stop(stopCtx, nil); err != nil {

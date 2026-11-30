@@ -6,9 +6,6 @@ import { type MachineQueueState } from "../lib/viamClient";
 import { orderLabel } from "../order/drinks";
 import { MANIFEST } from "../lib/calibrationManifest";
 
-// Pose lists are per machine, so only offer the link for machines the manifest
-// actually covers — sending someone to another machine's poses would be worse
-// than not offering it.
 const CALIBRATED_PARTS = new Set(MANIFEST.map((m) => m.partId));
 
 function renderQueueStatus(queue: MachineQueueState | undefined): string {
@@ -37,7 +34,6 @@ export function MachineRow({
   m: Machine;
   queue: MachineQueueState | undefined;
 }) {
-  // Yellow = online and reachable but not running the coffee service.
   const noService = m.online && queue?.kind === "no-service";
   const dotClass = !m.online
     ? "bg-neutral-400"

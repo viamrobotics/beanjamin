@@ -1,18 +1,5 @@
 package geom
 
-// Resting-surface detection for dynamic pickup and for setting items down.
-//
-// A detected cup/glass stands on a surface (a shelf or table). Rather than
-// trusting the raw detected centroid Z — which depth noise pushes above or below
-// the true base — pickup seats the container on that surface, placing its base
-// just above the top of the highest *static* box directly beneath the detection.
-//
-// "Static" means world-anchored: SharesRigidMotion(frame, World) is true, so the
-// moving arm/gripper/camera/held-item chain is never mistaken for a surface. Only
-// box geometries are considered (flat surfaces are modeled as boxes); each box's
-// world axis-aligned bounding box gives its footprint and top Z, so a rotated box
-// is bounded conservatively rather than by raw dims.
-
 import (
 	"fmt"
 	"math"
@@ -30,7 +17,6 @@ type SurfaceBox struct {
 	topZ       float64
 }
 
-// contains reports whether (x, y) falls within the box's world footprint.
 func (b SurfaceBox) contains(x, y float64) bool {
 	return x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY
 }
@@ -110,10 +96,6 @@ func SeatOnSurface(boxes []SurfaceBox, g spatialmath.Geometry, clearanceMm float
 	return g.Transform(spatialmath.NewPoseFromPoint(r3.Vector{Z: dz})), dz, true
 }
 
-// boxWorldAABB returns the min and max corners of the world axis-aligned bounding
-// box of geometry g, which must be a box. It transforms the 8 local corners by
-// g's world pose and takes their extent, so a rotated box is bounded correctly
-// rather than by its raw dims about the center.
 func boxWorldAABB(g spatialmath.Geometry) (r3.Vector, r3.Vector) {
 	dims := g.ToProtobuf().GetBox().GetDimsMm()
 	hx, hy, hz := dims.GetX()/2, dims.GetY()/2, dims.GetZ()/2

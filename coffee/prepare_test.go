@@ -10,9 +10,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// faultingGripper is a gripper whose position read always fails, so
-// prepareDrink faults at normalizeGripperAtStart — before any motion — with
-// whatever world state the test recorded still in place.
 func faultingGripper() *inject.Gripper {
 	g := inject.NewGripper("g")
 	g.DoFunc = func(context.Context, map[string]any) (map[string]any, error) {
@@ -21,9 +18,6 @@ func faultingGripper() *inject.Gripper {
 	return g
 }
 
-// TestFaultWithStrandedStatePausesQueue pins that a genuine fault leaving the
-// machine mid-cycle holds the next order back for by-hand recovery and proceed, instead of
-// letting it start from the stranded state.
 func TestFaultWithStrandedStatePausesQueue(t *testing.T) {
 	s, _, _ := coffeeWithDirtyWorld(t, nil)
 	s.portafilterInMachine.Store(true)
@@ -41,9 +35,6 @@ func TestFaultWithStrandedStatePausesQueue(t *testing.T) {
 	}
 }
 
-// TestFaultWithCleanWorldPausesQueue covers a fault with no mid-cycle state
-// recorded: the queue still pauses, because the recorded state does not show
-// everything a fault can leave behind.
 func TestFaultWithCleanWorldPausesQueue(t *testing.T) {
 	s, _, _ := coffeeWithDirtyWorld(t, nil)
 	s.scene().heldItemAttached = false
@@ -60,9 +51,6 @@ func TestFaultWithCleanWorldPausesQueue(t *testing.T) {
 	}
 }
 
-// TestOperatorCancelLeavesPauseToCancel pins that an interrupted order is not
-// treated as a fault: the pause belongs to the cancel (or reset_world, which
-// releases it), so the fault path must not raise one of its own.
 func TestOperatorCancelLeavesPauseToCancel(t *testing.T) {
 	s, _, _ := coffeeWithDirtyWorld(t, nil)
 	s.portafilterHasGrounds.Store(true)
@@ -78,8 +66,6 @@ func TestOperatorCancelLeavesPauseToCancel(t *testing.T) {
 	}
 }
 
-// TestStrandedStateNamesEachFlag checks that each piece of mid-cycle state is
-// named in the fault log on its own, and that a clean machine names nothing.
 func TestStrandedStateNamesEachFlag(t *testing.T) {
 	cases := []struct {
 		name  string

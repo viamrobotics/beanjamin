@@ -1,14 +1,5 @@
 package coffee
 
-// Direct-to-cart placement for delivery orders. When the cart is docked, the
-// finished drink goes into one of its slots instead of the serving shelf. Before
-// the drink is grabbed, the empty-handed arm looks through the delivery-cart
-// observe poses until the slots detector sees an AprilTag (locateCartSlot).
-// Once the drink is in hand, it is carried level to the hole beside the closest
-// tag, lowered in and released (placeHeldInCart). Anything short of a release
-// (the cart never docks, no tag is seen, the slot cannot be planned) falls back
-// to the shelf, which the cart's existing handoff still covers.
-
 import (
 	"context"
 	"errors"
@@ -25,31 +16,17 @@ import (
 )
 
 const (
-	// defaultDeliverySlotTagOffsetMm is how far the slot's hole sits from its
-	// tag, along the tag's own +Y axis.
 	defaultDeliverySlotTagOffsetMm = 75.0
-	// defaultDeliveryCartWaitSec is how long a ready drink waits for the cart to
-	// dock before it goes to the shelf instead.
-	defaultDeliveryCartWaitSec = 30.0
-	// defaultDeliverySlotSearchSec is how long the observe poses are retried for
-	// a tag once the order is reported ready, covering the cart extending its
-	// tray.
-	defaultDeliverySlotSearchSec = 20.0
-	// deliverySlotRetryPause is the wait between passes over the observe poses.
-	deliverySlotRetryPause = time.Second
+	defaultDeliveryCartWaitSec     = 30.0
+	defaultDeliverySlotSearchSec   = 20.0
+	deliverySlotRetryPause         = time.Second
 
 	deliveryCartPollInterval = time.Second
 	deliverySlotLabel        = "delivery-slot"
 
-	// deliveryAreaFrameName is the obstacle in the machine frame system that
-	// encloses the docked cart. It stays a hard obstacle on the carry over the
-	// slot; only the linear descent into the slot and the retreat back out may
-	// pass through it (deliveryAreaCollisions).
 	deliveryAreaFrameName = "delivery-area"
 )
 
-// deliverySlot is one detected cart slot: where the held container is lowered
-// into, and the tag id reported to the cart as pickup_position.
 type deliverySlot struct {
 	point r3.Vector
 	tagID int
@@ -67,13 +44,6 @@ func (s *beanjaminCoffee) deliverySlotSearch() time.Duration {
 	return time.Duration(orDefault(s.cfg.DeliverySlotSearchSec, defaultDeliverySlotSearchSec) * float64(time.Second))
 }
 
-// locateCartSlot finds the slot a delivery drink will go into, with the
-// gripper still empty so the observe poses are free to tilt the camera down at
-// the cart. It waits up to deliveryCartWait for the cart to dock for this
-// order, then reports the order ready, which is the cart's cue to extend its
-// tray, and keeps looking for a tag for up to deliverySlotSearch while it does.
-// found is false with a nil error when the drink should go to the shelf
-// instead: the cart never docked or no tag was seen.
 func (s *beanjaminCoffee) locateCartSlot(ctx, cancelCtx context.Context, orderID string) (slot deliverySlot, found bool, err error) {
 	logger := s.activeOrderLogger()
 	ctx, done := mergedCancelContext(ctx, cancelCtx)
@@ -94,12 +64,6 @@ func (s *beanjaminCoffee) locateCartSlot(ctx, cancelCtx context.Context, orderID
 	return slot, found, err
 }
 
-// deliveryAreaCollisions lets the claws, the gripper bodies, and the held drink
-// pass through the delivery-area obstacle on the linear descent into a cart
-// slot and the retreat back out. Like areaShieldCollisions, the gripper
-// sub-frames are dropped under FakeMode by filterFakeModeCollisions, and the
-// held-item pair is gated by heldItemSurfaceCollisions, so it is omitted on the
-// retreat once the drink is released.
 func (s *beanjaminCoffee) deliveryAreaCollisions() []AllowedCollision {
 	out := []AllowedCollision{
 		{Frame1: componentClaws, Frame2: deliveryAreaFrameName},
@@ -111,20 +75,10 @@ func (s *beanjaminCoffee) deliveryAreaCollisions() []AllowedCollision {
 	})...)
 }
 
-// placeHeldInCart puts the held, filled drink into a slot found earlier by
-// locateCartSlot; the cart is docked, so the slot has not moved. placed reports
-// whether the drink was released into the cart, and may come with an error
-// from the retreat after it. Not placed with a nil error means the drink is
-// still held and should go to the shelf; not placed with an error means the arm
-// cannot safely fall back. onRelease runs as the gripper lets go of the drink
-// (dropHeldInDeliverySlot).
 func (s *beanjaminCoffee) placeHeldInCart(ctx, cancelCtx context.Context, slot deliverySlot, onRelease func()) (placed bool, err error) {
 	ctx, done := mergedCancelContext(ctx, cancelCtx)
 	defer done()
 
-	// The drop is one chunk, planned together. A chunk that cannot be planned
-	// runs nothing, so unless part of it was handed off before planning failed,
-	// the drink is still held.
 	var released, handed bool
 	err = s.inChunk("place in delivery cart", func() error {
 		var dropErr error
@@ -151,8 +105,6 @@ func (s *beanjaminCoffee) placeHeldInCart(ctx, cancelCtx context.Context, slot d
 	return false, fmt.Errorf("place_in_cart: %w", err)
 }
 
-// waitForCart reports whether the cart is docked for this order, polling for
-// up to deliveryCartWait. False with ctx done means the order was cancelled.
 func (s *beanjaminCoffee) waitForCart(ctx context.Context, orderID string) bool {
 	timeout := s.deliveryHeartbeatTimeout()
 	deadline := time.Now().Add(s.deliveryCartWait())
@@ -171,22 +123,13 @@ func (s *beanjaminCoffee) waitForCart(ctx context.Context, orderID string) bool 
 	}
 }
 
-// detectFailures says what a slot search does when the detector errors at an
-// observe pose.
 type detectFailures int
 
 const (
-	// skipDetectFailures logs the error and moves on: during an order the drink
-	// is fine on the shelf, so a detector fault must not fail it.
 	skipDetectFailures detectFailures = iota
-	// returnDetectFailures stops the search with the error, for the
-	// troubleshooting commands, where it is the thing being looked for.
 	returnDetectFailures
 )
 
-// findDeliverySlot passes over the delivery-cart observe poses until one sees a
-// slot, starting a new pass until searchFor has elapsed (a zero searchFor makes
-// one pass), and returns the slot closest to the gripper there.
 func (s *beanjaminCoffee) findDeliverySlot(ctx, cancelCtx context.Context, searchFor time.Duration, onDetectErr detectFailures) (deliverySlot, bool, error) {
 	poseNames, err := s.observationPoseNames(ctx, s.deliveryCartObserveSw)
 	if err != nil {
@@ -209,10 +152,6 @@ func (s *beanjaminCoffee) findDeliverySlot(ctx, cancelCtx context.Context, searc
 	}
 }
 
-// observeDeliverySlotPass moves the camera through each observe pose and
-// returns the slot closest to the gripper at the first pose that sees one. An
-// unreachable observe pose is skipped, and so is one where detection fails
-// unless onDetectErr says to return the failure.
 func (s *beanjaminCoffee) observeDeliverySlotPass(
 	ctx, cancelCtx context.Context, poseNames []string, pass int, onDetectErr detectFailures,
 ) (deliverySlot, bool, error) {
@@ -227,7 +166,6 @@ func (s *beanjaminCoffee) observeDeliverySlotPass(
 			}
 			return deliverySlot{}, false, fmt.Errorf("delivery cart: %w", err)
 		}
-		// The camera must be standing at the pose before the frame is taken.
 		if err := s.settle(); err != nil {
 			return deliverySlot{}, false, err
 		}
@@ -259,10 +197,6 @@ func (s *beanjaminCoffee) observeDeliverySlotPass(
 	return deliverySlot{}, false, ctx.Err()
 }
 
-// detectDeliverySlots runs the slots detector at the arm's current pose and
-// returns every detected slot in world coordinates. Each 3D detection's root
-// transform is the tag's pose in the frame the service observed it from (the
-// camera), so it is lifted to world through the frame system.
 func (s *beanjaminCoffee) detectDeliverySlots(ctx context.Context) ([]deliverySlot, error) {
 	logger := s.activeOrderLogger()
 	// An empty camera name makes the service use its own configured camera.
@@ -300,14 +234,10 @@ func (s *beanjaminCoffee) detectDeliverySlots(ctx context.Context) ([]deliverySl
 			snapshot = append(snapshot, detectionSnapshotItem{box: g.Transform(tagWorld)})
 		}
 	}
-	// The boxes are already in world and there are no point clouds to anchor, so
-	// the snapshot needs no camera pose.
 	s.saveDetectionSnapshot(deliverySlotLabel, fs, fsInputs, spatialmath.NewZeroPose(), snapshot)
 	return slots, nil
 }
 
-// detectionTagID is the AprilTag id a detection reports as its top
-// classification label. -1 and false when there is none.
 func detectionTagID(det *detection3d.Detection) (int, bool) {
 	if len(det.Classifications) == 0 {
 		return -1, false
@@ -319,8 +249,6 @@ func detectionTagID(det *detection3d.Detection) (int, bool) {
 	return id, true
 }
 
-// deliverySlotPoint is the world position of the hole a tag marks: offsetMm
-// along the tag's own Y axis, so it follows the cart however it is docked.
 func deliverySlotPoint(tagWorld spatialmath.Pose, offsetMm float64) r3.Vector {
 	return spatialmath.Compose(tagWorld, spatialmath.NewPoseFromPoint(r3.Vector{Y: offsetMm})).Point()
 }
@@ -335,18 +263,6 @@ func closestDeliverySlot(slots []deliverySlot, gripper r3.Vector) deliverySlot {
 	return best
 }
 
-// deliverySlotPoses resolves where the held container goes over and into a
-// slot. Both are held-item poses: delivery_slot_approach_relative_pose and
-// delivery_slot_release_relative_pose composed onto the slot point, so their z
-// is the height of the container's bottom above the slot point and their
-// orientation is the container's (upright, theta the gripper's heading). The
-// held-item frame sits on the grip point, so the goal is raised by how far
-// the container's bottom hangs below it: a cup and a taller glass both come to
-// rest with their bottoms at the same height.
-//
-// retreat is the grip-point pose that puts the held item at approach. The
-// retreat runs after the release, once the held-item frame is gone, so it
-// cannot command that frame.
 func (s *beanjaminCoffee) deliverySlotPoses(slot deliverySlot) (approach, release, retreat *poseData, err error) {
 	sc := s.scene()
 	depth, ok := sc.heldItemBottomDepthMm()
@@ -373,19 +289,6 @@ func (s *beanjaminCoffee) deliverySlotPoses(slot deliverySlot) (approach, releas
 	return approach, release, retreat, nil
 }
 
-// dropHeldInDeliverySlot carries the held container level to the approach pose
-// over the slot, descends slowly in a straight line to the release pose, opens
-// the gripper, and retreats straight back up to where it was carried to
-// (deliverySlotPoses).
-//
-// released reports whether the gripper opened over the slot. Before that, an
-// error wrapping errMotionPlanning leaves the drink held, with the arm where it
-// grabbed the drink or above the slot.
-//
-// onRelease, when set, runs once the gripper has opened over the slot: in an
-// order that plans ahead, when the arm gets there, not when the drop is
-// planned. It runs even if the retreat after it fails, since the drink is in
-// the cart by then.
 func (s *beanjaminCoffee) dropHeldInDeliverySlot(ctx context.Context, slot deliverySlot, onRelease func()) (released bool, err error) {
 	approach, release, retreat, err := s.deliverySlotPoses(slot)
 	if err != nil {
@@ -399,7 +302,6 @@ func (s *beanjaminCoffee) dropHeldInDeliverySlot(ctx context.Context, slot deliv
 		return false, fmt.Errorf("descend into slot: %w", err)
 	}
 
-	// A failed open may still have let go, so it is not a fallback to the shelf.
 	if err := s.openGripper(ctx); err != nil {
 		return false, fmt.Errorf("open gripper to release drink: %v", err)
 	}
@@ -408,7 +310,6 @@ func (s *beanjaminCoffee) dropHeldInDeliverySlot(ctx context.Context, slot deliv
 		s.handOffEffect(onRelease)
 	}
 
-	// The gripper is empty: the arm's default speed.
 	if err := s.moveToRawPose(ctx, retreat, defaultApproachConstraint, s.deliveryAreaCollisions(), nil); err != nil {
 		return true, fmt.Errorf("retreat from slot: %w", err)
 	}

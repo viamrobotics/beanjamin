@@ -2,14 +2,6 @@ package coffee
 
 import "testing"
 
-// TestBrewButtonStepsCollisionScope locks down which moves of a brew-button poke
-// may carry clawCoffeeButtonCollisions.
-//
-// An allowed-collision entry applies to the whole plan, not just near its goal.
-// The approach is free-planned from wherever the arm is mid-cycle, so allowing
-// coffee-machine-buffer-front there lets the planner route the entire traverse
-// through the machine's front face and the claw hits the machine. Only the two
-// short linear moves, which genuinely sit inside that obstacle, may allow it.
 func TestBrewButtonStepsCollisionScope(t *testing.T) {
 	s := &beanjaminCoffee{cfg: &Config{ButtonPressHoldSec: 0.5}}
 	steps := s.brewButtonSteps("espresso_button_approach", "espresso_button_press")
@@ -46,8 +38,6 @@ func TestBrewButtonStepsCollisionScope(t *testing.T) {
 		})
 	}
 
-	// The press dwells; the approach and retreat must not, or the arm sits on a
-	// momentary button past the point the machine has already started dosing.
 	if steps[1].Pause <= 0 {
 		t.Errorf("press step Pause = %v, want the configured button hold", steps[1].Pause)
 	}

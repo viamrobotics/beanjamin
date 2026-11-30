@@ -38,7 +38,7 @@ const (
 const (
 	defaultMoveMM     float64 = 1.0
 	defaultMoveDeg    float64 = 1.0
-	defaultDrainMs    int     = 20 // 50 Hz
+	defaultDrainMs    int     = 20
 	defaultMaxPos     float64 = 100
 	defaultAccelThr   float64 = 1.0
 	defaultAccelMax   float64 = 10.0
@@ -211,24 +211,16 @@ type dialControlMotion struct {
 	cancelCtx  context.Context
 	cancelFunc func()
 
-	// Direction-inference state for each axis. Stream Deck sends absolute
-	// positions, so we reconstruct ±1 from successive readings.
 	dialMu        sync.Mutex
 	lastDial      map[string]*float64
 	lastDirection map[string]float64
 
 	pendingMu     sync.Mutex
-	pendingMoves  map[string]float64 // axis -> accumulated signed delta (mm or deg)
-	pendingCounts map[string]int     // axis -> detent count this window
+	pendingMoves  map[string]float64
+	pendingCounts map[string]int
 
-	// smoothedCounts is owned exclusively by drainLoop; it carries an EWMA of
-	// per-axis detent count across drain windows so the acceleration multiplier
-	// ramps up and decays instead of snapping per-flush.
 	smoothedCounts map[string]float64
 
-	// axisMode is "translation" or "rotation". When "rotation", dial_move_x/y/z
-	// are routed to rx/ry/rz internally. dial_move_orientation is unaffected.
-	// Guarded by dialMu.
 	axisMode string
 }
 
@@ -280,8 +272,6 @@ func newDialControlMotion(_ context.Context, deps resource.Dependencies, rawConf
 	return s, nil
 }
 
-// buildRevision pulls the git commit (and dirty flag) baked in by `go build`
-// from the binary's BuildInfo. Returns "unknown" outside a VCS tree.
 func buildRevision() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -388,8 +378,6 @@ func (s *dialControlMotion) setAxisMode(v any) (map[string]any, error) {
 	return map[string]any{"status": "set", "axis_mode": requested}, nil
 }
 
-// handleDialMove converts an absolute dial reading into a signed step and
-// enqueues it. It does NOT call the arm; drainLoop flushes accumulated moves.
 func (s *dialControlMotion) handleDialMove(axis string, dialValue any) (map[string]any, error) {
 	dialVal, ok := toFloat64(dialValue)
 	if !ok {
@@ -397,9 +385,6 @@ func (s *dialControlMotion) handleDialMove(axis string, dialValue any) (map[stri
 	}
 
 	s.dialMu.Lock()
-	// In rotation mode, route x/y/z to rx/ry/rz so all downstream state
-	// (direction inference, pending bucket, EWMA) is keyed by the effective
-	// axis. orientation and rx/ry/rz are pass-through.
 	if s.axisMode == axisModeRotation {
 		switch axis {
 		case "x":
@@ -420,7 +405,6 @@ func (s *dialControlMotion) handleDialMove(axis string, dialValue any) (map[stri
 
 	maxPos := s.cfg.maxPosition()
 	delta := dialVal - *last
-	// Rollover correction: if the jump is more than half the range, it wrapped.
 	if delta > maxPos/2 {
 		delta -= maxPos + 1
 	} else if delta < -maxPos/2 {
@@ -498,9 +482,6 @@ func (s *dialControlMotion) handleDialMove(axis string, dialValue any) (map[stri
 	return map[string]any{"status": "queued", "axis": axis, "step": step}, nil
 }
 
-// drainLoop ticks at drain_interval_ms. Every tick it advances the per-axis
-// smoothed-count EWMA (so multiplier decays even on quiet windows), and if any
-// motion was accumulated this window, flushes it to the arm.
 func (s *dialControlMotion) drainLoop() {
 	ticker := time.NewTicker(s.cfg.drainInterval())
 	defer ticker.Stop()
@@ -540,10 +521,6 @@ func (s *dialControlMotion) drainLoop() {
 	}
 }
 
-// advanceSmoothedCounts updates the per-axis EWMA based on this window's raw
-// counts. Active axes (count > 0) ease toward count; previously-active axes
-// with no detents this window decay toward zero. Tiny residuals are pruned.
-// Alpha is per-axis so translation and rotation can be tuned separately.
 func (s *dialControlMotion) advanceSmoothedCounts(counts map[string]int) {
 	for axis, c := range counts {
 		alpha := s.cfg.accelSmoothingAlpha(axis)
@@ -563,10 +540,6 @@ func (s *dialControlMotion) advanceSmoothedCounts(counts map[string]int) {
 	}
 }
 
-// accelMultiplier returns the movement multiplier for a given smoothed count
-// on a specific axis. At smoothed = threshold the multiplier is exactly 1×;
-// below threshold it is pinned to 1× (we never slow motion below base).
-// Translation vs rotation use independently-configurable curves.
 func (s *dialControlMotion) accelMultiplier(smoothed float64, axis string) float64 {
 	threshold := s.cfg.accelThresholdCount(axis)
 	if smoothed <= threshold {
@@ -576,10 +549,6 @@ func (s *dialControlMotion) accelMultiplier(smoothed float64, axis string) float
 	return math.Min(multiplier, s.cfg.accelMaxMultiplier(axis))
 }
 
-// flushMoves applies all accumulated deltas in a single EndPosition /
-// MoveToPosition round-trip. Translation axes update the position vector;
-// rotation axes are composed onto the orientation quaternion. Multipliers
-// (one per axis) are pre-computed by drainLoop from the smoothed EWMA.
 func (s *dialControlMotion) flushMoves(pending, multipliers map[string]float64) error {
 	currentPose, err := s.arm.EndPosition(s.cancelCtx, map[string]any{})
 	if err != nil {
@@ -635,10 +604,6 @@ func (s *dialControlMotion) flushMoves(pending, multipliers map[string]float64) 
 	return s.arm.MoveToPosition(s.cancelCtx, spatialmath.NewPose(pt, ori), map[string]any{})
 }
 
-// rotatePose applies a rotation of deg degrees around the given body-frame
-// axis (rx/ry/rz interpreted as the end-effector's current local X/Y/Z) by
-// right-multiplying the rotation quaternion onto the pose's orientation. The
-// pivot is the end-effector's current position, so the arm spins in place.
 func rotatePose(pose spatialmath.Pose, axis string, deg float64) (spatialmath.Pose, error) {
 	theta := deg * math.Pi / 180.0
 	half := theta / 2.0
@@ -657,8 +622,6 @@ func rotatePose(pose spatialmath.Pose, axis string, deg float64) (spatialmath.Po
 	}
 
 	currentQ := pose.Orientation().Quaternion()
-	// Body-frame: q_new = q_current * q_rot (rotation axis is the body's
-	// current local axis, not the world axis).
 	newQ := quat.Mul(quat.Number{
 		Real: currentQ.Real,
 		Imag: currentQ.Imag,

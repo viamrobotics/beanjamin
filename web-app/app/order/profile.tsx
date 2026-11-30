@@ -60,8 +60,6 @@ export function Profile({
 }) {
   const recognized = !!recognizedName && !!recognizedEmail.trim();
   const [phase, setPhase] = useState<Phase>(recognized ? "view" : "email");
-  // The email whose photos are shown, and whether the customer typed it
-  // (rather than being recognised), which changes what "not me" offers.
   const [email, setEmail] = useState(recognized ? recognizedEmail.trim() : "");
   const [typedEmail, setTypedEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
@@ -70,7 +68,6 @@ export function Profile({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  // The photo awaiting a delete confirmation, and the one being deleted.
   const [confirmFile, setConfirmFile] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
@@ -134,13 +131,10 @@ export function Profile({
       setError(err instanceof Error ? err.message : "Couldn't delete the photo");
     } finally {
       setDeleting(null);
-      // Reload either way: a failure after the file went (the machine couldn't
-      // retrain) must still leave the screen showing what is really there.
       reload();
     }
   }
 
-  // --- Add photos: the enrolment capture flow, back to this page after ---
   if (phase === "add" && profile?.name) {
     return (
       <FaceRegister
@@ -157,7 +151,6 @@ export function Profile({
     );
   }
 
-  // --- Ask for an email ---
   if (phase === "email") {
     return (
       <main className="relative h-full bg-white flex flex-col items-center justify-center p-8 font-sans">
@@ -202,16 +195,12 @@ export function Profile({
     );
   }
 
-  // --- Photos ---
   const faces = profile?.faces ?? [];
   const noProfile = !!profile && !profile.registered;
 
   return (
     <main className="relative h-full min-h-0 overflow-y-auto bg-white flex flex-col items-center p-8 pt-24 pb-12 font-sans">
       <BackButton onClick={onBack} />
-      {/* shrink-0: in this fixed-height column the block would otherwise
-          compress to fit the screen, and the photos below the fold would never
-          scroll into view. */}
       <div className="w-full max-w-[512px] shrink-0 flex flex-col gap-6">
         {noProfile ? (
           <div className="anim-in flex flex-col items-center gap-4 text-center">

@@ -44,8 +44,6 @@ import {
 import { useViamConnection } from "./lib/useViamConnection";
 import { misspellName } from "./lib/misspell";
 
-// A usual as the kiosk holds it: the drink and beans split apart (see
-// splitDrink), with the fulfillment it is usually ordered for.
 type Usual = DrinkChoice & { fulfillment: Fulfillment };
 
 function toUsuals(found: UsualOrder[]): Usual[] {
@@ -64,21 +62,10 @@ type Step =
   | "profile"
   | "report";
 
-// 'hidden' = no tracker. 'auto' = right-rail tracker that appeared either
-// because this kiosk placed an order or because the page-level poll noticed
-// orders on the backend (e.g. another tab); auto-dismisses when the queue
-// drains. 'manual' = full-screen "View queue" takeover; stays up until the
-// user closes it.
 type TrackerMode = "hidden" | "auto" | "manual";
 
-// Width of the order tracker panel in both auto and manual modes.
 const TRACKER_PANEL_WIDTH = "w-[min(560px,45vw)]";
 
-// How often the welcome screen re-checks who is at the camera, and how long
-// nobody may be recognised before the greeting clears (`?identifyIntervalMs=`
-// and `?clearAfterSec=` override the defaults). Requiring a run of misses
-// keeps a turned head from flickering "Welcome back" away. Each check grabs a
-// camera frame and runs the face model, so the interval has a floor.
 const DEFAULT_IDENTIFY_INTERVAL_MS = 1000;
 const MIN_IDENTIFY_INTERVAL_MS = 250;
 const DEFAULT_CLEAR_AFTER_SEC = 2;
@@ -90,8 +77,6 @@ export function Kiosk() {
   const searchParams = useSearchParams();
   const partId = searchParams.get("partId") ?? "";
   const kioskMode = searchParams.get("kiosk") === "1";
-  // Prefill for personal links; restored after each order, so the next one
-  // starts from the same values.
   const prefillName = searchParams.get("name") ?? "";
   const prefillEmail = searchParams.get("email") ?? "";
   const clearAfterParam = Number(searchParams.get("clearAfterSec"));
@@ -131,56 +116,33 @@ export function Kiosk() {
   const [step, setStep] = useState<Step>("welcome");
   const [name, setName] = useState(prefillName);
   const [email, setEmail] = useState(prefillEmail);
-  // Menu drinks the machine can't make right now (the iced ones while its ice
-  // machine is unreachable), from the queue poll.
   const [unavailableDrinks, setUnavailableDrinks] = useState<
     readonly string[]
   >(unavailableDrinksOf({}));
   const [selectedDrink, setSelectedDrink] = useState<string | null>(null);
-  // On the drink screen a pick that became unavailable reads as no pick, so
-  // Next can't carry it on. Past that screen the backend refuses it instead.
   const drinkScreenPick =
     selectedDrink && !unavailableDrinks.includes(selectedDrink)
       ? selectedDrink
       : null;
   const [selectedBeans, setSelectedBeans] = useState(REGULAR_BEANS);
-  // The beans this machine grinds, from the queue poll; regular only until
-  // the first poll answers.
   const [beanOptions, setBeanOptions] = useState<string[]>([REGULAR_BEANS]);
-  // A pick the machine no longer offers falls back to regular.
   const chosenBeans = beanOptions.includes(selectedBeans)
     ? selectedBeans
     : REGULAR_BEANS;
-  // Defaults to pickup everywhere; delivery requires an email (enforced here
-  // and again by the backend).
   const [fulfillment, setFulfillment] = useState<Fulfillment>("pickup");
-  // The machine's milk_options (default first), read off its queue status.
   const [milkOptions, setMilkOptions] = useState<string[]>([]);
-  // The customer's pick; "" until they choose, which means the default. A pick
-  // the machine no longer offers falls back to the default too.
   const [milk, setMilk] = useState("");
   const chosenMilk = milkOptions.includes(milk) ? milk : (milkOptions[0] ?? "");
-  // The machine's expected_wait_sec for a new order; undefined until it sends one.
   const [expectedWaitSec, setExpectedWaitSec] = useState<number | undefined>();
   const waitLabel = waitTimeLabel(expectedWaitSec);
-  // The machine's spice_options; empty when it offers no spice, which hides
-  // the choice.
   const [spiceOptions, setSpiceOptions] = useState<string[]>([]);
-  // The customer's pick; "" for no spice, the default. A pick the machine no
-  // longer offers falls back to none.
   const [spice, setSpice] = useState("");
-  // Whether the machine records issue reports; the report button is hidden
-  // until it says so.
   const [issueReportsAvailable, setIssueReportsAvailable] = useState(false);
   const chosenSpice = spiceOptions.includes(spice) ? spice : "";
   const [misspelled, setMisspelled] = useState("");
   const [loading, setLoading] = useState(false);
   const [welcomeBack, setWelcomeBack] = useState<string | null>(null);
-  // The greeted customer's frequent orders, most-frequent first, offered as
-  // one-tap shortcuts on the welcome card; empty when they have none.
   const [usuals, setUsuals] = useState<Usual[]>([]);
-  // Only offer usuals the machine can still make: a drink on the menu, from
-  // beans it still grinds.
   const orderableUsuals = usuals.filter(
     (u) =>
       (DRINKS.find((d) => d.id === u.drink)?.available ?? true) &&
@@ -191,7 +153,6 @@ export function Kiosk() {
   const [camName, setCamName] = useState<string | undefined>(undefined);
   const [trackerMode, setTrackerMode] = useState<TrackerMode>("hidden");
 
-  // Viam connection state
   const {
     conn: viamConn,
     connected,
@@ -200,14 +161,10 @@ export function Kiosk() {
   const [appError, setAppError] = useState<string | null>(null);
   const viamError = connectionError ?? appError;
 
-  // Make the machine-name header visible (falling back to "Beanjamin") if the
-  // initial connect failed — otherwise the heading stays invisible forever.
   useEffect(() => {
     if (viamError) setMachineName((m) => m ?? "Beanjamin");
   }, [viamError]);
 
-  // Re-run on reconnect; values are stable per machine-session so the
-  // redundant calls are cheap.
   useEffect(() => {
     if (!connected || !viamConn) return;
     let cancelled = false;
@@ -228,13 +185,6 @@ export function Kiosk() {
     };
   }, [connected, viamConn]);
 
-  // Cold-start visibility: a fresh app instance starts with trackerMode='hidden',
-  // so a second tab/instance opened while the machine is already brewing for
-  // someone else would never see the queue. Poll getQueue at the page level
-  // and flip into 'auto' whenever the backend reports any orders. The
-  // OrderTracker still owns its own per-second polling for rendering and
-  // calls onEmpty -> handleTrackerEmpty to hide itself once the queue drains.
-  // We only promote 'hidden' -> 'auto' here; 'manual' stays put.
   useEffect(() => {
     if (!connected || !viamConn) return;
     let cancelled = false;
@@ -243,8 +193,6 @@ export function Kiosk() {
       try {
         const q = await getQueue(viamConn);
         if (cancelled) return;
-        // Keep the same arrays while the options are unchanged, so the 2s poll
-        // doesn't re-render the drink screen.
         const options = beanOptionsOf(q);
         setBeanOptions((prev) =>
           prev.join() === options.join() ? prev : options,
@@ -274,15 +222,8 @@ export function Kiosk() {
     };
   }, [connected, viamConn]);
 
-  // Customer identification is per-visit, not per-app. While we're on the
-  // welcome screen with a live connection, keep checking the camera: a
-  // recognised customer gets the "welcome back" treatment, and once they have
-  // walked away (a run of misses) it is cleared along with the prefilled
-  // name and email, so the next person isn't greeted as, or ordering as, them.
   useEffect(() => {
     if (step !== "welcome" || !connected || !viamConn) return;
-    // A personal link (`?email=`) already says who this is; don't second-guess
-    // it with the camera.
     if (prefillEmail.trim()) return;
     let cancelled = false;
     let greeted: string | null = null;
@@ -304,7 +245,6 @@ export function Kiosk() {
               const who = id.name;
               getUsualOrders(viamConn, id.email ?? "")
                 .then((found) => {
-                  // Drop the answer if they've left or someone else has stepped up.
                   if (!cancelled && greeted === who)
                     setUsuals(toUsuals(found));
                 })
@@ -320,7 +260,6 @@ export function Kiosk() {
             setUsuals([]);
           }
         } catch (err) {
-          // A failed check says nothing about who is there; keep the state.
           console.log("[app] identify skipped:", err);
         }
         await new Promise((resolve) => setTimeout(resolve, identifyIntervalMs));
@@ -339,8 +278,6 @@ export function Kiosk() {
     missesToClear,
   ]);
 
-  // A personal link (`?email=`) names who the kiosk is for, so offer that
-  // customer's usuals straight away; the camera isn't consulted (see above).
   useEffect(() => {
     if (step !== "welcome" || !connected || !viamConn) return;
     if (!prefillEmail.trim()) return;
@@ -360,7 +297,6 @@ export function Kiosk() {
     setStep("name");
   }
 
-  /** `misspelledName` is shown and spoken; `name` is what the order is filed under. */
   async function placeOrder(
     misspelledName: string,
     drink = selectedDrink,
@@ -371,10 +307,6 @@ export function Kiosk() {
     setMisspelled(misspelledName);
     setAppError(null);
 
-    // Route failures back to the name screen so the red error is visible and
-    // the user can retry. If we were on face-register, mark them as "welcomed
-    // back" so retry skips face-register (the server already stored their
-    // face from the earlier successful finishRegistration).
     const rewindToNameAfterFailure = () => {
       if (step === "face-register") setWelcomeBack(name);
       setStep("name");
@@ -389,16 +321,12 @@ export function Kiosk() {
     try {
       await prepareOrder(viamConn, {
         drink: drink!,
-        // Hot water has no beans; the hidden picker may still hold decaf.
         beans: brewsCoffee(drink!) ? beans : REGULAR_BEANS,
         drinkLabel: spokenOrder(drink!, beans, chosenMilk, chosenSpice),
         customerName: name.trim(),
         modifiedName: misspelledName,
-        // Credits the drink to this customer's history; empty = anonymous
-        // (ignored). Required by the backend when fulfillment is delivery.
         customerEmail: email.trim(),
         pronunciation: undefined,
-        // Passed in by a usual, whose fulfillment state hasn't rendered yet.
         fulfillment: fulfillmentOverride ?? fulfillment,
         ...(hasMilkChoice(drink!) && chosenMilk && { milk: chosenMilk }),
         ...(hasSpiceChoice(drink!) && chosenSpice && { spice: chosenSpice }),
@@ -413,11 +341,8 @@ export function Kiosk() {
     }
   }
 
-  /** Orders one of the greeted customer's usuals straight away: its drink, beans and fulfillment. */
   async function orderUsual(usual: Usual) {
     if (loading) return;
-    // A link with an email but no name has nobody to file the order under, so
-    // take the usual to the name screen to ask, instead of doing nothing.
     if (!name.trim()) {
       setSelectedDrink(usual.drink);
       setSelectedBeans(usual.beans);
@@ -426,8 +351,6 @@ export function Kiosk() {
       return;
     }
     setLoading(true);
-    // The selection and fulfillment feed the confirmation screen, and a failed
-    // order rewinds to the name screen with them intact for a retry.
     setSelectedDrink(usual.drink);
     setSelectedBeans(usual.beans);
     setFulfillment(usual.fulfillment);
@@ -445,9 +368,6 @@ export function Kiosk() {
 
   async function handleSubmit() {
     if (!name.trim() || !selectedDrink) return;
-    // Delivery orders must be attributable — the delivery bot identifies the
-    // recipient by email. The backend rejects these too; catching it here
-    // keeps the error on the form instead of a failed order round-trip.
     if (fulfillment === "delivery" && !email.trim()) {
       setAppError("Delivery orders need an email so we know who to deliver to.");
       return;
@@ -458,9 +378,6 @@ export function Kiosk() {
       const misspelledName = misspellName(name.trim()) || name;
       setMisspelled(misspelledName);
 
-      // If the customer provided an email and wasn't already identified,
-      // offer face registration before proceeding to the order. A personal link
-      // (`?email=`) doesn't use faces at all, so it never asks.
       const fromLink = !!prefillEmail.trim();
       console.log("[app] handleSubmit:", {
         email: email.trim(),
@@ -490,9 +407,6 @@ export function Kiosk() {
     }
   }
 
-  // Back from the profile page to a fresh welcome screen. The profile page may
-  // have shown someone other than whoever is recognised, and the welcome
-  // screen only clears a greeting it set itself, so start it from scratch.
   function leaveProfile() {
     setStep("welcome");
     setName(prefillName);
@@ -501,8 +415,6 @@ export function Kiosk() {
     setUsuals([]);
   }
 
-  // Stable, since the report screen's thank-you timer restarts whenever it
-  // changes.
   const leaveReport = useCallback(() => setStep("welcome"), []);
 
   const handleConfirmationDismiss = useCallback(() => {
@@ -519,17 +431,10 @@ export function Kiosk() {
     setAppError(null);
   }, [prefillName, prefillEmail]);
 
-  // The 'auto' tracker fires onEmpty when the queue drains; 'manual' is
-  // persistent and never fires this. Always collapse to 'hidden'.
   const handleTrackerEmpty = useCallback(() => {
     setTrackerMode("hidden");
   }, []);
 
-  // × on the manual takeover: if the queue still has work, drop back to the
-  // 'auto' right-rail so the customer keeps seeing it; otherwise collapse to
-  // 'hidden'. We check the queue here because OrderTracker's hasSeenOrders
-  // ref resets when it remounts in non-persistent mode, so we can't rely on
-  // its onEmpty path to collapse an already-empty queue.
   const handleTrackerClose = useCallback(async () => {
     if (!viamConn) {
       setTrackerMode("hidden");
@@ -543,7 +448,6 @@ export function Kiosk() {
     }
   }, [viamConn]);
 
-  // Escape closes the manual takeover, mirroring the × button.
   useEffect(() => {
     if (trackerMode !== "manual") return;
     const onKey = (e: KeyboardEvent) => {
@@ -553,7 +457,6 @@ export function Kiosk() {
     return () => window.removeEventListener("keydown", onKey);
   }, [trackerMode, handleTrackerClose]);
 
-  // --- Render the left panel content based on step ---
   function renderStep() {
     if (step === "report") {
       return (
@@ -653,7 +556,6 @@ export function Kiosk() {
       );
     }
 
-    // --- Welcome screen (default) ---
     return (
       <main className="relative h-full bg-white flex flex-col items-center justify-center p-8 font-sans">
         {!kioskMode && (
@@ -805,9 +707,6 @@ export function Kiosk() {
 
         <button
           onClick={() => {
-            // Start every new order flow fresh. Going back within the flow
-            // (name -> drink) still preserves the selection; only entering from
-            // welcome clears it.
             setSelectedDrink(null);
             setSelectedBeans(REGULAR_BEANS);
             setFulfillment("pickup");
@@ -836,8 +735,6 @@ export function Kiosk() {
     );
   }
 
-  // Manual "View queue" mode takes over the full screen: larger cam feed on
-  // the left, order list on the right. The ordering flow is hidden.
   if (trackerMode === "manual") {
     return (
       <div className="flex h-[var(--app-height,100dvh)]">
@@ -860,12 +757,10 @@ export function Kiosk() {
 
   return (
     <div className="flex h-[var(--app-height,100dvh)]">
-      {/* Left panel: ordering flow */}
       <div className="flex-1 min-w-0 relative transition-all duration-500">
         {renderStep()}
       </div>
 
-      {/* Right panel: live cam feed + order tracker */}
       {trackerMode === "auto" && (
         <div
           className={`${TRACKER_PANEL_WIDTH} shrink-0 border-l border-neutral-200 flex flex-col`}

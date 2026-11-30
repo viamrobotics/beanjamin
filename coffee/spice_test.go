@@ -10,8 +10,6 @@ import (
 
 var testSpices = []SpiceOption{{Name: "cinnamon", Spot: "a"}, {Name: "nutmeg", Spot: "b"}}
 
-// validSpiceConfig returns a latte Config with spice_options and every field
-// they require.
 func validSpiceConfig() *Config {
 	cfg := validCanServeIcedLatteConfig()
 	cfg.SpiceOptions = testSpices
@@ -27,8 +25,6 @@ func TestValidate_SpiceOptions_Valid(t *testing.T) {
 	}
 }
 
-// No spice_options means no spice is offered, so none of the spice fields are
-// required.
 func TestValidate_SpiceOptions_OptionalOnLatte(t *testing.T) {
 	if _, _, err := validCanServeIcedLatteConfig().Validate(""); err != nil {
 		t.Fatalf("a latte config without spices should be valid, got %v", err)
@@ -62,15 +58,13 @@ func TestValidate_SpiceOptions_RequiresSpiceFields(t *testing.T) {
 	}
 }
 
-// A spice's spot is spliced into its pose names and its name is sent by
-// clients, so the same rules as milk_options apply.
 func TestValidate_SpiceOptions_RejectsBadOptions(t *testing.T) {
 	for _, spices := range [][]SpiceOption{
 		{{Name: "Cinnamon", Spot: "a"}},
 		{{Name: "cinnamon", Spot: ""}},
 		{{Name: "cinnamon", Spot: "a"}, {Name: "cinnamon", Spot: "b"}},
 		{{Name: "cinnamon", Spot: "a"}, {Name: "nutmeg", Spot: "a"}},
-		{{Name: "cinnamon", Spot: "shake"}}, // spice_shake_approach is the shake pose
+		{{Name: "cinnamon", Spot: "shake"}},
 	} {
 		cfg := validSpiceConfig()
 		cfg.SpiceOptions = spices
@@ -102,7 +96,6 @@ func TestRequiredPosesSpice(t *testing.T) {
 		t.Error("a latte machine without spice_options should not require spice poses")
 	}
 	spiced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true, CanServeIcedLatte: true, MilkOptions: testMilks, SpiceOptions: testSpices}}).requiredPoses()
-	// Named after the spot, not the spice.
 	for _, name := range []string{"spice_a_approach", "spice_a_grab", "spice_b_approach", "spice_b_grab"} {
 		if !hasPose(spiced, name) {
 			t.Errorf("spice_options should require %q", name)
@@ -115,8 +108,6 @@ func TestRequiredPosesSpice(t *testing.T) {
 	}
 }
 
-// spice_options is reported only when spices are configured: its absence is
-// the kiosk's cue to hide the spice choice.
 func TestStatusReportsSpiceOptions(t *testing.T) {
 	s := newStatusService(t, &Config{CanServeIcedLatte: true, MilkOptions: testMilks})
 	st, err := s.Status(context.Background())

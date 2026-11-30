@@ -52,7 +52,6 @@ func TestHeldGeometriesMugAddsHandle(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %d geometries, want body and handle", len(got))
 	}
-	// The body moves by the grab's sideways offset, and the handle with it.
 	if b := got[0].Pose().Point(); math.Abs(b.X-100) > 1e-6 || math.Abs(b.Y-186) > 1e-6 {
 		t.Errorf("body center = %+v, want X=100, Y=186", b)
 	}

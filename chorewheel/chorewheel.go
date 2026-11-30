@@ -19,7 +19,6 @@ import (
 	"beanjamin/coffee/report"
 )
 
-// Model is the full model triplet for this service.
 var Model = resource.NewModel("viam", "beanjamin", "chore-wheel")
 
 func init() {
@@ -30,14 +29,12 @@ func init() {
 	)
 }
 
-// Config is the attribute set of the viam:beanjamin:chore-wheel service.
 type Config struct {
 	// People is the order of the wheel, so keep it stable and append newcomers
 	// at the end. An entry is a display name or a Slack mention, <@U…>.
-	People []string `json:"people"`
-	Chores []string `json:"chores"`
-	// PeoplePerWeek is how many people share all the chores each week.
-	PeoplePerWeek int `json:"people_per_week,omitempty"`
+	People        []string `json:"people"`
+	Chores        []string `json:"chores"`
+	PeoplePerWeek int      `json:"people_per_week,omitempty"`
 	// SlackNotifierName is the viam:notifications:slack service the wheel is
 	// posted through.
 	SlackNotifierName string `json:"slack_notifier_name"`
@@ -99,8 +96,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	return []string{generic.Named(cfg.SlackNotifierName).String()}, nil, nil
 }
 
-// sendTimeout caps the Slack send. Only one cron job runs at a time, so a stuck
-// post would block every later one.
 const sendTimeout = 15 * time.Second
 
 type choreWheel struct {
@@ -144,8 +139,6 @@ func (c *choreWheel) Status(context.Context) (map[string]any, error) {
 	return assignment(week, pickCrew(c.people, c.perWeek, week), c.chores), nil
 }
 
-// trimAll strips surrounding whitespace, which Validate already ignores, so a
-// stray space can't turn "<@U01ABCDEF> " into text Slack won't resolve.
 func trimAll(list []string) []string {
 	out := make([]string, len(list))
 	for i, v := range list {
@@ -166,9 +159,6 @@ func (c *choreWheel) DoCommand(ctx context.Context, cmd map[string]any) (map[str
 	return res, err
 }
 
-// sendWeeklyChores handles send_weekly_chores. A cron job normally runs it on
-// Mondays, but you can also call it by hand: true posts the current week, and
-// {"date": "2026-10-05"} posts the week containing that date.
 func (c *choreWheel) sendWeeklyChores(ctx context.Context, v any) (map[string]any, error) {
 	now, err := parseTime(v, time.Now())
 	if err != nil {

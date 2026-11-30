@@ -12,11 +12,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// dropTestRig is a coffee service wired with inject fakes that record every arm
-// read and gripper call tryDropCupInSlot makes. The arm fake answers
-// CurrentInputs — the first thing every move does — the way a real client does
-// with a cancelled context, and otherwise fails the move with errArmReached so
-// the test never has to plan a real motion.
 type dropTestRig struct {
 	s            *beanjaminCoffee
 	armReads     atomic.Int32
@@ -91,8 +86,6 @@ func TestTryDropCupInSlotHonorsCancelCtx(t *testing.T) {
 				cancelCtx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				rig := newDropTestRig(t, func(ctx context.Context) {
-					// The operator cancels mid-approach; the move's context must
-					// follow, as it would during planning or a gripperPause.
 					cancel()
 					select {
 					case <-ctx.Done():

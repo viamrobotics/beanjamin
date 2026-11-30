@@ -10,10 +10,6 @@ import (
 	"beanjamin/coffee/order"
 )
 
-// TestGrindStepsCollisionScope locks down which grind moves may reach through
-// a grinder's button shield. The approach is free-planned from wherever the arm is,
-// and an allowance covers the whole plan, so granting it there would let the
-// planner route the traverse through the button the shield protects.
 func TestGrindStepsCollisionScope(t *testing.T) {
 	s := &beanjaminCoffee{cfg: &Config{}}
 	steps := s.grindSteps(grinderPoses(order.BeansRegular), grinderButtonCollisions(order.BeansRegular))
@@ -53,9 +49,6 @@ func TestGrindStepsCollisionScope(t *testing.T) {
 	}
 }
 
-// TestGrinderNames pins how each beans' grinder is found: the regular grinder
-// keeps its original pose and shield names, and every other grinder's are
-// derived from its beans, so a new grinder is config plus poses, no code.
 func TestGrinderNames(t *testing.T) {
 	for _, tt := range []struct {
 		beans, approach, activate, shield, action string
@@ -80,8 +73,6 @@ func TestGrinderNames(t *testing.T) {
 	}
 }
 
-// Each configured grinder gets its own execute_action, and only configured
-// ones: the unknown-action error lists what the operator can really run.
 func TestGrindActionsFollowBeanOptions(t *testing.T) {
 	plain := (&beanjaminCoffee{cfg: &Config{}}).actionFuncs()
 	if _, ok := plain["grind_decaf"]; ok {
@@ -98,8 +89,6 @@ func TestGrindActionsFollowBeanOptions(t *testing.T) {
 	}
 }
 
-// An extra grinder's shield must be in the frame system under the name the
-// grind allows a collision with, or the service refuses to start.
 func TestCheckGrinderShields(t *testing.T) {
 	fs := referenceframe.NewEmptyFrameSystem("test")
 	for _, name := range []string{"grinder-button-shield", "decaf-grinder-button-shield", "lightroast-grinder-button-shield"} {

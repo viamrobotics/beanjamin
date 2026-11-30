@@ -17,12 +17,8 @@ const (
 // problem and picks its severity.
 const IssueOther = "other"
 
-// maxIssueDescriptionLen bounds a description, which comes straight from a
-// kiosk text box.
 const maxIssueDescriptionLen = 500
 
-// maxOrderIDLen bounds order_id. Order IDs are UUIDs; the bound only keeps a
-// malformed request from writing an arbitrarily long value to tabular data.
 const maxOrderIDLen = 64
 
 // IssueKind is one issue customers can pick without describing it.

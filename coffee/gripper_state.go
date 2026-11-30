@@ -7,14 +7,12 @@ import (
 	"time"
 )
 
-// gripperState is the coarse physical state of the gripper jaws, derived from
-// the raw uFactory jaw position (0–850) via two configurable thresholds.
 type gripperState int
 
 const (
-	gripperClosed  gripperState = iota // jaws shut (empty, or on the thin filter handle)
-	gripperHolding                     // jaws stopped on a cup or glass
-	gripperOpen                        // jaws open
+	gripperClosed gripperState = iota
+	gripperHolding
+	gripperOpen
 )
 
 func (g gripperState) String() string {
@@ -30,26 +28,15 @@ func (g gripperState) String() string {
 	}
 }
 
-// Default holding-band thresholds — midpoint cuts between the measured anchors
-// (empty 357, glass 494, cup 520, open 850). Tunable per build via Config, since
-// 357 is this arm's claws-extension rest position.
 const (
 	defaultGripperHoldMinPos = 430.0
 	defaultGripperHoldMaxPos = 685.0
 )
 
-// errGripMissed means a Grab closed the jaws but they did not land in the
-// holding band — no object is between the claws.
 var errGripMissed = errors.New("gripper did not close on an object")
 
-// errGripperNotOpen means the jaws did not reach the open band within the
-// timeout after an Open command.
 var errGripperNotOpen = errors.New("gripper did not open")
 
-// defaultGripperOpenTimeoutSec bounds the wait for the jaws to read open. Jaw
-// travel time scales with how hard the jaws were clamped and with the build's
-// jaw range, so this is a per-machine calibration knob
-// (gripper_open_timeout_sec), not a constant of the code.
 const defaultGripperOpenTimeoutSec = 3.0
 
 func (s *beanjaminCoffee) gripperOpenTimeout() time.Duration {
@@ -64,9 +51,6 @@ func (s *beanjaminCoffee) gripperHoldMaxPos() float64 {
 	return orDefault(s.cfg.GripperHoldMaxPos, defaultGripperHoldMaxPos)
 }
 
-// classifyGripper maps a raw jaw position to a coarse state. Pure: the only
-// branch logic, and the only part testable without hardware. closed and open
-// are derived half-lines on either side of the holding band.
 func (s *beanjaminCoffee) classifyGripper(pos float64) gripperState {
 	switch {
 	case pos < s.gripperHoldMinPos():
@@ -93,28 +77,12 @@ func (s *beanjaminCoffee) gripperPos(ctx context.Context) (float64, error) {
 	return pos, nil
 }
 
-// grabAndVerifyHolding closes the jaws on item and confirms they landed on it.
-// Returns errGripMissed (wrapped) when the settled position is not in the
-// holding band, after reopening the jaws: a close that reads as missed may be a
-// jaw that snagged on the way in and is still around the item, and leaving it
-// closing lets it catch the item after the caller has written the grab off.
-// The open is verified, so on errGripMissed the jaws are known open. A failed
-// position read or a failed reopen returns a plain error (NOT errGripMissed) so
-// callers never treat an unreadable or stuck gripper as a missed grab. Absorbs
-// the post-grab settle pause so the read happens at rest.
-//
-// A confirmed grab logs its jaw position with item: each object settles at its
-// own position, and the holding band can only be tuned from those readings.
-//
-// It is handed off like any move, so during an order the check runs on the
-// execution thread and a miss fails the run there.
 func (s *beanjaminCoffee) grabAndVerifyHolding(ctx context.Context, item string) error {
 	return s.handOff(ctx, move{name: "grab " + item, run: func(ctx context.Context) error {
 		return s.grabHolding(ctx, item)
 	}})
 }
 
-// grabHolding is grabAndVerifyHolding's check, run where the move runs.
 func (s *beanjaminCoffee) grabHolding(ctx context.Context, item string) error {
 	if _, err := s.gripper.Grab(ctx, nil); err != nil {
 		return fmt.Errorf("grab: %w", err)
@@ -138,26 +106,10 @@ func (s *beanjaminCoffee) grabHolding(ctx context.Context, item string) error {
 	return nil
 }
 
-// openAndVerifyOpen opens the jaws and blocks until they actually read open,
-// the mirror of grabAndVerifyHolding on the closing side. Returns
-// errGripperNotOpen (wrapped) when they have not reached the open band within
-// gripperOpenTimeout; a failed position read returns a plain error so an
-// unreadable gripper is never mistaken for a stuck one.
-//
-// A fixed sleep is not enough here. Jaw travel scales with clamp force and jaw
-// range, so a constant tuned on one build silently becomes too short on a
-// stronger one — and the failure mode is the arm moving while the jaws are still
-// closed on the portafilter, which wrenches the filter against the bayonet
-// rather than releasing it. Polling costs nothing when the jaws are quick and
-// fails loudly instead of silently when they are not.
-//
-// It is handed off like any move, so during an order the arm's next move waits
-// for the jaws on the execution thread rather than planning waiting for the arm.
 func (s *beanjaminCoffee) openAndVerifyOpen(ctx context.Context) error {
 	return s.handOff(ctx, move{name: "open gripper", run: s.openUntilOpen})
 }
 
-// openUntilOpen is openAndVerifyOpen's check, run where the move runs.
 func (s *beanjaminCoffee) openUntilOpen(ctx context.Context) error {
 	if err := s.gripper.Open(ctx, nil); err != nil {
 		return fmt.Errorf("open: %w", err)
@@ -183,12 +135,6 @@ func (s *beanjaminCoffee) openUntilOpen(ctx context.Context) error {
 	}
 }
 
-// normalizeGripperAtStart ensures the gripper is closed before a brew cycle
-// begins. Nothing closes the gripper on the prior cycle's exit, so the first
-// motion can inherit an open gripper — which has a larger collision silhouette,
-// and the allowed-collision tuning assumes a closed gripper. Self-heals the
-// common open case; aborts only if the jaws cannot reach closed (an object
-// physically jammed between the claws), since traversing jammed risks collision.
 func (s *beanjaminCoffee) normalizeGripperAtStart(ctx context.Context) error {
 	if s.gripper == nil {
 		return nil
@@ -214,12 +160,10 @@ func (s *beanjaminCoffee) normalizeGripperAtStart(ctx context.Context) error {
 	return nil
 }
 
-// openGripper opens the jaws and waits gripperPause.
 func (s *beanjaminCoffee) openGripper(ctx context.Context) error {
 	return s.handOff(ctx, move{name: "open gripper", gripper: openGripperAction, sleep: gripperPause})
 }
 
-// closeGripper closes the jaws and waits gripperPause.
 func (s *beanjaminCoffee) closeGripper(ctx context.Context) error {
 	return s.handOff(ctx, move{name: "close gripper", gripper: closeGripperAction, sleep: gripperPause})
 }

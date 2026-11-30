@@ -11,8 +11,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// iceBoardAnswering is an ice board whose pin reads fail with readErr, or
-// succeed when it is nil. Its pin panics if set: a probe must never drive it.
 func iceBoardAnswering(readErr error) *inject.Board {
 	pin := &inject.GPIOPin{}
 	pin.GetFunc = func(context.Context, map[string]interface{}) (bool, error) { return false, readErr }
@@ -24,7 +22,6 @@ func iceBoardAnswering(readErr error) *inject.Board {
 	return brd
 }
 
-// errRemoteDown is the remote's failure when the ice machine is off the network.
 var errRemoteDown = errors.New("rpc error: code = Unknown desc = not connected")
 
 func icedTestCoffee(t *testing.T, readErr error) (*beanjaminCoffee, *fakeSpeech) {
@@ -47,7 +44,6 @@ func TestEnqueueOrder_RefusesIcedWhileIceMachineDown(t *testing.T) {
 		t.Errorf("spoken = %v, want the ice-machine apology", calls)
 	}
 
-	// A hot drink does not need the ice machine.
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{"drink": "espresso", "customer_name": "Jo"}); err != nil {
 		t.Errorf("espresso refused while the ice machine is down: %v", err)
 	}
@@ -97,8 +93,6 @@ func TestStatusOmitsIceAvailabilityWithoutIcedDrinks(t *testing.T) {
 	}
 }
 
-// An iced order queued before the ice machine dropped is refused before the
-// brew starts, so it strands nothing and does not pause the queue.
 func TestQueuedIcedOrderRefusedBeforeStarting(t *testing.T) {
 	c, _ := icedTestCoffee(t, nil)
 	if _, err := c.enqueueOrder(context.Background(), map[string]any{"drink": "iced_coffee"}); err != nil {
@@ -118,9 +112,6 @@ func TestQueuedIcedOrderRefusedBeforeStarting(t *testing.T) {
 	}
 }
 
-// A move failure surfaces at the planner's next hand-off, wrapped in the
-// context of whatever step the planner reached; the order reports the failure
-// itself.
 func TestExecutionCauseDropsThePlannersLaterContext(t *testing.T) {
 	s, _ := runCoffee(t)
 	dispense := errors.New("dispense_ice: pulse_ice_pin: set pin \"11\" high: not connected")

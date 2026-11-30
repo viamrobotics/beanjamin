@@ -37,9 +37,6 @@ func TestQueue_SetCurrentStep_UpdatesCurrentOrder(t *testing.T) {
 	}
 }
 
-// TestQueue_SetCurrentStep_IdleQueueIsNoOp pins that a step published while
-// nothing is on the arm — a keep-alive purge, say — attaches to no order, and
-// in particular does not leak onto the next order waiting in the backlog.
 func TestQueue_SetCurrentStep_IdleQueueIsNoOp(t *testing.T) {
 	q := NewQueue()
 	o := NewOrder("espresso", "Ale", "", "")
@@ -62,12 +59,11 @@ func TestQueue_SetCurrentStep_OnlyAffectsCurrentOrder(t *testing.T) {
 	b := NewOrder("lungo", "Bob", "", "")
 	q.Enqueue(a)
 	q.Enqueue(b)
-	q.Start() // a goes on the arm, b stays in the backlog
+	q.Start()
 
 	q.SetCurrentStep("Brewing")
 
 	got := q.List()
-	// current renders ahead of the backlog.
 	if got[0].ID != a.ID || got[0].RawStep != "Brewing" {
 		t.Errorf("expected order A RawStep=Brewing, got %+v", got[0])
 	}
@@ -85,7 +81,6 @@ func TestQueue_List_DeepCopiesStepHistory(t *testing.T) {
 	q.SetCurrentStep("Grinding")
 	snapshot := q.List()
 
-	// Mutate after taking the snapshot — the snapshot must not see it.
 	q.SetCurrentStep("Brewing")
 
 	if len(snapshot[0].StepHistory) != 1 {
@@ -157,8 +152,6 @@ func TestQueue_Complete_MovesCurrentToRecentWithTimestamp(t *testing.T) {
 	}
 }
 
-// TestQueue_Complete_IdleQueueIsNoOp covers Complete arriving with nothing on
-// the arm: the backlog must not be touched, least of all silently retired.
 func TestQueue_Complete_IdleQueueIsNoOp(t *testing.T) {
 	q := NewQueue()
 	o := NewOrder("espresso", "Ale", "", "")
@@ -185,13 +178,12 @@ func TestQueue_List_RendersRecentThenCurrentThenBacklog(t *testing.T) {
 	q.Enqueue(c)
 	q.Enqueue(d)
 
-	// Run a then b through the arm. b is most recent → must appear first.
 	q.Start()
 	q.Complete()
-	time.Sleep(2 * time.Millisecond) // ensure distinct CompletedAt
+	time.Sleep(2 * time.Millisecond)
 	q.Start()
 	q.Complete()
-	q.Start() // c is now on the arm, d still in the backlog
+	q.Start()
 
 	got := q.List()
 	if len(got) != 4 {
@@ -212,7 +204,6 @@ func TestQueue_List_PrunesExpiredRecent(t *testing.T) {
 	q.Start()
 	q.Complete()
 
-	// Force the recent entry to look expired by stomping CompletedAt directly.
 	q.mu.Lock()
 	q.recent[0].CompletedAt = time.Now().Add(-2 * RecentDisplayDuration)
 	q.mu.Unlock()
@@ -237,7 +228,6 @@ func TestQueue_Len_ExcludesRecent(t *testing.T) {
 		t.Errorf("Len = %d, want 1 (recent excluded)", got)
 	}
 
-	// The order on the arm still counts — depth is "drinks still to make".
 	q.Start()
 	if got := q.Len(); got != 1 {
 		t.Errorf("Len with an order on the arm = %d, want 1", got)
@@ -252,9 +242,9 @@ func TestQueue_Clear_ClearsEveryStage(t *testing.T) {
 	q.Enqueue(a)
 	q.Enqueue(b)
 	q.Enqueue(c)
-	q.Start()    // a on the arm
-	q.Complete() // a → recent
-	q.Start()    // b on the arm, c still in the backlog
+	q.Start()
+	q.Complete()
+	q.Start()
 
 	n := q.Clear()
 	if n != 3 {
@@ -271,11 +261,6 @@ func TestQueue_Clear_ClearsEveryStage(t *testing.T) {
 	}
 }
 
-// TestQueue_SetCurrentStep_AfterCompleteIsDropped pins the narrowing that came
-// with the current slot. A step published once the order has been retired
-// attaches to nothing: there is no order on the arm to attribute it to, and
-// reaching back into recent would let a straggling goroutine rewrite the step
-// label on a drink already sitting on the shelf.
 func TestQueue_SetCurrentStep_AfterCompleteIsDropped(t *testing.T) {
 	q := NewQueue()
 	o := NewOrder("espresso", "Ale", "", "")
@@ -292,17 +277,13 @@ func TestQueue_SetCurrentStep_AfterCompleteIsDropped(t *testing.T) {
 	}
 }
 
-// TestQueue_Enqueue_PositionCountsTheOrderOnTheArm guards the spoken
-// acknowledgement: enqueueOrder says "Order received" only above position 1, so
-// an order placed while a drink is being made has to come back as 2. Counting
-// the backlog alone would return 1 and leave that customer unacknowledged.
 func TestQueue_Enqueue_PositionCountsTheOrderOnTheArm(t *testing.T) {
 	q := NewQueue()
 
 	if pos := q.Enqueue(NewOrder("espresso", "Ada", "", "")); pos != 1 {
 		t.Errorf("first order into an idle queue = position %d, want 1", pos)
 	}
-	q.Start() // Ada's drink goes on the arm, backlog is empty again
+	q.Start()
 
 	if pos := q.Enqueue(NewOrder("espresso", "Bob", "", "")); pos != 2 {
 		t.Errorf("order placed mid-brew = position %d, want 2", pos)
@@ -312,9 +293,6 @@ func TestQueue_Enqueue_PositionCountsTheOrderOnTheArm(t *testing.T) {
 	}
 }
 
-// TestQueue_ClearPending_SparesCurrentAndRecent pins the clear_queue contract:
-// it drops the backlog only, leaving the order on the arm and the
-// recently-completed buffer untouched.
 func TestQueue_ClearPending_SparesCurrentAndRecent(t *testing.T) {
 	q := NewQueue()
 	done := NewOrder("espresso", "Ada", "", "")
@@ -324,9 +302,9 @@ func TestQueue_ClearPending_SparesCurrentAndRecent(t *testing.T) {
 	for _, o := range []Order{done, current, waiting, extra} {
 		q.Enqueue(o)
 	}
-	q.Start()    // done on the arm
-	q.Complete() // done → recent
-	q.Start()    // current on the arm
+	q.Start()
+	q.Complete()
+	q.Start()
 
 	removed, currentID := q.ClearPending()
 	if len(removed) != 2 || currentID != current.ID {
@@ -339,8 +317,6 @@ func TestQueue_ClearPending_SparesCurrentAndRecent(t *testing.T) {
 		t.Errorf("CurrentID after ClearPending = %q, want %q (the only order left is on the arm)", got, current.ID)
 	}
 
-	// Both the order on the arm and the completed one must still be visible to
-	// the webapp, which polls List() through get_queue.
 	list := q.List()
 	if len(list) != 2 {
 		t.Fatalf("List after ClearPending = %d orders, want 2", len(list))
@@ -350,7 +326,6 @@ func TestQueue_ClearPending_SparesCurrentAndRecent(t *testing.T) {
 			list[0].ID, list[1].ID, done.ID, current.ID)
 	}
 
-	// The spared order must still take step updates and still be completable.
 	q.SetCurrentStep("Brewing")
 	q.Complete()
 	if got := q.Len(); got != 0 {
@@ -371,8 +346,6 @@ func TestQueue_ClearPending_SparesCurrentAndRecent(t *testing.T) {
 	t.Errorf("spared order %s missing from List after Complete", current.ID)
 }
 
-// TestQueue_ClearPending_IdleQueue covers the no-order-running case, where
-// there is nothing to spare and the whole backlog goes.
 func TestQueue_ClearPending_IdleQueue(t *testing.T) {
 	q := NewQueue()
 	q.Enqueue(NewOrder("espresso", "Ada", "", ""))
@@ -443,9 +416,6 @@ func TestQueue_Remove_DropsWaitingOrderAndKeepsFIFO(t *testing.T) {
 	}
 }
 
-// The order on the arm lives in the current slot, not the backlog, so Remove
-// cannot reach it by accident. It still has to say so rather than report a
-// miss: the drink is real, and `cancel` is what stops it.
 func TestQueue_Remove_RefusesTheOrderOnTheArm(t *testing.T) {
 	q := NewQueue()
 	a := NewOrder("espresso", "Alice", "", "")
@@ -464,14 +434,11 @@ func TestQueue_Remove_RefusesTheOrderOnTheArm(t *testing.T) {
 	if q.Len() != 2 {
 		t.Errorf("Len = %d, want 2 — the order on the arm must survive", q.Len())
 	}
-	// The order waiting behind it is still fair game.
 	if _, err := q.Remove(b.ID); err != nil {
 		t.Errorf("Remove(waiting) error = %v, want nil", err)
 	}
 }
 
-// Once the current order retires into recent it is no longer in flight, so a
-// cancel for it reports "already made" rather than pointing at `cancel`.
 func TestQueue_Remove_AfterCompleteReportsCompleted(t *testing.T) {
 	q := NewQueue()
 	a := NewOrder("espresso", "Alice", "", "")
@@ -491,8 +458,6 @@ func TestQueue_Remove_UnknownAndEmptyID(t *testing.T) {
 	if _, err := q.Remove("not-a-real-id"); !errors.Is(err, ErrNotQueued) {
 		t.Errorf("Remove(unknown) error = %v, want ErrNotQueued", err)
 	}
-	// Every order carries a UUID, so an empty ID is a miss like any other
-	// rather than something that matches an empty slot.
 	if _, err := q.Remove(""); !errors.Is(err, ErrNotQueued) {
 		t.Errorf(`Remove("") error = %v, want ErrNotQueued`, err)
 	}

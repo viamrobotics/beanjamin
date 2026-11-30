@@ -26,8 +26,6 @@ func TestNewNotifierNilIsUnconfigured(t *testing.T) {
 	}
 }
 
-// The payload is what the Slack service receives, so it must hold exactly the
-// command, the text, and the blocks when there are any — nothing else.
 func TestNotifierSendPayload(t *testing.T) {
 	blocks := []any{mrkdwnSection("hello")}
 	for _, tc := range []struct {

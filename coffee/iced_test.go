@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// The arm waits out the brew after the moves before it, while the planner goes
-// on to what follows.
 func TestBrewWaitIsLeftToTheArm(t *testing.T) {
 	s, _ := runCoffee(t)
 	const brew = 300 * time.Millisecond

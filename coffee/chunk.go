@@ -1,30 +1,5 @@
 package coffee
 
-// Chunks: stretches of a run's arm work whose motions are planned together, in
-// one armplanning.PlanMotionSequence call.
-//
-// Planned one motion at a time, the arm can end a move in a joint configuration
-// that leaves the next one nowhere to go — wound up a joint's travel ahead of a
-// pivot, say — even though another path to the same pose would have left room.
-// PlanMotionSequence backtracks into the earlier motions when a later one can't
-// be planned from where they end, so the motions it plans together are chosen
-// to fit together.
-//
-// While a chunk is open (inChunk), addMotion records each motion's request and
-// handOff records every other move, instead of handing them off. Outside one,
-// each motion of a run is planned as a chunk of its own. Each request is built
-// from the scene's inputs. Once a motion is recorded, the arm is left out of
-// them: where it will stand is only known once the recorded motions are
-// planned. What only needs to know where the frames on the arm will be — a
-// pivot's start, a scene edit — reads it off the last recorded motion's goal
-// (placement). What needs the arm's joints flushes the chunk first — plans what
-// is recorded so far and hands it off: a request whose goal hangs off the arm,
-// a goal that cannot place the arm, and any stopping point (settle). The chunk
-// flushes whatever is left when it closes.
-//
-// An order's chunk hands its moves to the execution goroutine; any other run
-// runs them as the chunk flushes.
-
 import (
 	"context"
 	"errors"
@@ -40,46 +15,27 @@ import (
 )
 
 const (
-	// chunkPlanTimeout bounds planning one flush of a chunk. Each request keeps
-	// its own motionPlanTimeout, but backtracking can plan a request many times.
-	chunkPlanTimeout = 60 * time.Second
-	// chunkBacktrackBranchFactor is how many endings of a motion
-	// PlanMotionSequence tries from one start before backing up further.
+	chunkPlanTimeout           = 60 * time.Second
 	chunkBacktrackBranchFactor = 5
 )
 
-// chunkOp is one recorded piece of a chunk: a motion to plan, or a move the
-// execution thread runs as is.
 type chunkOp struct {
-	motion *motionRequest
-	pause  time.Duration
-	// join runs the motion's trajectory and the next one's as one arm move, so
-	// the arm does not stop between them.
-	join bool
-	// recover, when set on a motion, is the scene the cell is left in when its
-	// move fails partway. It gets the trajectory of each motion joined into the
-	// move, in order.
+	motion  *motionRequest
+	pause   time.Duration
+	join    bool
 	recover func(ctx context.Context, segments [][][]referenceframe.Input) *sceneState
-	// scene is the planned scene as the op was recorded, the executed scene once
-	// it has run.
-	scene *sceneState
+	scene   *sceneState
 
 	act move
 }
 
-// chunk is a stretch of arm work being recorded.
 type chunk struct {
-	name string
-	ops  []*chunkOp
-	// start is where the frames stand as the first recorded motion begins; nil
-	// until one is recorded.
+	name  string
+	ops   []*chunkOp
 	start referenceframe.FrameSystemInputs
-	// begin is the planned scene before the first recorded op, which the run goes
-	// back to when the ops cannot be planned.
 	begin *sceneState
 }
 
-// add records op, with planned the run's planned scene as it is recorded.
 func (c *chunk) add(op *chunkOp, planned *sceneState) {
 	if len(c.ops) == 0 {
 		c.begin = planned
@@ -93,7 +49,6 @@ func (c *chunk) add(op *chunkOp, planned *sceneState) {
 	c.ops = append(c.ops, op)
 }
 
-// hasMotions reports whether c holds a motion that is not planned yet.
 func (c *chunk) hasMotions() bool {
 	if c == nil {
 		return false
@@ -106,9 +61,6 @@ func (c *chunk) hasMotions() bool {
 	return false
 }
 
-// lastGoal returns the frame the last recorded motion's final goal moves and
-// where it puts it, or nil when c holds no motion or that goal moves more than
-// one frame.
 func (c *chunk) lastGoal() (string, *referenceframe.PoseInFrame) {
 	if c == nil {
 		return "", nil
@@ -127,7 +79,6 @@ func (c *chunk) lastGoal() (string, *referenceframe.PoseInFrame) {
 	return "", nil
 }
 
-// armlessStart returns c's start without the arm named arm.
 func (c *chunk) armlessStart(arm string) referenceframe.FrameSystemInputs {
 	start := make(referenceframe.FrameSystemInputs, len(c.start))
 	for name, in := range c.start {
@@ -138,12 +89,6 @@ func (c *chunk) armlessStart(arm string) referenceframe.FrameSystemInputs {
 	return start
 }
 
-// inChunk records the arm work record does as one chunk named name and plans
-// it together, flushing whatever is left when record returns. Outside a run,
-// inside a sync region, or inside another chunk, record just runs.
-//
-// When record fails, what it recorded is dropped and the planned scene goes
-// back to where the work handed off before it leaves the cell.
 func (s *beanjaminCoffee) inChunk(name string, record func() error) error {
 	r := s.run
 	if r == nil || r.synced || r.chunk != nil {
@@ -160,9 +105,6 @@ func (s *beanjaminCoffee) inChunk(name string, record func() error) error {
 	return s.flushChunk()
 }
 
-// handsOff runs record and reports whether any of the work it did was handed
-// off: run outside a chunk, or flushed partway through one. What a chunk still
-// holds when record returns can be dropped if the chunk fails to plan.
 func (s *beanjaminCoffee) handsOff(record func() error) (bool, error) {
 	r := s.run
 	if r == nil || r.synced || r.chunk == nil {
@@ -173,16 +115,8 @@ func (s *beanjaminCoffee) handsOff(record func() error) (bool, error) {
 	return r.flushes != flushes, err
 }
 
-// motionBuilder builds a motion's request from where the frames stand as it
-// starts. A start without the arm means the motions before it are not planned
-// yet; a builder that needs the arm returns an error, and is called again once
-// they are.
 type motionBuilder func(start referenceframe.FrameSystemInputs) (*motionRequest, error)
 
-// addMotion records the motion build builds in the open chunk, or plans and
-// runs it as a chunk of its own, named name. op carries how the move runs: its
-// pause, join and recover. Outside a run or inside a sync region, it is planned
-// from the arm read now and run straight away.
 func (s *beanjaminCoffee) addMotion(ctx, cancelCtx context.Context, name string, op chunkOp, build motionBuilder) error {
 	r := s.run
 	if r == nil || r.synced {
@@ -191,11 +125,9 @@ func (s *beanjaminCoffee) addMotion(ctx, cancelCtx context.Context, name string,
 	return s.inChunk(name, func() error { return s.recordMotion(r, &op, build) })
 }
 
-// recordMotion records op with the motion build builds in the open chunk.
 func (s *beanjaminCoffee) recordMotion(r *armRun, op *chunkOp, build motionBuilder) error {
 	m, err := s.recordedMotion(r, build)
 	if err != nil && r.chunk.hasMotions() {
-		// The request may need to know where the recorded motions leave the arm.
 		if err := s.flushChunk(); err != nil {
 			return err
 		}
@@ -209,9 +141,6 @@ func (s *beanjaminCoffee) recordMotion(r *armRun, op *chunkOp, build motionBuild
 	return nil
 }
 
-// recordedMotion builds a request from where the chunk leaves the frames: the
-// expected inputs for the chunk's first motion, the chunk's start without the
-// arm after that.
 func (s *beanjaminCoffee) recordedMotion(r *armRun, build motionBuilder) (*motionRequest, error) {
 	c := r.chunk
 	if c.hasMotions() {
@@ -225,8 +154,6 @@ func (s *beanjaminCoffee) recordedMotion(r *armRun, build motionBuilder) (*motio
 	return build(inputs)
 }
 
-// runMotionNow plans the motion build builds from the arm read now, runs it
-// and waits out pause.
 func (s *beanjaminCoffee) runMotionNow(ctx, cancelCtx context.Context, pause time.Duration, build motionBuilder) error {
 	ctx, done := mergedCancelContext(ctx, cancelCtx)
 	defer done()
@@ -244,7 +171,6 @@ func (s *beanjaminCoffee) runMotionNow(ctx, cancelCtx context.Context, pause tim
 	return sleepCtx(ctx, pause, m.name)
 }
 
-// sleepCtx waits d after the move named name, or until ctx is done.
 func sleepCtx(ctx context.Context, d time.Duration, name string) error {
 	if d <= 0 {
 		return nil
@@ -257,11 +183,6 @@ func sleepCtx(ctx context.Context, d time.Duration, name string) error {
 	}
 }
 
-// flushChunk plans the open chunk's recorded motions together and hands the
-// recorded ops off in order. After a failed move nothing is planned: the ops
-// are dropped, and settle reports the failure. When planning fails, the moves
-// handed off before the chunk run first, so a failure among them is reported
-// in its place.
 func (s *beanjaminCoffee) flushChunk() error {
 	r := s.run
 	if r == nil || r.chunk == nil || len(r.chunk.ops) == 0 {
@@ -284,7 +205,7 @@ func (s *beanjaminCoffee) flushChunk() error {
 	if err != nil {
 		r.planned = begin
 		if settleErr := s.settle(); settleErr != nil {
-			return settleErr // an earlier failure caused this one
+			return settleErr
 		}
 		return err
 	}
@@ -292,7 +213,7 @@ func (s *beanjaminCoffee) flushChunk() error {
 	r.flushes++
 	from := start[s.cfg.ArmName]
 	planned := 0
-	var joined [][][]referenceframe.Input // trajectories of the motions joined so far
+	var joined [][][]referenceframe.Input
 	var joinedFrom []referenceframe.Input
 	for _, op := range ops {
 		m := op.act
@@ -336,9 +257,6 @@ func (s *beanjaminCoffee) flushChunk() error {
 	return nil
 }
 
-// dispatch hands m to the execution goroutine in a run that plans ahead, and
-// runs it now in any other. A move that fails now leaves the planned scene
-// where the executed one is, with the arm to be read again.
 func (s *beanjaminCoffee) dispatch(r *armRun, m move) error {
 	if s.aheadRun() != nil {
 		r.queue(s, m)
@@ -353,9 +271,6 @@ func (s *beanjaminCoffee) dispatch(r *armRun, m move) error {
 	return nil
 }
 
-// planChunk plans motions in one PlanMotionSequence call and returns each one's
-// arm trajectory. A failure wraps errMotionPlanning: nothing of the chunk was
-// handed off, so the arm stops where the work before it leaves it.
 func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][][]referenceframe.Input, error) {
 	if len(motions) == 0 {
 		return nil, nil
@@ -374,8 +289,6 @@ func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][]
 	cancel()
 	took := time.Since(began).Round(time.Millisecond)
 
-	// A sequence error means no combination of plans was found; a plan short of
-	// its goal, that the deadline cut a request off.
 	sequenceFailed := planErr != nil
 	solved := 0
 	if !sequenceFailed {
@@ -389,9 +302,6 @@ func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][]
 		at, err := solved, planErr
 		switch {
 		case timedOut:
-			// Past the deadline the planner hands back a plan that stays where it
-			// starts for every motion it has left, so neither the plans nor the
-			// error say what held the chunk up; the backtracking does.
 			at = stuckMotion(metas, solved)
 			err = fmt.Errorf("ran out of planning time (%d backtracks)", totalBacktracks(metas))
 			if at > 0 && metas[at-1] != nil && metas[at-1].BacktrackCounter > 0 {
@@ -422,8 +332,6 @@ func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][]
 	return trajectories, nil
 }
 
-// planGoalTolMm and planGoalTolDegs are how close a plan's last configuration
-// must bring each goal frame to the request's final goal to count as complete.
 const (
 	planGoalTolMm   = 1.0
 	planGoalTolDegs = 1.0
@@ -459,11 +367,6 @@ func planShortOfGoal(req *armplanning.PlanRequest, plan motionplan.Plan) error {
 	return nil
 }
 
-// saveChunkPlans persists every request of the chunk named name, planned
-// together from began: the first solved with their plans, and the rest, which
-// a failure left unplanned, with planErr and no plan. Replaying the whole
-// sequence from the first request's start reproduces the planning, whichever
-// motion it got stuck on.
 func (s *beanjaminCoffee) saveChunkPlans(
 	name string, began time.Time, motions []*motionRequest, plans []motionplan.Plan, solved int, planErr error,
 ) {
@@ -476,20 +379,11 @@ func (s *beanjaminCoffee) saveChunkPlans(
 	}
 }
 
-// chunkPlanFileName names the file of motion i of the n in the chunk named
-// chunk: the time the chunk started planning, so its files sort together and
-// in order (the motion's place is zero-padded), then the chunk, the motion's
-// place in it, and its label. For example
-// 20261112_183152.082_chunk_fetch_pour_and_return_milk_5of9_move.
 func chunkPlanFileName(began time.Time, chunk string, i, n int, label string) string {
 	width := len(strconv.Itoa(n))
 	return fmt.Sprintf("%s_chunk_%s_%0*dof%d_%s", began.Format(planStampLayout), slugify(chunk), width, i+1, n, label)
 }
 
-// stuckMotion returns the index of the motion a failed chunk was stuck on. A
-// motion is planned again when the one after it cannot start from where it
-// ends, so that is the motion after the one planned again most often. Without
-// any backtracking, it is the first motion that did not plan.
 func stuckMotion(metas []*armplanning.PlanMeta, solved int) int {
 	most, at := 0, -1
 	for i, m := range metas {
@@ -503,8 +397,6 @@ func stuckMotion(metas []*armplanning.PlanMeta, solved int) int {
 	return max(min(solved, len(metas)-1), 0)
 }
 
-// totalBacktracks is how many times the planner went back to an earlier
-// motion, over the whole chunk.
 func totalBacktracks(metas []*armplanning.PlanMeta) int {
 	n := 0
 	for _, m := range metas {

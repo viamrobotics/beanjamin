@@ -50,8 +50,6 @@ const PILL_NEUTRAL = `${PILL_BUTTON_BASE} border-neutral-200 bg-white text-neutr
 const PILL_DANGER_ACTIVE = `${PILL_BUTTON_BASE} border-red-500 bg-red-50 text-red-600 hover:bg-red-100`;
 const PILL_ACTIVE = `${PILL_BUTTON_BASE} border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800`;
 
-// A single transient getQueue RPC error shouldn't drop an otherwise-healthy
-// WebRTC channel — only tear down and re-dial after this many in a row.
 const MAX_QUEUE_FAILURES = 3;
 
 export function Dashboard() {
@@ -87,8 +85,6 @@ export function Dashboard() {
     );
 
     let cancelled = false;
-    // One connection per machine (keyed by partId), with shared dial-timeout
-    // and teardown behavior — same manager the kiosk uses.
     const connections = createConnectionManager();
     let queueInterval: ReturnType<typeof setInterval> | undefined;
     let machinesInterval: ReturnType<typeof setInterval> | undefined;
@@ -96,8 +92,6 @@ export function Dashboard() {
     let currentClient: VIAM.ViamClient | null = null;
     let currentMachines: Machine[] = [];
 
-    // Consecutive getQueue failures per partId, so we only drop a connection
-    // after MAX_QUEUE_FAILURES rather than on every transient RPC error.
     const queueFailures = new Map<string, number>();
 
     const setQueue = (machineId: string, state: MachineQueueState) => {
@@ -116,8 +110,6 @@ export function Dashboard() {
 
       let conn: ViamConnection;
       try {
-        // The manager dials with a timeout and evicts on failure, so a stuck
-        // dial can't wedge the pool and the next cycle re-dials cleanly.
         conn = await connections.get(partId);
       } catch (e) {
         console.error(`failed to connect to ${machineId}:`, e);
@@ -127,9 +119,6 @@ export function Dashboard() {
       }
 
       try {
-        // A machine can be online and reachable without running the coffee
-        // service. That's not an error — keep the connection and mark it so
-        // the dashboard can show a distinct (yellow) state.
         if (!(await hasCoffeeService(conn))) {
           queueFailures.delete(partId);
           setQueue(machineId, { kind: "no-service" });
@@ -146,7 +135,6 @@ export function Dashboard() {
           e
         );
         if (failures >= MAX_QUEUE_FAILURES) {
-          // Channel looks dead — tear it down so the next cycle re-dials.
           connections.invalidate(partId);
           queueFailures.delete(partId);
         }
@@ -156,23 +144,16 @@ export function Dashboard() {
 
     let queueRefreshInFlight = false;
     const refreshQueues = async () => {
-      // Skip if a prior cycle is still running so ticks can't pile up on a
-      // slow machine; the interval will catch the next one.
       if (queueRefreshInFlight) return;
       queueRefreshInFlight = true;
       try {
         const targets = currentMachines.filter((m) => m.online && m.mainPartId);
-        // Fan out across machines so one slow machine can't stretch the cycle.
         await Promise.allSettled(targets.map(refreshOneQueue));
       } finally {
         queueRefreshInFlight = false;
       }
     };
 
-    // Re-list machines so online/offline status (and the status dot) stays
-    // live, and tear down the pooled connection of any machine that's no
-    // longer online — otherwise a dead channel lingers in the pool and the
-    // next cycle burns MAX_QUEUE_FAILURES before re-dialing when it returns.
     const refreshMachines = async () => {
       if (!currentClient) return;
       try {
@@ -265,8 +246,6 @@ export function Dashboard() {
         refreshAggregates();
         refreshQueues();
 
-        // The today panel renders open from the first paint, so its rows are
-        // fetched here rather than waiting for a click.
         loadOrdersForDay(client, null, startOfToday())
           .then((orders) => !cancelled && setPanelOrders(orders))
           .catch((e) => {
@@ -389,8 +368,6 @@ export function Dashboard() {
           ))}
       </ul>
 
-      {/* Chart and leaderboard share a row: the leaderboard is two short lists
-          and was costing a full screen of height on its own. */}
       <div className="flex flex-col lg:flex-row gap-6 mb-6">
       <section className="grow min-w-0">
         <h2 className="text-xl font-semibold text-neutral-900">Orders</h2>
@@ -466,8 +443,6 @@ export function Dashboard() {
         </div>
       </div>
 
-      {/* Full width, and outside the chart's loading branch: today's orders
-          don't depend on the 7-day aggregate and shouldn't wait for it. */}
       {panel && (
         <OrdersPanel
           key={panelKey(panel)}

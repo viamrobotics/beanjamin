@@ -8,8 +8,6 @@ import (
 	"github.com/golang/geo/r3"
 )
 
-// TestContainerDimensionsBoxDims verifies the held-item box extents: a square
-// footprint of the diameter, and the container's height.
 func TestContainerDimensionsBoxDims(t *testing.T) {
 	d := &ContainerDimensions{DiameterMm: 70, HeightMm: 140}
 	if got, want := d.boxDims(), (r3.Vector{X: 70, Y: 70, Z: 140}); got != want {
@@ -96,10 +94,6 @@ func TestHandleDimensionsValidate(t *testing.T) {
 	}
 }
 
-// With mug drinks on, the shelf retreat must be level with the serving grab:
-// the open jaws leave a released mug and must not catch its handle. The
-// retreat is checked when one is set, the approach otherwise; with mug drinks
-// off, a raised approach is fine.
 func TestValidateServingRetreatLevelForMugs(t *testing.T) {
 	cfg := validMugDrinksConfig()
 	cfg.ServingGrabRelativePose = &RelativePose{Y: 20, Z: 4}

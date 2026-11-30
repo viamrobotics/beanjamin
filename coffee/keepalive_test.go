@@ -14,8 +14,6 @@ func TestMachineActivityStoreRoundTrip(t *testing.T) {
 	t.Setenv("VIAM_MODULE_DATA", dir)
 	logger := logging.NewTestLogger(t)
 
-	// A fresh store with no file on disk reports the zero time, which makes any
-	// elapsed check due — the machine is treated as long idle.
 	first := newMachineActivityStore(logger)
 	if got := first.get(); !got.IsZero() {
 		t.Errorf("get() on an empty store = %v, want the zero time", got)
@@ -27,7 +25,6 @@ func TestMachineActivityStoreRoundTrip(t *testing.T) {
 		t.Errorf("get() after record = %v, want %v", got, stamp)
 	}
 
-	// A new store reads the persisted value back — this is the reconfigure case.
 	second := newMachineActivityStore(logger)
 	if got := second.get(); !got.Equal(stamp) {
 		t.Errorf("get() on a reloaded store = %v, want %v", got, stamp)
@@ -38,8 +35,6 @@ func TestMachineActivityStoreWithoutModuleData(t *testing.T) {
 	t.Setenv("VIAM_MODULE_DATA", "")
 	logger := logging.NewTestLogger(t)
 
-	// No directory to write to: the store still works in memory, it just does not
-	// survive a restart.
 	a := newMachineActivityStore(logger)
 	stamp := time.Date(2026, 8, 26, 9, 30, 0, 0, time.UTC)
 	a.record(logger, stamp)
@@ -57,8 +52,6 @@ func TestMachineActivityStoreCorruptFile(t *testing.T) {
 		t.Fatalf("seeding a corrupt file: %v", err)
 	}
 
-	// Unreadable content must degrade to "long idle" rather than failing
-	// construction — a purge is cheap and a wedged coffee service is not.
 	a := newMachineActivityStore(logger)
 	if got := a.get(); !got.IsZero() {
 		t.Errorf("get() with a corrupt file = %v, want the zero time", got)
@@ -66,13 +59,12 @@ func TestMachineActivityStoreCorruptFile(t *testing.T) {
 }
 
 func TestShouldPurge(t *testing.T) {
-	w, err := newKeepAliveWindow(validKeepAlive()) // 07:45–17:00 America/New_York, Mon–Fri
+	w, err := newKeepAliveWindow(validKeepAlive())
 	if err != nil {
 		t.Fatalf("newKeepAliveWindow: %v", err)
 	}
 	threshold := 40 * time.Minute
 
-	// A Thursday inside the window.
 	inWindow := time.Date(2026, 1, 15, 12, 0, 0, 0, w.loc)
 	longIdle := inWindow.Add(-90 * time.Minute)
 	recent := inWindow.Add(-5 * time.Minute)
@@ -150,8 +142,6 @@ func TestShouldPurge(t *testing.T) {
 }
 
 func TestRecordMachineActivityWithoutKeepAlive(t *testing.T) {
-	// Every machine without keepalive configured has a nil store, and prepareDrink
-	// calls this unconditionally after a successful brew.
 	s := &beanjaminCoffee{cfg: &Config{}, logger: logging.NewTestLogger(t)}
-	s.recordMachineActivity() // must not panic
+	s.recordMachineActivity()
 }

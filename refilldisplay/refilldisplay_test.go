@@ -13,7 +13,6 @@ import (
 	generic "go.viam.com/rdk/services/generic"
 )
 
-// fakeMonitor is a sensor whose readings the test sets.
 type fakeMonitor struct {
 	resource.Named
 	resource.AlwaysRebuild
@@ -67,7 +66,6 @@ func (f *fakeMonitor) failCommands(err error) {
 	f.doErr = err
 }
 
-// fakeDeck records every update_display it receives.
 type fakeDeck struct {
 	resource.Named
 	resource.AlwaysRebuild
@@ -98,7 +96,6 @@ func (f *fakeDeck) sent() []map[string]any {
 	return append([]map[string]any(nil), f.calls...)
 }
 
-// keysOf returns the "keys" map of the n-th update_display call.
 func keysOf(t *testing.T, calls []map[string]any, n int) map[string]any {
 	t.Helper()
 	if n >= len(calls) {
@@ -143,7 +140,7 @@ func TestStateOf(t *testing.T) {
 		{22, false, true, stateNear},
 		{25, true, true, stateDue},
 		{30, true, false, stateDue},
-		{0, true, false, stateDue}, // the monitor's rule is the authority
+		{0, true, false, stateDue},
 		{0, false, true, stateFresh},
 	}
 	for _, c := range cases {
@@ -170,20 +167,16 @@ func TestRender(t *testing.T) {
 		t.Errorf("due: got %+v", p)
 	}
 
-	// No rule for the reading means no _triggered flag, so it can never be due,
-	// and with no threshold the text shows just the count.
 	p, ok = render(Button{Name: "water", Reading: "water_used", Label: "Water"}, map[string]any{"water_used": 99.0}, colors, 0)
 	if !ok || p.Color != "teal" || p.Text != "Water 99" {
 		t.Errorf("no rule: got %+v ok=%v", p, ok)
 	}
 
-	// {threshold} in custom text is "?" when the button has none.
 	p, _ = render(Button{Name: "ice", Reading: "ice_dispenses", Text: "{value} of {threshold}"}, map[string]any{"ice_dispenses": 2.0}, colors, 0)
 	if p.Text != "2 of ?" {
 		t.Errorf("unknown threshold: got %q", p.Text)
 	}
 
-	// Name stands in for a missing label, and custom text and colors apply.
 	p, _ = render(Button{Name: "ice", Reading: "ice_dispenses", Text: "Used {value}x"}, map[string]any{"ice_dispenses": 2.0}, Colors{OK: "teal"}.withDefaults(), 0)
 	if p.Text != "Used 2x" || p.Color != "teal" {
 		t.Errorf("custom: got %+v", p)
@@ -199,37 +192,30 @@ func TestRender(t *testing.T) {
 	}
 }
 
-// Outside a rule's active windows the monitor freezes "<key>_triggered", so the
-// display must judge by the count, not the stale flag.
 func TestRenderWhenMonitorIsSnoozed(t *testing.T) {
 	colors := Colors{}.withDefaults()
 	b := Button{Name: "water", Reading: "water_used", Label: "Water", Threshold: 25}
 
-	// Refilled on a weekend: the flag is still true from Friday, the count is 0.
 	p, _ := render(b, map[string]any{"water_used": 0.0, "water_used_triggered": true, "water_used_snoozed": true}, colors, 0)
 	if p.State != stateFresh || p.Color != "green" {
 		t.Errorf("stale flag after a refill: got %+v, want fresh/green", p)
 	}
 
-	// Ran down overnight: the flag is still false, the count is past the limit.
 	p, _ = render(b, map[string]any{"water_used": 26.0, "water_used_triggered": false, "water_used_snoozed": true}, colors, 0)
 	if p.State != stateDue || p.Color != "red" {
 		t.Errorf("past the limit while snoozed: got %+v, want due/red", p)
 	}
 
-	// Within the limit while snoozed.
 	p, _ = render(b, map[string]any{"water_used": 10.0, "water_used_triggered": true, "water_used_snoozed": true}, colors, 0)
 	if p.State != stateOK {
 		t.Errorf("within the limit while snoozed: got %+v, want ok", p)
 	}
 
-	// Snoozed with no threshold known: nothing better than the flag.
 	p, _ = render(Button{Name: "water", Reading: "water_used", Label: "Water"}, map[string]any{"water_used": 0.0, "water_used_triggered": true, "water_used_snoozed": true}, colors, 0)
 	if p.State != stateDue {
 		t.Errorf("snoozed without a threshold keeps the flag: got %+v", p)
 	}
 
-	// Not snoozed: the monitor's flag is the authority, as before.
 	p, _ = render(b, map[string]any{"water_used": 10.0, "water_used_triggered": true, "water_used_snoozed": false}, colors, 0)
 	if p.State != stateDue {
 		t.Errorf("not snoozed: got %+v, want the flag to win", p)
@@ -241,15 +227,15 @@ func TestIsNear(t *testing.T) {
 		value, threshold, pct float64
 		want                  bool
 	}{
-		{20, 25, 20, true},  // exactly on the line
-		{19, 25, 20, false}, // just short of it
+		{20, 25, 20, true},
+		{19, 25, 20, false},
 		{24, 25, 20, true},
 		{16, 20, 20, true},
 		{15, 20, 20, false},
-		{5, 6, 20, true}, // 4.8 and up
+		{5, 6, 20, true},
 		{4, 6, 20, false},
-		{1, 25, 0, false},  // 0 turns the warning off
-		{25, 25, 20, true}, // at the threshold; the monitor decides "due"
+		{1, 25, 0, false},
+		{25, 25, 20, true},
 		{87.5, 100, 12.5, true},
 	}
 	for _, c := range cases {
@@ -274,7 +260,6 @@ func TestRenderNearBand(t *testing.T) {
 	if p.State != stateOK {
 		t.Errorf("below the band: got %+v", p)
 	}
-	// Due and fresh both win over the warning.
 	p, _ = render(b, reading(25, true), colors, 20)
 	if p.State != stateDue || p.Color != "red" {
 		t.Errorf("due inside the band: got %+v", p)
@@ -284,25 +269,21 @@ func TestRenderNearBand(t *testing.T) {
 		t.Errorf("fresh: got %+v", p)
 	}
 
-	// Off by default.
 	p, _ = render(b, reading(24, false), colors, 0)
 	if p.State != stateOK {
 		t.Errorf("near_percent unset: got %+v, want ok", p)
 	}
 
-	// No threshold, no warning.
 	p, _ = render(Button{Name: "water", Reading: "water_used", Label: "Water"}, map[string]any{"water_used": 24.0}, colors, 20)
 	if p.State != stateOK {
 		t.Errorf("no threshold: got %+v, want ok", p)
 	}
 
-	// While snoozed the count decides, and the band still applies.
 	p, _ = render(b, map[string]any{"water_used": 21.0, "water_used_triggered": true, "water_used_snoozed": true}, colors, 20)
 	if p.State != stateNear {
 		t.Errorf("snoozed within the band with a stale flag: got %+v, want near", p)
 	}
 
-	// The default near color applies if none is configured.
 	p, _ = render(b, reading(22, false), Colors{}.withDefaults(), 20)
 	if p.Color != "salmon" {
 		t.Errorf("default near color = %q, want salmon", p.Color)
@@ -357,7 +338,6 @@ func TestSyncPushesOnlyChanges(t *testing.T) {
 	r, _ := newTestDisplay(t, mon, deck, "Refill")
 	ctx := context.Background()
 
-	// First sync paints both buttons, on the configured page.
 	if err := r.sync(ctx, false); err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +359,6 @@ func TestSyncPushesOnlyChanges(t *testing.T) {
 		t.Errorf("beans = %v", beans)
 	}
 
-	// Nothing changed, so nothing is sent.
 	if err := r.sync(ctx, false); err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +366,6 @@ func TestSyncPushesOnlyChanges(t *testing.T) {
 		t.Errorf("calls = %d after an unchanged poll, want 1", n)
 	}
 
-	// One counter crosses its threshold: only that button is sent.
 	mon.set(map[string]any{
 		"water_used": 25.0, "water_used_triggered": true,
 		"regular_grinds": 0.0, "regular_grinds_triggered": false,
@@ -407,7 +385,6 @@ func TestSyncPushesOnlyChanges(t *testing.T) {
 		t.Errorf("water not red: %v", keys["water"])
 	}
 
-	// A refill resets it to fresh/green.
 	mon.set(map[string]any{
 		"water_used": 0.0, "water_used_triggered": false,
 		"regular_grinds": 0.0, "regular_grinds_triggered": false,
@@ -468,7 +445,6 @@ func TestSyncRetriesWhenDeckIsDown(t *testing.T) {
 		t.Fatalf("nothing should be recorded as sent: %v", r.pushed)
 	}
 
-	// When the deck comes back the same buttons are sent again.
 	deck.mu.Lock()
 	deck.err = nil
 	deck.mu.Unlock()
@@ -481,12 +457,11 @@ func TestSyncRetriesWhenDeckIsDown(t *testing.T) {
 }
 
 func TestSyncMonitorErrorAndMissingReading(t *testing.T) {
-	mon := newFakeMonitor(map[string]any{"water_used": 3.0}) // regular_grinds is missing
+	mon := newFakeMonitor(map[string]any{"water_used": 3.0})
 	deck := newFakeDeck()
 	r, _ := newTestDisplay(t, mon, deck, "Refill")
 	ctx := context.Background()
 
-	// A missing reading skips that button but still paints the others.
 	if err := r.sync(ctx, false); err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +496,6 @@ func TestDoCommandRefresh(t *testing.T) {
 		t.Errorf("buttons = %v", buttons)
 	}
 
-	// A refresh repaints everything even if nothing changed.
 	if _, err := r.DoCommand(ctx, map[string]any{"refresh": true}); err != nil {
 		t.Fatal(err)
 	}
@@ -543,9 +517,8 @@ func TestRefillResetsCounterAndRepaints(t *testing.T) {
 	r, _ := newTestDisplay(t, mon, deck, "Refill")
 	usage := r.usage.(*fakeMonitor)
 	ctx := context.Background()
-	_ = r.sync(ctx, false) // the deck shows the starting state
+	_ = r.sync(ctx, false)
 
-	// The monitor re-checks and sees the reset counter once asked to.
 	mon.set(map[string]any{
 		"water_used": 0.0, "water_used_triggered": false,
 		"regular_grinds": 4.0, "regular_grinds_triggered": false,
@@ -558,7 +531,6 @@ func TestRefillResetsCounterAndRepaints(t *testing.T) {
 		t.Errorf("result = %v", res)
 	}
 
-	// Only that button's counter was reset, on the usage sensor.
 	cmds := usage.commands()
 	if len(cmds) != 1 {
 		t.Fatalf("usage commands = %v, want 1", cmds)
@@ -568,7 +540,6 @@ func TestRefillResetsCounterAndRepaints(t *testing.T) {
 		t.Errorf("merge = %v, want only usage: 0", cmds[0])
 	}
 
-	// The monitor was asked to re-check, and the deck repainted green.
 	if cmds := mon.commands(); len(cmds) != 1 || cmds[0]["check"] != true {
 		t.Errorf("monitor commands = %v, want a check", cmds)
 	}
@@ -608,8 +579,6 @@ func TestRefillResetFailureIsAnError(t *testing.T) {
 	}
 }
 
-// The counter is the part that matters: if only the follow-up fails it is still
-// reset, so the call succeeds and reports that the buttons will catch up later.
 func TestRefillSucceedsWhenRecheckFails(t *testing.T) {
 	mon := newFakeMonitor(map[string]any{"water_used": 5.0, "regular_grinds": 1.0})
 	mon.failCommands(errors.New("monitor busy"))

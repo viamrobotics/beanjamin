@@ -1,11 +1,5 @@
 package speech
 
-// When an order genuinely faults (not an operator cancel — cancels speak
-// their own calmer announcement), the machine speaks a snarky failure line
-// and raises a transient fault_active flag in the coffee service's Status(),
-// which the conversation-bundle stack (voice-command → led-bridge) renders as
-// a red LED flash. This package knows nothing about LEDs.
-
 import (
 	"context"
 	"sync/atomic"
@@ -16,8 +10,6 @@ import (
 	"go.viam.com/rdk/logging"
 )
 
-// faultWindow is how long fault_active stays raised after a genuine fault —
-// the window the LED strip flashes red for. A var so tests can shorten it.
 var faultWindow = 5 * time.Second
 
 // FaultAlarm owns the transient fault_active flag and the spoken failure line
@@ -49,8 +41,6 @@ func (a *FaultAlarm) ReactToOrderFailure(r order.Reading) {
 		return
 	}
 	a.active.Store(true)
-	// Overlapping faults within faultWindow may clear the flag early; a rare
-	// double-fault clearing the LED a few seconds sooner isn't worth guarding.
 	time.AfterFunc(faultWindow, func() { a.active.Store(false) })
 	if !a.speaker.Configured() {
 		return

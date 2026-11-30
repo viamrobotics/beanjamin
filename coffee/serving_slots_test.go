@@ -17,7 +17,6 @@ func TestEmptyCupAreaPrefersDirtyContainerArea(t *testing.T) {
 	s.servingSlot = &servingSlotStore{}
 	s.dirtyContainerSlot = &servingSlotStore{}
 
-	// No dirty-container area: the empty cup goes to the serving area.
 	if got := s.emptyCupArea(); got.frame != servingAreaFrameName || got.slots != s.servingSlot {
 		t.Fatalf("without a dirty-container area: got %q, want %q with the serving counter", got.frame, servingAreaFrameName)
 	}
@@ -50,13 +49,10 @@ func TestServingAreaDropZOffset(t *testing.T) {
 	fs := clawsStaticFS(t, spatialmath.NewZeroPose())
 	s := heldGeomService(t, fs)
 
-	// Nothing held: the fixed fallback offset (tuned for the cup).
 	if got := s.servingAreaDropZOffset(); got != shelfDropZOffsetMm {
 		t.Fatalf("fallback offset = %g, want %g", got, shelfDropZOffsetMm)
 	}
 
-	// Container held: half its height (the 80mm test box -> 40), so its bottom
-	// lands on the shelf rather than being driven in like a taller glass was.
 	addHeldItem(t, s, testBox(t, spatialmath.NewZeroPose()))
 	if got := s.servingAreaDropZOffset(); math.Abs(got-40) > 1e-6 {
 		t.Fatalf("height-derived offset = %g, want 40", got)
@@ -78,7 +74,6 @@ func TestServingSlotStoreRoundTrip(t *testing.T) {
 		t.Errorf("get() after set = %d, want 7", got)
 	}
 
-	// A new store reads the persisted value back — this is the reconfigure case.
 	second := newServingSlotStore(logger, servingAreaFrameName, servingSlotFile)
 	if got := second.get(); got != 7 {
 		t.Errorf("get() on a reloaded store = %d, want 7", got)
@@ -105,13 +100,11 @@ func TestServingSlotStoreCorruptFile(t *testing.T) {
 		t.Fatalf("seeding a corrupt file: %v", err)
 	}
 
-	// Unreadable content must degrade to slot 0 rather than failing construction.
 	if got := newServingSlotStore(logger, servingAreaFrameName, servingSlotFile).get(); got != 0 {
 		t.Errorf("get() with a corrupt file = %d, want 0", got)
 	}
 }
 
-// holdLabeled attaches a box labeled label as the held item.
 func holdLabeled(t *testing.T, s *beanjaminCoffee, label string) {
 	t.Helper()
 	box, err := spatialmath.NewBox(spatialmath.NewZeroPose(), r3.Vector{X: 40, Y: 40, Z: 80}, label)
@@ -128,7 +121,6 @@ func TestDropZOffsetForMug(t *testing.T) {
 	s.cfg.MugDimensions = &ContainerDimensions{HeightMm: 97}
 	s.cfg.MugGrabRelativePose = &RelativePose{Z: 5}
 	holdLabeled(t, s, pickupLabelMug)
-	// Like every other container, a mug drops at the held item's half-height.
 	if got := s.servingAreaDropZOffset(); got != 40 {
 		t.Fatalf("mug drop offset = %g, want the held half-height 40", got)
 	}

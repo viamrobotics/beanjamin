@@ -1,12 +1,9 @@
 package coffee
 
-// Arm steps: the Step description each brew phase is built from, and
-// executeStep, which turns one into a direct move, pivot or circular motion.
-// Also the step labels a running sequence publishes through setStep.
-
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	toggleswitch "go.viam.com/rdk/components/switch"
@@ -14,11 +11,6 @@ import (
 )
 
 const (
-	// shortPause lets the arm settle where something depends on it standing
-	// still: a camera frame, the jaws closing on or releasing a container, the
-	// portafilter before the lock pivot reads its pose, liquid before a pour. A
-	// move followed only by another move starts from rest anyway and gains
-	// nothing from one, and every pause holds up the moves queued behind it.
 	shortPause   = 100 * time.Millisecond
 	gripperPause = 500 * time.Millisecond
 	pourPause    = 3 * time.Second
@@ -75,7 +67,6 @@ type Step struct {
 	// whole path of a direct move, so a free traverse can't tip what it carries.
 	OrientationToleranceDegs float64
 
-	// PoseSwitch is the switch this step's pose is read from (fetchPose).
 	PoseSwitch toggleswitch.Switch
 
 	// Circular motion: move in small circles around PoseName to distribute
@@ -86,9 +77,6 @@ type Step struct {
 	CircularPointsPerRev int
 }
 
-// runSteps runs the steps as one chunk, wrapping the first failure with label
-// (e.g. "tamp_ground") so the caller's error identifies the failed phase.
-// Inside an open chunk, the steps join it.
 func (s *beanjaminCoffee) runSteps(ctx, cancelCtx context.Context, label string, steps ...Step) error {
 	return s.inChunk(label, func() error {
 		for _, step := range steps {
@@ -100,8 +88,6 @@ func (s *beanjaminCoffee) runSteps(ctx, cancelCtx context.Context, label string,
 	})
 }
 
-// executeStep moves the arm as step says: recorded in the open chunk, or
-// planned and run as a chunk of its own (addMotion).
 func (s *beanjaminCoffee) executeStep(ctx, cancelCtx context.Context, step Step) error {
 	select {
 	case <-ctx.Done():
@@ -116,9 +102,6 @@ func (s *beanjaminCoffee) executeStep(ctx, cancelCtx context.Context, step Step)
 		})
 }
 
-// Step labels surfaced through setStep -> get_queue, the order sensor's
-// failed_step, and the web tracker. Constants so the brew sequence
-// (prepare.go) and the operator commands reference the same strings.
 const (
 	stepGrinding             = "Grinding"
 	stepTamping              = "Tamping"
@@ -135,19 +118,68 @@ const (
 	stepAddingHotWater       = "Adding hot water"
 	stepAddingSpice          = "Adding spice"
 	stepFinishingUp          = "Finishing up"
-	// stepKeepAlive is published while a keep-alive purge runs. No order is
-	// active, so it surfaces through Status/get_queue only, never on an order.
-	stepKeepAlive = "Keep-alive purge"
+	stepKeepAlive            = "Keep-alive purge"
 )
 
+type phaseSlot struct {
+	steps []string
+	then  []string
+}
+
+type phasePlan struct {
+	slots      []phaseSlot
+	unnumbered []string
+}
+
+var drinkPhases = phasePlan{
+	slots: []phaseSlot{
+		{steps: []string{stepGrinding}},
+		{steps: []string{stepTamping}},
+		{steps: []string{stepLockingPortafilter}},
+		{steps: []string{stepReleasingFilter}},
+		{steps: []string{stepPlacingCup, stepPlacingMug}},
+		{steps: []string{stepBrewing}, then: []string{stepServing, stepAddingHotWater}},
+		{steps: []string{stepGrabbingFilter}},
+		{steps: []string{stepUnlockingPortafilter}},
+		{steps: []string{stepFinishingUp}},
+	},
+	unnumbered: []string{stepCleaning},
+}
+
+var hotWaterPhases = phasePlan{
+	slots: []phaseSlot{
+		{steps: []string{stepLockingPortafilter}},
+		{steps: []string{stepReleasingFilter}},
+		{steps: []string{stepPlacingMug}},
+		{steps: []string{stepAddingHotWater}},
+		{steps: []string{stepServing}},
+		{steps: []string{stepGrabbingFilter}},
+		{steps: []string{stepUnlockingPortafilter}},
+		{steps: []string{stepFinishingUp}},
+	},
+}
+
+func (p phasePlan) progress(step, detail string) string {
+	if slices.Contains(p.unnumbered, step) {
+		return "post: " + detail
+	}
+	total := len(p.slots)
+	for i, slot := range p.slots {
+		if slices.Contains(slot.steps, step) {
+			return fmt.Sprintf("step %d/%d: %s", i+1, total, detail)
+		}
+		if j := slices.Index(slot.then, step); j >= 0 {
+			return fmt.Sprintf("step %d%c/%d: %s", i+1, rune('b'+j), total, detail)
+		}
+	}
+	return fmt.Sprintf("step ?/%d: %s", total, detail)
+}
+
 func (s *beanjaminCoffee) setStep(step string) {
-	// Handed off so the label tracks the arm, not the planner.
 	s.handOffEffect(func() { s.setStepNow(step) })
 }
 
 func (s *beanjaminCoffee) setStepNow(step string) {
 	s.currentStep.Store(step)
-	// No-op when nothing is on the arm, which is what a keep-alive purge wants:
-	// its step is service-global and belongs to no order.
 	s.queue.SetCurrentStep(step)
 }

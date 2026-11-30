@@ -64,9 +64,6 @@ export function ChooseDrink({
   const [unavailableTapped, setUnavailableTapped] = useState<string | null>(
     null,
   );
-  // The selected drink's own choices, shown in a panel under the grid rather
-  // than on its card: the card is too small to keep the chips readable, and
-  // the spice list grows with the machine's rack.
   const optionsDrink =
     selectedDrink && !unavailableDrinks.includes(selectedDrink)
       ? selectedDrink
@@ -116,8 +113,6 @@ export function ChooseDrink({
     );
   };
 
-  // A menu drink the machine can't make right now. It keeps its place in the
-  // grid so the layout doesn't jump when the ice machine drops or comes back.
   const renderPausedCard = (
     drink: (typeof GRID_DRINKS)[number],
     i: number,
@@ -255,8 +250,6 @@ export function ChooseDrink({
         {optionsDrink && (showMilk || showSpice) && (
           <section
             key={optionsDrink}
-            // Brings the panel into view on a short screen, where it would
-            // otherwise open below the fold under the sticky footer.
             ref={(el) =>
               el?.scrollIntoView({ block: "nearest", behavior: "smooth" })
             }
@@ -314,8 +307,6 @@ export function ChooseDrink({
           </section>
         )}
 
-        {/* Sticky so the fulfillment choice and Next stay reachable when the
-            grid overflows a short screen; the fade marks cards scrolling under it. */}
         <div className="sticky bottom-0 z-10 -mx-10 flex flex-col gap-6 bg-white px-10 pb-6 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-white before:to-transparent">
           <div
             className="anim-in flex justify-center"
@@ -369,9 +360,6 @@ export function ChooseDrink({
   );
 }
 
-// OptionChips is one labeled choice in the customize panel (the milk, the
-// spice). The chips wrap, so a longer spice rack adds a line instead of
-// squeezing the labels.
 function OptionChips({
   label,
   options,

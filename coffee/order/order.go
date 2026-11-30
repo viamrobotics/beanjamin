@@ -116,7 +116,6 @@ func NewOrder(drink, customerName, greeting, completion string) Order {
 	}
 }
 
-// copyOrder returns a value-copy of o with StepHistory deep-copied.
 func copyOrder(o Order) Order {
 	out := o
 	if o.StepHistory != nil {

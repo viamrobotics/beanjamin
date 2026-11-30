@@ -1,22 +1,5 @@
 package icevision
 
-// Saving the frame a dispense ended on.
-//
-// The shadow's log lines say what the two methods decided; they cannot say
-// whether the stop row still matches how this glass was gripped. That question
-// is only answerable from the picture, and the seating changes grab to grab.
-//
-// It rides the same path as the motion-plan requests: written into
-// save_motion_requests_dir under tag= segments, which the Viam data manager
-// reads on sync to tag the uploaded file, so the frames are filterable on the
-// data page by order and by how the dispense ended.
-//
-// Every dispense inside an order leaves a frame; a hand-run action leaves one
-// only when the DoCommand asked with "annotate": true. An order's dispense is
-// the one nobody was standing there to watch, so its frame is the one worth
-// keeping. A hand-run action is usually a tuning loop fired as fast as it can
-// be typed, and stays opt-in.
-
 import (
 	"bytes"
 	"context"
@@ -30,10 +13,6 @@ import (
 	"go.viam.com/rdk/logging"
 )
 
-// annotateFramesKey carries the per-request "annotate" flag from DoCommand down
-// to the measurement. Threading a debugging toggle through every step signature
-// to reach it would cost more than it is worth, and request-scoped and read-only
-// is what a context value is for.
 type annotateFramesKey struct{}
 
 // WithFrameSaving marks ctx as a hand-run action that should leave annotated
@@ -42,7 +21,6 @@ func WithFrameSaving(ctx context.Context) context.Context {
 	return context.WithValue(ctx, annotateFramesKey{}, true)
 }
 
-// frameSavingOn reports whether this call asked for frames.
 func frameSavingOn(ctx context.Context) bool {
 	on, _ := ctx.Value(annotateFramesKey{}).(bool)
 	return on
@@ -55,10 +33,6 @@ func FramesWanted(ctx context.Context, orderID string) bool {
 	return frameSavingOn(ctx) || orderID != ""
 }
 
-// frameJPEGQuality keeps a saved frame near 150 KB rather than the ~900 KB a
-// PNG of the same annotation costs. The source is a JPEG off the camera, so a
-// second lossy pass costs nothing the drawing needs — the annotation is flat
-// color over a photo, not fine detail.
 const frameJPEGQuality = 85
 
 // SaveFrame annotates and writes one frame. outcome names how the run ended and
@@ -123,9 +97,6 @@ func frameTagDir(baseDir, orderID, outcome string) string {
 	return filepath.Join(parts...)
 }
 
-// describeReading renders one method's reading for the caption. Which side of
-// the stop row it falls on is left to the picture, where the stop row is drawn
-// a few pixels away and says it better than a clause would.
 func describeReading(r Reading) string {
 	if !r.Found {
 		return "no surface"

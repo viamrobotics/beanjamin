@@ -20,15 +20,12 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// recordingPin records every Set on the ice pin, which is what the tests about
-// the pin actually assert: not that it was closed, but that it was closed on
-// whichever path the test took.
 type recordingPin struct {
 	*inject.GPIOPin
 	mu       sync.Mutex
 	sets     []bool
 	fail     error
-	failHigh error // fails only the HIGH write, as a lost response does
+	failHigh error
 }
 
 func newRecordingBoard(t *testing.T) (*inject.Board, *recordingPin) {
@@ -54,9 +51,6 @@ func (p *recordingPin) history() []bool {
 	return append([]bool(nil), p.sets...)
 }
 
-// iceTestService builds a service with the dispense timings scaled down so the
-// loop runs in milliseconds. The ratios are what the loop cares about. It has
-// no camera, so a real measurement fails with "no source camera".
 func iceTestService(t *testing.T, cfg *Config) (*beanjaminCoffee, *recordingPin) {
 	t.Helper()
 	if cfg == nil {
@@ -67,8 +61,6 @@ func iceTestService(t *testing.T, cfg *Config) (*beanjaminCoffee, *recordingPin)
 	if cfg.IceCheckIntervalSec == 0 {
 		cfg.IceCheckIntervalSec = 0.002
 	}
-	// 0 would mean "unset" and fall back to the real 2s hold, which is longer
-	// than any ceiling here.
 	if cfg.IceDispenseMinSec == 0 {
 		cfg.IceDispenseMinSec = 0.001
 	}
@@ -88,7 +80,6 @@ func iceTestService(t *testing.T, cfg *Config) (*beanjaminCoffee, *recordingPin)
 	}, pin
 }
 
-// loadFixture decodes one of the ice-level fixtures kept with the measurement.
 func loadFixture(t *testing.T, name string) image.Image {
 	t.Helper()
 	f, err := os.Open(filepath.Join("icevision", "testdata", "icelevel", name))
@@ -112,8 +103,6 @@ func savedFrames(t *testing.T, dir string) []string {
 	return found
 }
 
-// readings replays a fixed sequence of measurements, holding the last one once
-// it runs out, so a test states only the part of the run it is about.
 func readings(found ...bool) func(context.Context) (icevision.Measurement, error) {
 	var i int
 	var mu sync.Mutex
@@ -132,9 +121,6 @@ func readings(found ...bool) func(context.Context) (icevision.Measurement, error
 	}
 }
 
-// shadowReadings replays the two methods independently, which is the only thing
-// the shadow tests are about: what the contrast step decides must not move when
-// the shadow says something else.
 func shadowReadings(contrast, brightness []bool, brightnessRow int) func(context.Context) (icevision.Measurement, error) {
 	var i int
 	var mu sync.Mutex
@@ -160,8 +146,6 @@ func shadowReadings(contrast, brightness []bool, brightnessRow int) func(context
 	}
 }
 
-// TestDwellUntilFullStopsOnDisappearanceAfterSighting is the happy path: ice
-// appears, rises, and leaves the top of the band.
 func TestDwellUntilFullStopsOnDisappearanceAfterSighting(t *testing.T) {
 	s, _ := iceTestService(t, nil)
 	start := time.Now()
@@ -178,11 +162,8 @@ func TestDwellUntilFullStopsOnDisappearanceAfterSighting(t *testing.T) {
 	}
 }
 
-// A single miss after a sighting is a dropped frame, not a full glass.
 func TestDwellUntilFullNeedsConfirmedDisappearance(t *testing.T) {
 	s, _ := iceTestService(t, nil)
-	// One miss between sightings, then a real disappearance. If a lone miss
-	// stopped the dispense this would return before the ice had risen.
 	measure, calls := countingReadings(true, true, false, true, true, false, false)
 	if _, err := s.dwellUntilFull(context.Background(), context.Background(), measure); err != nil {
 		t.Fatalf("dwellUntilFull: %v", err)
@@ -192,9 +173,6 @@ func TestDwellUntilFullNeedsConfirmedDisappearance(t *testing.T) {
 	}
 }
 
-// The asymmetry that matters: one false sighting during the ~20 empty ticks
-// before ice arrives must not arm the latch and let the next empty reading stop
-// a dispense on an empty glass.
 func TestDwellUntilFullIgnoresLoneFalseSighting(t *testing.T) {
 	s, _ := iceTestService(t, &Config{IceDispenseMaxSec: 0.2})
 	measure, calls := countingReadings(false, true, false, false, false, false, false, false, false, false)
@@ -206,15 +184,12 @@ func TestDwellUntilFullIgnoresLoneFalseSighting(t *testing.T) {
 	if !res.timedOut || res.sawSurface {
 		t.Errorf("timedOut=%v sawSurface=%v, want true false — a lone glare frame armed the latch", res.timedOut, res.sawSurface)
 	}
-	// Nothing ever confirmed, so the only correct ending is the ceiling.
 	if elapsed := time.Since(start); elapsed < secondsToDuration(0.2) {
 		t.Errorf("returned after %s, before the %v ceiling — a lone glare frame armed the stop latch (%d readings)",
 			elapsed, secondsToDuration(0.2), calls())
 	}
 }
 
-// The ceiling serves the glass rather than failing the order: the espresso is
-// already brewed, so a light drink beats a discarded one.
 func TestDwellUntilFullCeilingServesTheGlass(t *testing.T) {
 	s, _ := iceTestService(t, &Config{IceDispenseMaxSec: 0.05})
 	res, err := s.dwellUntilFull(context.Background(), context.Background(), readings(false))
@@ -249,8 +224,6 @@ func TestDwellUntilFullCancels(t *testing.T) {
 	}
 }
 
-// Vision being down must not cost a drink: after iceVisionMaxErrors in a row the
-// loop finishes the dispense the open-loop way instead of running to the ceiling.
 func TestDwellUntilFullFallsBackToFixedDwell(t *testing.T) {
 	s, _ := iceTestService(t, &Config{IceDispenseMaxSec: 5, IceDispenseSec: 0.05})
 	var calls int
@@ -279,7 +252,6 @@ func TestDwellUntilFullFallsBackToFixedDwell(t *testing.T) {
 	}
 }
 
-// One transient failure is not vision being down.
 func TestDwellUntilFullRecoversFromOneError(t *testing.T) {
 	s, _ := iceTestService(t, nil)
 	var i int
@@ -306,7 +278,6 @@ func TestDwellUntilFullRecoversFromOneError(t *testing.T) {
 	}
 }
 
-// pulseIcePin owns the pin. Whatever the dwell does, the pin must come back LOW.
 func TestPulseIcePinAlwaysClosesThePin(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -320,7 +291,6 @@ func TestPulseIcePinAlwaysClosesThePin(t *testing.T) {
 		{name: "cancelled watched dispense", cfg: &Config{IceVisionEnabled: true, IceDispenseMaxSec: 5}, cancel: true, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// A watched dispense with no camera is all errors, then the fallback.
 			s, pin := iceTestService(t, tc.cfg)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -345,9 +315,6 @@ func TestPulseIcePinAlwaysClosesThePin(t *testing.T) {
 	}
 }
 
-// The close is deferred before the HIGH write, so a Set that reaches the board
-// and then loses its response — an error with the pin already open — is still
-// followed by a close. Registering the defer after the open leaks the dispense.
 func TestPulseIcePinClosesAfterAFailedOpen(t *testing.T) {
 	s, pin := iceTestService(t, &Config{IceDispenseSec: 0.01})
 	pin.failHigh = errors.New("response lost")
@@ -360,8 +327,6 @@ func TestPulseIcePinClosesAfterAFailedOpen(t *testing.T) {
 	}
 }
 
-// A pin that fails to close is worth an error even when the dispense itself
-// worked: the ice machine is still running.
 func TestPulseIcePinReportsAFailedClose(t *testing.T) {
 	s, pin := iceTestService(t, &Config{IceDispenseSec: 0.01})
 	pin.fail = errors.New("board is gone")
@@ -370,8 +335,6 @@ func TestPulseIcePinReportsAFailedClose(t *testing.T) {
 	}
 }
 
-// closeIcePin is the shutdown path: Close cancels the sequence context, which
-// does not itself put the pin down.
 func TestCloseDrivesThePinLow(t *testing.T) {
 	s, pin := iceTestService(t, nil)
 	_, s.lease.cancelFunc = context.WithCancel(context.Background())
@@ -385,8 +348,6 @@ func TestCloseDrivesThePinLow(t *testing.T) {
 	}
 }
 
-// countingReadings is readings with a call count, for the tests that assert how
-// far the loop got rather than only that it finished.
 func countingReadings(found ...bool) (func(context.Context) (icevision.Measurement, error), func() int) {
 	var mu sync.Mutex
 	var calls int
@@ -403,10 +364,6 @@ func countingReadings(found ...bool) (func(context.Context) (icevision.Measureme
 		}
 }
 
-// TestDwellUntilFullDefersItsReporting is the ordering invariant the whole
-// result struct exists for: holdIcePin's deferred pin close does not run until
-// dwellUntilFull returns, so anything the loop logged or wrote from inside
-// itself would be a sensor RPC or a JPEG encode with the ice still running.
 func TestDwellUntilFullDefersItsReporting(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := iceTestService(t, &Config{SaveMotionRequestsDir: dir})
@@ -415,8 +372,6 @@ func TestDwellUntilFullDefersItsReporting(t *testing.T) {
 	var i int
 	measure := func(context.Context) (icevision.Measurement, error) {
 		i++
-		// Seen twice then gone twice: the stop path, with a real frame behind it
-		// so the annotation actually runs.
 		return icevision.Measurement{Contrast: icevision.Reading{Row: 570, Step: 40, Found: i <= 2}, Frame: frame}, nil
 	}
 
@@ -434,10 +389,6 @@ func TestDwellUntilFullDefersItsReporting(t *testing.T) {
 	}
 }
 
-// TestDwellUntilFullReportsHowItEnded: the outcome slug becomes a tag on the
-// data page and picks the caption, and the two exits that end on a fault hand
-// back the last frame that measured cleanly — with a note, because a frame from
-// before the fault is evidence about the run and not a picture of its end.
 func TestDwellUntilFullReportsHowItEnded(t *testing.T) {
 	frame := loadFixture(t, "fill_40.jpg")
 	seen := func(found bool) icevision.Measurement {
@@ -494,15 +445,9 @@ func TestDwellUntilFullReportsHowItEnded(t *testing.T) {
 	}
 }
 
-// TestDwellUntilFullCapsAfterTheFirstSighting: the absolute ceiling has to clear
-// a whole fill, so it is far above a full glass on a run whose surface is never
-// confirmed past the stop row — and that overflow is ice, not a light drink.
-// The cap since the first sighting is what bounds it.
 func TestDwellUntilFullCapsAfterTheFirstSighting(t *testing.T) {
 	s, _ := iceTestService(t, &Config{IceDispenseMaxSec: 5, IceAfterFirstSeenMaxSec: 0.05})
 	start := time.Now()
-	// Ice appears and stays visible: the disappearance the loop stops on never
-	// comes, so without the cap this rides the 5s ceiling.
 	res, err := s.dwellUntilFull(context.Background(), context.Background(), readings(false, true))
 	if err != nil {
 		t.Fatalf("dwellUntilFull: %v", err)
@@ -518,12 +463,8 @@ func TestDwellUntilFullCapsAfterTheFirstSighting(t *testing.T) {
 	}
 }
 
-// The cap runs from the first sighting, not from the pin opening: a dispense
-// that takes longer than the cap to show any ice at all must still get its full
-// cap's worth once it does.
 func TestDwellUntilFullCapRunsFromTheSighting(t *testing.T) {
 	s, _ := iceTestService(t, &Config{IceDispenseMaxSec: 5, IceAfterFirstSeenMaxSec: 0.08, IceCheckIntervalSec: 0.01})
-	// Empty for longer than the cap, then ice that never leaves the band.
 	measure, calls := countingReadings(false, false, false, false, false, false, false, false, false, false, true)
 	res, err := s.dwellUntilFull(context.Background(), context.Background(), measure)
 	if err != nil {
@@ -541,8 +482,6 @@ func TestDwellUntilFullCapRunsFromTheSighting(t *testing.T) {
 	}
 }
 
-// Nothing about the normal stop changes: the cap is a ceiling, not a timer the
-// dispense races.
 func TestDwellUntilFullCapLeavesTheNormalStopAlone(t *testing.T) {
 	s, _ := iceTestService(t, &Config{IceAfterFirstSeenMaxSec: 5})
 	res, err := s.dwellUntilFull(context.Background(), context.Background(),
@@ -555,10 +494,6 @@ func TestDwellUntilFullCapLeavesTheNormalStopAlone(t *testing.T) {
 	}
 }
 
-// TestBrightnessShadowNeverDecides is the invariant the whole feature rests on.
-// The shadow is fed the opposite of the contrast step on every frame — it sees
-// a surface at the stop row from the first tick, which is its own stop
-// condition — and the dispense must end exactly as it does without it.
 func TestBrightnessShadowNeverDecides(t *testing.T) {
 	contrast := []bool{false, false, true, true, false, false}
 	for _, tc := range []struct {
@@ -581,9 +516,6 @@ func TestBrightnessShadowNeverDecides(t *testing.T) {
 	}
 }
 
-// TestValidateIceVisionRejectsSilentGeometry: every case here would otherwise
-// run, log nothing unusual, and either stop the dispense immediately or never
-// stop it at all.
 func TestValidateIceVisionRejectsSilentGeometry(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -596,7 +528,6 @@ func TestValidateIceVisionRejectsSilentGeometry(t *testing.T) {
 		{"negative contrast", func(c *Config) { c.IceMinContrast = -1 }, "must not be negative"},
 		{"negative stop row", func(c *Config) { c.IceStopRowPx = -565 }, "must not be negative"},
 		{"min dwell past the ceiling", func(c *Config) { c.IceDispenseMinSec, c.IceDispenseMaxSec = 40, 30 }, "ice_dispense_min_sec"},
-		// A cap inside one poll ends every dispense on the tick after ice appears.
 		{"cap at the poll interval", func(c *Config) { c.IceAfterFirstSeenMaxSec, c.IceCheckIntervalSec = 0.5, 0.5 }, "ice_after_first_seen_max_sec"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -624,9 +555,6 @@ func TestCheckIceLevelRegisteredWithIced(t *testing.T) {
 	}
 }
 
-// The band is checked on every machine, not only the ones serving iced drinks:
-// ice_roi_* is reachable config either way, and a band that scans nothing has to
-// be rejected rather than measuring silently.
 func TestValidateIceVisionAppliesWithoutIced(t *testing.T) {
 	cfg := validBaseConfig()
 	cfg.IceROIX0, cfg.IceROIX1 = 910, 700
@@ -640,8 +568,6 @@ func TestValidateIceVisionAppliesWithoutIced(t *testing.T) {
 	}
 }
 
-// The defaults have to survive their own validator, and the band they derive
-// has to be able to nominate the stop row itself.
 func TestValidateIceVisionAcceptsDefaults(t *testing.T) {
 	if _, _, err := validCanServeIcedConfig().Validate("path"); err != nil {
 		t.Fatalf("Validate rejected the defaults: %v", err)
@@ -656,9 +582,6 @@ func TestValidateIceVisionAcceptsDefaults(t *testing.T) {
 	}
 }
 
-// TestReportIceDispenseDuringAnOrder: an order's steps carry no DoCommand to set
-// the flag on, and an order's dispense is the one nobody watched — so its frame
-// is written on its own, tagged with the order in progress.
 func TestReportIceDispenseDuringAnOrder(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := iceTestService(t, &Config{SaveMotionRequestsDir: dir})

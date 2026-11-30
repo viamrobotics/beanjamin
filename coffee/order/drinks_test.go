@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestDrinkClassifiers locks down the drink catalog: which names map to the
-// lungo pour size, the iced serving path, and the fridge milk step.
 func TestDrinkClassifiers(t *testing.T) {
 	tests := []struct {
 		drink             string
@@ -15,8 +13,6 @@ func TestDrinkClassifiers(t *testing.T) {
 		{"espresso", false, false, false},
 		{"lungo", true, false, false},
 		{"iced_coffee", true, true, false},
-		// An iced latte is an iced drink that additionally gets milk, so it must
-		// take the iced serving path as well as the milk one.
 		{"iced_latte", true, true, true},
 		{"unknown", false, false, false},
 	}
@@ -35,8 +31,6 @@ func TestDrinkClassifiers(t *testing.T) {
 	}
 }
 
-// TestMenuSupports checks that decaf is no longer a drink: the old ids are
-// rejected like any unknown drink, since decaf is now chosen through beans.
 func TestMenuSupports(t *testing.T) {
 	m := Menu{Beans: []string{"decaf"}, Iced: true, IcedLatte: true}
 	for _, drink := range []string{"espresso", "lungo", "iced_coffee", "iced_latte"} {
@@ -120,7 +114,6 @@ func TestLegacyDrinkIDs(t *testing.T) {
 		if !ok || base != tt.base || beans != tt.beans {
 			t.Errorf("ParseLegacyDrink(%q) = %q, %q, %v", tt.id, base, beans, ok)
 		}
-		// And the round trip: what goes out is what old clients send back.
 		if got := WireDrink(tt.base, tt.beans); got != tt.id {
 			t.Errorf("WireDrink(%q, %q) = %q, want %q", tt.base, tt.beans, got, tt.id)
 		}
@@ -128,7 +121,6 @@ func TestLegacyDrinkIDs(t *testing.T) {
 	if _, _, ok := ParseLegacyDrink("espresso"); ok {
 		t.Error("espresso is not a legacy id")
 	}
-	// Anything old clients had no id for goes out as the plain drink.
 	for _, tt := range []struct{ drink, beans, want string }{
 		{"espresso", "regular", "espresso"},
 		{"espresso", "light_roast", "espresso"},
@@ -146,11 +138,11 @@ func TestMenuResolveSpice(t *testing.T) {
 		drink, spice, want string
 		wantErr            bool
 	}{
-		{drink: "iced_latte", spice: "", want: ""}, // no spice is the default
+		{drink: "iced_latte", spice: "", want: ""},
 		{drink: "iced_latte", spice: "nutmeg", want: "nutmeg"},
 		{drink: "iced_latte", spice: "paprika", wantErr: true},
 		{drink: "espresso", spice: "", want: ""},
-		{drink: "iced_coffee", spice: "cinnamon", wantErr: true}, // only the latte takes spice
+		{drink: "iced_coffee", spice: "cinnamon", wantErr: true},
 	} {
 		got, err := menu.ResolveSpice(tt.drink, tt.spice)
 		if got != tt.want || (err != nil) != tt.wantErr {
@@ -168,11 +160,11 @@ func TestMenuResolveMilk(t *testing.T) {
 		drink, milk, want string
 		wantErr           bool
 	}{
-		{drink: "iced_latte", milk: "", want: "whole"}, // the first milk is the default
+		{drink: "iced_latte", milk: "", want: "whole"},
 		{drink: "iced_latte", milk: "oat", want: "oat"},
 		{drink: "iced_latte", milk: "soy", wantErr: true},
 		{drink: "espresso", milk: "", want: ""},
-		{drink: "espresso", milk: "oat", wantErr: true}, // milk on a drink without milk
+		{drink: "espresso", milk: "oat", wantErr: true},
 	}
 	for _, tt := range tests {
 		got, err := menu.ResolveMilk(tt.drink, tt.milk)

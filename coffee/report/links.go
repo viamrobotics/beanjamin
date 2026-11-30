@@ -58,10 +58,6 @@ func PlanRequestDataURL(locationID, orgID, orderID string) string {
 		locationID, orderID, orgQueryParam(orgID))
 }
 
-// orgQueryParam renders the "&org=..." suffix that pins an app.viam.com link to
-// the owning org, so a reader who belongs to several orgs lands in the right one
-// instead of whichever org their session last used. Returns "" when the org is
-// unknown, leaving a link that still resolves in the reader's current org.
 func orgQueryParam(orgID string) string {
 	if orgID == "" {
 		return ""

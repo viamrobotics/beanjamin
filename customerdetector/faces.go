@@ -18,17 +18,12 @@ import (
 // inside gRPC's message limit (a kiosk capture is ~30 KB, ~40 KB encoded).
 const maxListedFaces = 40
 
-// faceImageMIME maps the extensions the face-identification service reads to
-// their MIME types.
 var faceImageMIME = map[string]string{
 	".jpg":  "image/jpeg",
 	".jpeg": "image/jpeg",
 	".png":  "image/png",
 }
 
-// listFaces returns the photos registered under email, with the name on their
-// record, so a kiosk can show a customer exactly what the matcher knows them
-// by. An email with no photos is not an error: it returns an empty list.
 func (cd *customerDetector) listFaces(email string) (map[string]any, error) {
 	dir, err := cd.customerDir(email)
 	if err != nil {
@@ -80,10 +75,6 @@ func (cd *customerDetector) listFaces(email string) (map[string]any, error) {
 	return out, nil
 }
 
-// deleteFace removes one photo from email's registered faces and has the vision
-// service forget it. file must be the bare name list_faces returned: it is
-// joined onto the customer's own directory, so a path that could reach
-// anywhere else is refused.
 func (cd *customerDetector) deleteFace(ctx context.Context, email, file string) (map[string]any, error) {
 	dir, err := cd.customerDir(email)
 	if err != nil {
@@ -130,14 +121,6 @@ func (cd *customerDetector) deleteFace(ctx context.Context, email, file string) 
 	return map[string]any{"deleted": file, "email": email, "remaining": remaining}, nil
 }
 
-// normalizeFaces brings every registered photo to the standard brightness
-// (see normalizeBrightness) and has the vision service rebuild its embeddings.
-// Photos saved before brightness correction existed are often dark, and dark
-// faces of different people look alike to the matcher.
-//
-// Each photo is copied to a backup directory beside known_faces before it is
-// rewritten, and a photo already at the standard brightness is left alone, so
-// running it twice changes nothing the second time.
 func (cd *customerDetector) normalizeFaces(ctx context.Context) (map[string]any, error) {
 	root := filepath.Join(cd.dataDir, knownFacesDir)
 	customers, err := os.ReadDir(root)
@@ -198,9 +181,6 @@ const (
 	faceNormalized
 )
 
-// normalizeFace rewrites one photo at the standard brightness, after saving
-// the original under backupDir. The new file replaces the old one only once it
-// is fully written.
 func (cd *customerDetector) normalizeFace(path, backupDir string) faceResult {
 	orig, err := os.ReadFile(path)
 	if err != nil {

@@ -11,16 +11,12 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// freshLease resets s.lease to an idle arm with a live cancelCtx, as NewCoffee
-// leaves it.
 func freshLease(s *beanjaminCoffee) {
 	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
 	s.lease.holder = ""
 	s.lease.paused = false
 }
 
-// mustClaim takes the arm for who, standing in for a running sequence. Give it
-// back with s.lease.release().
 func mustClaim(t *testing.T, s *beanjaminCoffee, who string) {
 	t.Helper()
 	if s.lease.cancelCtx == nil {
@@ -31,8 +27,6 @@ func mustClaim(t *testing.T, s *beanjaminCoffee, who string) {
 	}
 }
 
-// TestClaimRefusesWhileHeld: only one sequence holds the arm at a time, and the
-// refusal names who has it.
 func TestClaimRefusesWhileHeld(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
@@ -53,8 +47,6 @@ func TestClaimRefusesWhileHeld(t *testing.T) {
 	}
 }
 
-// TestStatusNamesTheArmHolder: get_queue reports who has the arm, and an empty
-// arm_holder when it is free.
 func TestStatusNamesTheArmHolder(t *testing.T) {
 	s := newStatusService(t, &Config{})
 	mustClaim(t, s, "execute_action open_door")
@@ -76,8 +68,6 @@ func TestStatusNamesTheArmHolder(t *testing.T) {
 	}
 }
 
-// TestClaimHandsBackTheContextACancelFires: the context a claim returns is the
-// one a later cancel cancels, and the next claim gets the fresh replacement.
 func TestClaimHandsBackTheContextACancelFires(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
@@ -103,17 +93,11 @@ func TestClaimHandsBackTheContextACancelFires(t *testing.T) {
 	}
 }
 
-// TestClaimWaitsForTheCancelLock pins the lost-cancel fix. signalCancel checks
-// running and swaps cancelCtx while holding mu, so claim must not take the arm
-// until it holds mu too. Before the fix, claim set running first and read
-// cancelCtx afterward, and a cancel in that gap fired the old context while the
-// claimer picked up the fresh one and kept moving the arm.
 func TestClaimWaitsForTheCancelLock(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
 	want := s.lease.cancelCtx
 
-	// Hold the lock a cancel would use, then start a claim.
 	s.lease.mu.Lock()
 	got := make(chan context.Context, 1)
 	go func() {
@@ -122,7 +106,7 @@ func TestClaimWaitsForTheCancelLock(t *testing.T) {
 	}()
 
 	time.Sleep(50 * time.Millisecond)
-	tookArm := s.lease.holder != "" // read under the mu this test holds
+	tookArm := s.lease.holder != ""
 	s.lease.mu.Unlock()
 	if tookArm {
 		t.Fatal("claim took the arm without holding mu — a cancel could land before it hands back cancelCtx")
@@ -138,10 +122,6 @@ func TestClaimWaitsForTheCancelLock(t *testing.T) {
 	}
 }
 
-// TestSignalCancelPausesWhenIdle: cancel and reset_world both start with
-// signalCancel, and it pauses the queue even with nothing running, so an idle
-// cancel holds back the next order and keepalive purge until proceed. The
-// keepalive's own pause check is covered in keepalive_test.go.
 func TestSignalCancelPausesWhenIdle(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
@@ -158,8 +138,6 @@ func TestSignalCancelPausesWhenIdle(t *testing.T) {
 	}
 }
 
-// TestPauseBlocksOnlyAutomatedClaims: the order queue and the keepalive wait out
-// a pause, troubleshooting does not, and both answers come from the same lock.
 func TestPauseBlocksOnlyAutomatedClaims(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
@@ -188,8 +166,6 @@ func TestPauseBlocksOnlyAutomatedClaims(t *testing.T) {
 	s.lease.release()
 }
 
-// TestRunPurgeYieldsToAPause: a purge asked for while paused is refused with
-// errQueuePaused, which keepAliveLoop treats as a skip rather than a failure.
 func TestRunPurgeYieldsToAPause(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
@@ -203,8 +179,6 @@ func TestRunPurgeYieldsToAPause(t *testing.T) {
 	}
 }
 
-// TestGripperActionsClaimTheArm: the gripper DoCommand actions are
-// troubleshooting, so they refuse while another sequence holds the arm.
 func TestGripperActionsClaimTheArm(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
@@ -230,8 +204,6 @@ func TestGripperActionsClaimTheArm(t *testing.T) {
 	}
 }
 
-// TestShutdownRefusesLaterClaims: Close cancels whoever holds the arm, and
-// nothing can take it afterward.
 func TestShutdownRefusesLaterClaims(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	freshLease(s)
@@ -254,9 +226,6 @@ func TestShutdownRefusesLaterClaims(t *testing.T) {
 	}
 }
 
-// TestPanickingOrderPausesQueue: a panic mid-order is a fault like any other,
-// so the queue pauses for by-hand recovery and proceed instead of starting the next order
-// from an unknown state.
 func TestPanickingOrderPausesQueue(t *testing.T) {
 	s, _, _ := coffeeWithDirtyWorld(t, nil)
 	freshLease(s)

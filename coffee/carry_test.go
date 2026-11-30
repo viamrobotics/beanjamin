@@ -8,21 +8,11 @@ import (
 	"go.viam.com/rdk/spatialmath"
 )
 
-// gripperFS builds the machine's gripper chain with held-item attached at an
-// identity offset — the shape it has when the geometry happens to be grasped
-// world-aligned. Use gripperFSWithHeldItem for a container-rotated frame.
 func gripperFS(t *testing.T, gripperPose spatialmath.Pose) *referenceframe.FrameSystem {
 	t.Helper()
 	return gripperFSWithHeldItem(t, gripperPose, spatialmath.NewZeroPose())
 }
 
-// gripperFSWithHeldItem builds world -> gripper -> {grip-point,
-// coffee-claws-middle -> held-item}, with grip-point 115mm out along the
-// gripper's Z and the claws 90mm. held-item is placed at heldItemPose relative to
-// the claws, so at an identity pose it is 25mm short of grip-point along the tool
-// axis — an offset carryGoalForMoveFrame must undo for any rigid layout, even
-// though addHeldItemFrame puts the real frame on the grip point. gripperPose
-// places the gripper in the world.
 func gripperFSWithHeldItem(t *testing.T, gripperPose, heldItemPose spatialmath.Pose) *referenceframe.FrameSystem {
 	t.Helper()
 	fs := referenceframe.NewEmptyFrameSystem("test")
@@ -43,12 +33,7 @@ func gripperFSWithHeldItem(t *testing.T, gripperPose, heldItemPose spatialmath.P
 	return fs
 }
 
-// A grip-point pose carried with an item held commands the held-item frame. Here
-// held-item sits 25mm short of grip-point along the tool axis, so the goal must
-// be shifted by that offset — otherwise grip-point overshoots the authored pose
-// by 25mm.
 func TestCarryGoalForMoveFrame_ShiftsByHeldItemOffset(t *testing.T) {
-	// Gripper level, tool axis (its local Z) pointing along world +X.
 	gripperPose := spatialmath.NewPose(
 		r3.Vector{X: 100, Y: -300, Z: 240},
 		&spatialmath.OrientationVectorDegrees{OX: 1, Theta: -180},
@@ -66,16 +51,12 @@ func TestCarryGoalForMoveFrame_ShiftsByHeldItemOffset(t *testing.T) {
 		t.Fatalf("carryGoalForMoveFrame: %v", err)
 	}
 
-	// The tool axis points along world +X, so held-item must stop 25mm short of
-	// the authored grip-point pose.
 	want := r3.Vector{X: 135, Y: -300, Z: 240}
 	if got := goal.Point(); got.Sub(want).Norm() > 1e-6 {
 		t.Errorf("goal = %v, want %v", got, want)
 	}
 }
 
-// With nothing held the carry commands grip-point itself, so the authored pose
-// is already the goal and no shift may be applied.
 func TestCarryGoalForMoveFrame_NoShiftWhenFrameMatches(t *testing.T) {
 	fs := gripperFS(t, spatialmath.NewZeroPose())
 
@@ -94,13 +75,7 @@ func TestCarryGoalForMoveFrame_NoShiftWhenFrameMatches(t *testing.T) {
 	}
 }
 
-// The held-item frame is rotated onto the container's axes, so it is no longer
-// co-oriented with grip-point. Converting the authored destination must undo that
-// rotation as well as the 25mm offset: placing the gripper so held-item lands
-// exactly on the returned goal has to put grip-point back on the authored pose.
 func TestCarryGoalForMoveFrame_UndoesHeldItemRotation(t *testing.T) {
-	// A grasp whose container axis is nowhere near the tool axis, as on the real
-	// machine where the cup hangs crosswise in the claws.
 	heldItemPose := spatialmath.NewPoseFromOrientation(
 		&spatialmath.OrientationVectorDegrees{OX: 1, Theta: 25},
 	)
@@ -122,7 +97,6 @@ func TestCarryGoalForMoveFrame_UndoesHeldItemRotation(t *testing.T) {
 		t.Fatalf("carryGoalForMoveFrame: %v", err)
 	}
 
-	// Where the gripper has to be for held-item to sit on the goal.
 	heldInGripper, err := fs.Transform(inputs,
 		referenceframe.NewPoseInFrame(heldItemFrameName, spatialmath.NewZeroPose()), "gripper")
 	if err != nil {
@@ -142,8 +116,6 @@ func TestCarryGoalForMoveFrame_UndoesHeldItemRotation(t *testing.T) {
 	}
 }
 
-// The carry's path orientation bound has to survive whatever buildConstraints
-// produced — including the nil it returns when there is nothing else to carry.
 func TestWithNoSpillOrientationConstraint(t *testing.T) {
 	got := withNoSpillOrientationConstraint(buildConstraints(nil, nil))
 	if got == nil {
@@ -159,7 +131,6 @@ func TestWithNoSpillOrientationConstraint(t *testing.T) {
 		t.Errorf("IgnoreTheta = false, want true: spin about the container's axis must not be bounded")
 	}
 
-	// The allowed collisions the carry injects must not be dropped.
 	acs := []AllowedCollision{{Frame1: heldItemFrameName, Frame2: componentClaws}}
 	got = withNoSpillOrientationConstraint(buildConstraints(nil, acs))
 	if len(got.OrientationConstraint) != 1 {
@@ -170,8 +141,6 @@ func TestWithNoSpillOrientationConstraint(t *testing.T) {
 	}
 }
 
-// A step's path orientation bound is added only when set, bounds every axis,
-// and keeps the linear constraint it is combined with.
 func TestWithPathOrientationConstraint(t *testing.T) {
 	if got := withPathOrientationConstraint(buildConstraints(nil, nil), 0); got != nil {
 		t.Errorf("unset tolerance produced constraints %+v, want nil", got)

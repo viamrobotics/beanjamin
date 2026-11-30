@@ -36,7 +36,6 @@ export function OrderConfirmation({
 }: OrderConfirmationProps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Auto-dismiss after 4 seconds
   useEffect(() => {
     timerRef.current = setTimeout(onDismiss, 4000);
     return () => {

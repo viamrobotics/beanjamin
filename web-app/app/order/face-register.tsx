@@ -9,9 +9,8 @@ import {
   getCustomerDetectorInfo,
   type ViamConnection,
 } from "../lib/viamClient";
+import { makeCaptureDiscarder } from "./capture-discard";
 
-// How long the opt-in prompt waits for a choice before skipping, so an
-// unattended kiosk never photographs whoever walks up next.
 const OPT_IN_TIMEOUT_MS = 10000;
 const INITIAL_DELAY_MS = 3000;
 const DELAY_BETWEEN_CAPTURES_MS = 1500;
@@ -69,25 +68,21 @@ export function FaceRegister({
   const streamClientRef = useRef<StreamClient | null>(null);
   const cancelled = useRef(false);
 
-  // Captures are only staged on the machine until handleConfirm commits
-  // them. Leaving this screen any other way (Skip, Back, navigating off)
-  // must discard them, or a customer who declined would still be enrolled.
-  const committed = useRef(false);
+  const [discarder] = useState(() =>
+    makeCaptureDiscarder(cancelRegistration, (err) => {
+      console.error("[face-register] failed to discard captures:", err);
+    })
+  );
   const discardTarget = useRef({ viamConn, email });
   useEffect(() => {
     discardTarget.current = { viamConn, email };
   }, [viamConn, email]);
   const discardCaptures = useCallback(() => {
     const { viamConn: conn, email: target } = discardTarget.current;
-    if (committed.current || !conn) return;
-    cancelRegistration(conn, target).catch((err) => {
-      console.error("[face-register] failed to discard captures:", err);
-    });
-  }, []);
+    discarder.discard(conn, target);
+  }, [discarder]);
   useEffect(() => discardCaptures, [discardCaptures]);
 
-  // Every Skip path (buttons and the opt-in timeout) places the order, so
-  // only the first one may run.
   const skipped = useRef(false);
   function handleSkip() {
     if (skipped.current) return;
@@ -96,15 +91,11 @@ export function FaceRegister({
     discardCaptures();
     onSkip();
   }
-  // Effects and timers call the latest handleSkip through this ref, so they
-  // don't re-run on every parent render (onSkip is an inline arrow).
   const handleSkipRef = useRef(handleSkip);
   useEffect(() => {
     handleSkipRef.current = handleSkip;
   });
 
-  // Opt-in prompt: no camera stream and no capture until the customer taps
-  // "Take photos"; no answer within the timeout counts as Skip.
   useEffect(() => {
     if (status !== "prompt") return;
     const deadline = Date.now() + OPT_IN_TIMEOUT_MS;
@@ -120,7 +111,6 @@ export function FaceRegister({
     return () => clearInterval(tick);
   }, [status]);
 
-  // Fetch camera name
   useEffect(() => {
     if (!viamConn) return;
     console.log("[face-register] fetching camera name from customer-detector");
@@ -138,7 +128,6 @@ export function FaceRegister({
       });
   }, [viamConn]);
 
-  // Live camera stream via WebRTC
   useEffect(() => {
     if (!viamConn || !cameraName || (status !== "running" && status !== "retaking")) {
       console.log("[face-register] stream skipped:", {
@@ -216,7 +205,6 @@ export function FaceRegister({
     [viamConn, name, email]
   );
 
-  // Countdown helper: ticks down each second, resolves when done
   const countdownDelay = useCallback(
     (ms: number) =>
       new Promise<void>((resolve) => {
@@ -237,7 +225,6 @@ export function FaceRegister({
     []
   );
 
-  // Auto-capture sequence
   useEffect(() => {
     if (!viamConn || status !== "running") return;
     cancelled.current = false;
@@ -266,7 +253,6 @@ export function FaceRegister({
     };
   }, [viamConn, status, email, captureOne]);
 
-  // Handle retake: show capture screen for one pose, then back to review
   useEffect(() => {
     if (status !== "retaking" || retakeIdx === null || !viamConn) return;
     cancelled.current = false;
@@ -296,7 +282,7 @@ export function FaceRegister({
     console.log("[face-register] finishing registration");
     try {
       const result = await finishRegistration(viamConn!, email);
-      committed.current = true;
+      discarder.commit();
       console.log("[face-register] registration complete:", result);
       setStatus("done");
       onComplete();
@@ -316,7 +302,6 @@ export function FaceRegister({
 
   const currentPose = POSES[poseIdx];
 
-  // --- Opt-in prompt ---
   if (status === "prompt") {
     return (
       <main className="relative h-full bg-white flex flex-col items-center justify-center p-8 font-sans">
@@ -374,7 +359,6 @@ export function FaceRegister({
     );
   }
 
-  // --- Review screen ---
   if (status === "review" || status === "finishing") {
     return (
       <main className="relative h-full bg-white flex flex-col items-center justify-center p-8 font-sans">
@@ -405,7 +389,6 @@ export function FaceRegister({
             Tap a photo to retake it
           </p>
 
-          {/* Snapshot grid */}
           <div className="flex gap-3 justify-center flex-wrap">
             {POSES.map((pose, i) => (
               <button
@@ -419,7 +402,7 @@ export function FaceRegister({
                 title={`Retake: ${pose.label}`}
               >
                 {snapshots[i] ? (
-                  // eslint-disable-next-line @next/next/no-img-element
+                  // eslint-disable-next-line @next/next/no-img-element -- a data: URL from the capture canvas; next/image can't optimise it
                   <img
                     src={snapshots[i]!}
                     alt={pose.label}
@@ -464,7 +447,6 @@ export function FaceRegister({
     );
   }
 
-  // --- Capture screen ---
   return (
     <main className="relative h-full bg-white flex flex-col items-center justify-center p-8 font-sans">
       <button
@@ -495,7 +477,6 @@ export function FaceRegister({
           So we can greet you next time!
         </p>
 
-        {/* Camera viewfinder with guide overlay */}
         <div
           className="anim-in relative w-64 h-64 rounded-full bg-neutral-100 border-4 flex items-center justify-center overflow-hidden transition-colors duration-300"
           style={{
@@ -519,23 +500,19 @@ export function FaceRegister({
             </div>
           )}
 
-          {/* Face guide oval + directional arrow */}
           {streamReady && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              {/* Oval guide */}
               <div
                 className="w-36 h-48 border-2 border-white/50 rounded-[50%] transition-transform duration-500"
                 style={{
                   transform: `translate(${currentPose.nudge[0]}px, ${currentPose.nudge[1]}px)`,
                 }}
               />
-              {/* Countdown */}
               {countdown !== null && !capturing && (
                 <span className="absolute text-white text-5xl font-bold drop-shadow-lg">
                   {countdown}
                 </span>
               )}
-              {/* Directional arrow */}
               {currentPose.arrow && (
                 <span
                   className="absolute text-white/70 text-4xl font-bold drop-shadow-md transition-all duration-500"
@@ -567,7 +544,6 @@ export function FaceRegister({
           )}
         </div>
 
-        {/* Instruction */}
         <div className="text-center min-h-[4em]">
           <p className="text-neutral-700 font-medium text-lg">
             {currentPose.label}
@@ -577,7 +553,6 @@ export function FaceRegister({
           </p>
         </div>
 
-        {/* Progress bar */}
         <div className="w-full bg-neutral-100 rounded-full h-2 overflow-hidden">
           <div
             className="bg-neutral-900 h-full rounded-full transition-all duration-500"

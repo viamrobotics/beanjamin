@@ -31,7 +31,6 @@ func init() {
 // OrderSensorConfig has no attributes; name the component in the coffee service config instead.
 type OrderSensorConfig struct{}
 
-// Validate accepts any config; the model has no attributes.
 func (cfg *OrderSensorConfig) Validate(string) ([]string, []string, error) {
 	return nil, nil, nil
 }
@@ -97,7 +96,6 @@ func (s *orderSensor) PushOrderReading(r order.Reading) {
 	if r.ExecErr != nil {
 		errMsg = r.ExecErr.Error()
 	}
-	// failedStep is the step label the order errored at; empty on success.
 	failedStep := r.FailedStep
 	if ok {
 		failedStep = ""
@@ -105,16 +103,12 @@ func (s *orderSensor) PushOrderReading(r order.Reading) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending = append(s.pending, map[string]any{
-		"order_id":      r.Order.ID,
-		"drink":         r.Order.WireDrink(),
-		"customer_name": r.Order.CustomerName,
-		// Empty for anonymous walk-ups.
-		"customer_email": r.Order.CustomerEmail,
-		// The iced latte's milk; empty for a drink without milk.
-		"milk": r.Order.Milk,
-		// The spice dashed over the drink; empty for none.
-		"spice": r.Order.Spice,
-		// What the customer was actually shown.
+		"order_id":               r.Order.ID,
+		"drink":                  r.Order.WireDrink(),
+		"customer_name":          r.Order.CustomerName,
+		"customer_email":         r.Order.CustomerEmail,
+		"milk":                   r.Order.Milk,
+		"spice":                  r.Order.Spice,
 		"modified_customer_name": r.Order.ModifiedCustomerName,
 		"order_ok":               ok,
 		"operator_cancelled":     r.OperatorCancelled,
@@ -122,10 +116,9 @@ func (s *orderSensor) PushOrderReading(r order.Reading) {
 		"failed_step":            failedStep,
 		"trace_id":               r.TraceID,
 		"beans":                  r.Order.Beans,
-		// Kept for readers that predate beans (the dashboard's DECAF badge).
-		"decaf":       r.Order.Beans == "decaf",
-		"start_time":  r.StartedAt.UTC().Format(time.RFC3339Nano),
-		"end_time":    r.EndedAt.UTC().Format(time.RFC3339Nano),
-		"duration_ms": float64(r.EndedAt.Sub(r.StartedAt).Milliseconds()),
+		"decaf":                  r.Order.Beans == "decaf",
+		"start_time":             r.StartedAt.UTC().Format(time.RFC3339Nano),
+		"end_time":               r.EndedAt.UTC().Format(time.RFC3339Nano),
+		"duration_ms":            float64(r.EndedAt.Sub(r.StartedAt).Milliseconds()),
 	})
 }

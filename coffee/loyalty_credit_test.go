@@ -21,7 +21,6 @@ func TestCreditLoyaltyPoint(t *testing.T) {
 	s := newStatusService(t, nil)
 	s.crm = crm
 
-	// A CRM error is logged, never surfaced into the brew.
 	s.creditLoyaltyPoint(context.Background(), order.Order{ID: "o1", CustomerEmail: "ada@example.com"})
 	s.creditLoyaltyPoint(context.Background(), order.Order{ID: "o2"})
 

@@ -20,8 +20,6 @@ import {
   severityLabel,
 } from "./issues";
 
-// The queue moves every few seconds; finished orders only arrive as the data
-// manager syncs, so the tabular read can be much slower.
 const QUEUE_POLL_MS = 3000;
 const HISTORY_POLL_MS = 30_000;
 const THANKS_DISMISS_MS = 4000;
@@ -44,10 +42,6 @@ function timeAgo(d: Date): string {
   return `${day}, ${time}`;
 }
 
-/**
- * The queue's orders a customer could report on before their reading has
- * synced: the one being made, and those that just finished.
- */
 function queueOrders(q: QueueStatus): RecentOrder[] {
   return q.orders
     .filter((o) => o.completed_at !== "" || o.cancellable === false)
@@ -57,7 +51,6 @@ function queueOrders(q: QueueStatus): RecentOrder[] {
       beans: o.beans ?? "regular",
       customerName: o.customer_name,
       at: new Date(o.completed_at || o.enqueued_at),
-      // A just-finished order's outcome is only known once it syncs.
       status: o.completed_at ? ("finished" as const) : ("making" as const),
     }));
 }
@@ -79,8 +72,6 @@ function SeverityChip({ severity }: { severity: string }) {
   );
 }
 
-// Rows span their scroll container's full width, so they press down but never
-// scale up on hover the way .press does: that would overflow it sideways.
 function OrderRow({
   order,
   selected,
@@ -202,15 +193,12 @@ export function ReportIssue({
     return () => clearTimeout(t);
   }, [done, onBack]);
 
-  // The synced copy wins, since it knows the outcome; the queue fills in the
-  // order being made and any finished too recently to have synced.
   const synced = new Set((history ?? []).map((o) => o.id));
   const orders: RecentOrder[] = [
     ...fromQueue.filter((o) => !synced.has(o.id)),
     ...(history ?? []),
   ];
   const needle = customerFilter.trim().toLowerCase();
-  // The selected order stays listed so a filter can't hide what will be sent.
   const shownOrders = orders.filter(
     (o) =>
       needle === "" ||

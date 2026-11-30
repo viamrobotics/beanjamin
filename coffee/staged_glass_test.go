@@ -10,11 +10,8 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// stagingGripZ is the grip point's world Z in stagingFS.
 const stagingGripZ = 800.0
 
-// stagingFS returns clawsStaticFS with the grip point at (0, 0, stagingGripZ),
-// plus, when withTable is set, a static table whose top face is Z=600 under it.
 func stagingFS(t *testing.T, withTable bool) *referenceframe.FrameSystem {
 	t.Helper()
 	fs := clawsStaticFS(t, spatialmath.NewPoseFromPoint(r3.Vector{Z: stagingGripZ - gripPointOffsetMm}))
@@ -35,8 +32,6 @@ func stagingFS(t *testing.T, withTable bool) *referenceframe.FrameSystem {
 	return fs
 }
 
-// stagingService holds testBox centered on the grip point as the glass, with the
-// same grasp cached as the vision pickup would have, and an arm with no joints.
 func stagingService(t *testing.T, fs *referenceframe.FrameSystem) *beanjaminCoffee {
 	t.Helper()
 	s := heldGeomService(t, fs)
@@ -49,8 +44,6 @@ func stagingService(t *testing.T, fs *referenceframe.FrameSystem) *beanjaminCoff
 	return s
 }
 
-// A glass released above the table is staged standing on it, and the re-grab
-// models the grasp from where it stands rather than from the pickup.
 func TestStageAndRegrabGlassSeatsOnSurface(t *testing.T) {
 	fs := stagingFS(t, true)
 	s := stagingService(t, fs)
@@ -66,7 +59,6 @@ func TestStageAndRegrabGlassSeatsOnSurface(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stagedGlassGeometry: %v", err)
 	}
-	// testBox is 80 mm tall: its center sits 40 mm above its seated base.
 	seatedCenter := r3.Vector{Z: 600 + surfaceRestClearanceMm + 40}
 	requireVecEqual(t, staged.Pose().Point(), seatedCenter, 1e-6)
 
@@ -80,7 +72,6 @@ func TestStageAndRegrabGlassSeatsOnSurface(t *testing.T) {
 	requireVecEqual(t, s.scene().cachedHeldGeometry(pickupLabelGlass)[0].Pose().Point(), r3.Vector{Z: seatedCenter.Z - stagingGripZ}, 1e-6)
 }
 
-// With no surface modeled beneath it, the glass is staged where it was released.
 func TestStageGlassWithoutSurfaceStaysPut(t *testing.T) {
 	fs := stagingFS(t, false)
 	s := stagingService(t, fs)
@@ -94,7 +85,6 @@ func TestStageGlassWithoutSurfaceStaysPut(t *testing.T) {
 	requireVecEqual(t, staged.Pose().Point(), r3.Vector{Z: stagingGripZ}, 1e-6)
 }
 
-// A re-grab with no glass staged restores the grasp cached at pickup.
 func TestRegrabWithoutStagedGlassUsesCache(t *testing.T) {
 	fs := stagingFS(t, false)
 	s := stagingService(t, fs)

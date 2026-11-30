@@ -16,11 +16,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// TestCancelStopsAndNothingElse pins the contract that cancel is a stop, not a
-// recovery: it halts the arm, pauses the queue and announces, while leaving the
-// portafilter state flags and the scene exactly as the
-// interruption found them, so they keep describing the real world until the
-// operator has put it right and proceeds.
 func TestCancelStopsAndNothingElse(t *testing.T) {
 	s, speech := newTestCoffee(t, nil)
 
@@ -32,16 +27,12 @@ func TestCancelStopsAndNothingElse(t *testing.T) {
 	}
 	s.arm = a
 
-	// Stand in for an in-flight order: the portafilter is locked in the machine
-	// with grounds in it, and a sequence is running.
 	s.portafilterInMachine.Store(true)
 	s.portafilterHasGrounds.Store(true)
 	s.setStep(stepBrewing)
 	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
 	mustClaim(t, s, "test sequence")
 
-	// Play the sequence goroutine: unwind once the shared context is cancelled.
-	// Capture it first, since signalCancel swaps in a fresh one.
 	seqCtx := s.lease.cancelCtx
 	go func() {
 		<-seqCtx.Done()
@@ -73,14 +64,10 @@ func TestCancelStopsAndNothingElse(t *testing.T) {
 	}
 }
 
-// TestCloseStopsTheArmAndWaitsForTheHolder: a rebuild constructs the
-// replacement only after Close returns, so Close must halt the trajectory and
-// wait for the old order to let go of the arm, or the two instances could race
-// for it.
 func TestCloseStopsTheArmAndWaitsForTheHolder(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	s.queueStop = make(chan struct{})
-	s.iceBoard = nil // Close's ice-pin path is TestCloseDrivesThePinLow's
+	s.iceBoard = nil
 
 	var stops atomic.Int32
 	a := inject.NewArm("arm")
@@ -115,8 +102,6 @@ func TestCloseStopsTheArmAndWaitsForTheHolder(t *testing.T) {
 	}
 }
 
-// TestCloseIdleLeavesTheArmAlone: with nothing running there is no trajectory
-// to halt and nothing to wait for.
 func TestCloseIdleLeavesTheArmAlone(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	s.queueStop = make(chan struct{})
@@ -134,9 +119,6 @@ func TestCloseIdleLeavesTheArmAlone(t *testing.T) {
 	}
 }
 
-// TestCancelIdlePausesSilently covers cancel with nothing running: there is
-// nothing to stop and nothing to say, and the arm is never touched, but the
-// queue still pauses — an idle cancel is a pause button.
 func TestCancelIdlePausesSilently(t *testing.T) {
 	s, speech := newTestCoffee(t, nil)
 
@@ -163,12 +145,6 @@ func TestCancelIdlePausesSilently(t *testing.T) {
 	}
 }
 
-// coffeeWithDirtyWorld returns a service whose scene carries the
-// mid-cycle mutations an interrupted order leaves behind (a held item, a locked
-// filter frame, a staged glass), with the queue running. The frame system it
-// returns is the dirty one, so a caller can tell a rebuild from a no-op, and
-// the counter reports how many times the injected framesystem service was asked
-// for a config. cfgErr, when set, makes every rebuild fail.
 func coffeeWithDirtyWorld(t *testing.T, cfgErr error) (*beanjaminCoffee, *referenceframe.FrameSystem, *int) {
 	t.Helper()
 	s, _ := newTestCoffee(t, nil)
@@ -193,8 +169,6 @@ func coffeeWithDirtyWorld(t *testing.T, cfgErr error) (*beanjaminCoffee, *refere
 	return s, dirty, &rebuilds
 }
 
-// pausedCoffeeWithDirtyWorld is coffeeWithDirtyWorld parked where a cancelled
-// order leaves it, with the queue paused as well.
 func pausedCoffeeWithDirtyWorld(t *testing.T, cfgErr error) (*beanjaminCoffee, *referenceframe.FrameSystem, *int) {
 	t.Helper()
 	s, dirty, rebuilds := coffeeWithDirtyWorld(t, cfgErr)
@@ -202,10 +176,6 @@ func pausedCoffeeWithDirtyWorld(t *testing.T, cfgErr error) (*beanjaminCoffee, *
 	return s, dirty, rebuilds
 }
 
-// TestProceedRebuildsFrameSystemWhenPaused pins the reset half of proceed:
-// resuming from a cancel-induced pause rebuilds the scene from
-// the service, so the next order plans against the configured world instead of
-// the mutations the cancelled order left behind.
 func TestProceedRebuildsFrameSystemWhenPaused(t *testing.T) {
 	s, dirty, rebuilds := pausedCoffeeWithDirtyWorld(t, nil)
 
@@ -234,10 +204,6 @@ func TestProceedRebuildsFrameSystemWhenPaused(t *testing.T) {
 	}
 }
 
-// TestProceedRebuildsFrameSystemWhenNotPaused is the order-failed-on-its-own
-// case: nothing cancelled, so the queue never paused, but the failed order still
-// left its mutations in the scene and refreshFrameSystemIfClean won't clear them
-// for the next order. proceed has to rebuild anyway.
 func TestProceedRebuildsFrameSystemWhenNotPaused(t *testing.T) {
 	s, dirty, rebuilds := coffeeWithDirtyWorld(t, nil)
 
@@ -263,10 +229,6 @@ func TestProceedRebuildsFrameSystemWhenNotPaused(t *testing.T) {
 	}
 }
 
-// TestProceedTwiceResumesOnce: the first proceed claims the pause, the second
-// finds none left. Only one of them may report resumed, or an operator
-// double-clicking would release a pause that a cancel between the two clicks
-// had just taken.
 func TestProceedTwiceResumesOnce(t *testing.T) {
 	s, _, _ := pausedCoffeeWithDirtyWorld(t, nil)
 	ctx := context.Background()
@@ -287,11 +249,6 @@ func TestProceedTwiceResumesOnce(t *testing.T) {
 	}
 }
 
-// TestProceedClearsThePauseItself guards against a queue that silently stops
-// making drinks. proceed must clear the pause itself rather than leave it to the
-// queue goroutine; otherwise proceed reports success while the pause stays set:
-// Status keeps claiming the queue is paused and the keepalive loop keeps
-// declining to purge.
 func TestProceedClearsThePauseItself(t *testing.T) {
 	s, _, _ := pausedCoffeeWithDirtyWorld(t, nil)
 
@@ -303,15 +260,10 @@ func TestProceedClearsThePauseItself(t *testing.T) {
 	}
 }
 
-// TestCancelledManualActionPauseIsReleasable covers the pause nobody is waiting
-// on: cancelling an execute_action or a keepalive purge pauses the queue while
-// processQueue sits idle between orders, so no consumer is waiting on it.
-// proceed still has to be able to release it.
 func TestCancelledManualActionPauseIsReleasable(t *testing.T) {
 	s, _, _ := coffeeWithDirtyWorld(t, nil)
 	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
 
-	// A manual action holds the arm; the operator cancels it, then it unwinds.
 	mustClaim(t, s, "test sequence")
 	if !s.signalCancel() {
 		t.Fatal("signalCancel should report the running sequence")
@@ -330,10 +282,6 @@ func TestCancelledManualActionPauseIsReleasable(t *testing.T) {
 	}
 }
 
-// coffeeWithFridge is coffeeWithDirtyWorld on a machine that has a fridge, so a
-// rebuild has a real door frame to land at its authored shut transform — the
-// only way to tell a cleared angle from one the rebuild put straight back.
-// Returns the authored shut pose of the door origin frame to compare against.
 func coffeeWithFridge(t *testing.T) (*beanjaminCoffee, spatialmath.Pose) {
 	t.Helper()
 	s, _, _ := coffeeWithDirtyWorld(t, nil)
@@ -357,8 +305,6 @@ func coffeeWithFridge(t *testing.T) (*beanjaminCoffee, spatialmath.Pose) {
 	return s, base
 }
 
-// doorOriginPose reads the door origin frame's current transform out of the
-// service's scene.
 func doorOriginPose(t *testing.T, s *beanjaminCoffee) spatialmath.Pose {
 	t.Helper()
 	pose, err := doorBasePose(s.scene().fs)
@@ -368,11 +314,6 @@ func doorOriginPose(t *testing.T, s *beanjaminCoffee) spatialmath.Pose {
 	return pose
 }
 
-// TestProceedClearsTheFridgeDoorAngle: proceed is the operator saying the
-// machine has been put right, fridge included, so the recorded swing goes with
-// every other mid-cycle mutation and the rebuilt world has a shut door. The
-// rebuild is made with the door shut rather than with the recorded swing
-// re-applied.
 func TestProceedClearsTheFridgeDoorAngle(t *testing.T) {
 	s, shut := coffeeWithFridge(t)
 	s.scene().doorOpenDegs = 90
@@ -392,10 +333,6 @@ func TestProceedClearsTheFridgeDoorAngle(t *testing.T) {
 	}
 }
 
-// TestProceedRebuildFailureKeepsTheFridgeDoorAngle: a proceed that cannot
-// rebuild asserts nothing. The scene still holds the swung door, so the recorded
-// angle has to stay with it — dropped here, the next rebuild would quietly shut
-// a door this proceed never got to vouch for.
 func TestProceedRebuildFailureKeepsTheFridgeDoorAngle(t *testing.T) {
 	s, _, _ := coffeeWithDirtyWorld(t, errors.New("boom"))
 	s.scene().doorOpenDegs = 90
@@ -408,9 +345,6 @@ func TestProceedRebuildFailureKeepsTheFridgeDoorAngle(t *testing.T) {
 	}
 }
 
-// TestProceedOmitsTheFridgeFieldWhenShut keeps the field's presence meaningful:
-// it flags the assertion proceed just made about a door that was standing open,
-// so a door already shut must not report one.
 func TestProceedOmitsTheFridgeFieldWhenShut(t *testing.T) {
 	s, _ := coffeeWithFridge(t)
 
@@ -423,9 +357,6 @@ func TestProceedOmitsTheFridgeFieldWhenShut(t *testing.T) {
 	}
 }
 
-// TestProceedRefusesWhileASequenceRuns covers the ownership gate: a cancelled
-// sequence that has not unwound yet is still planning against the scene, so
-// proceed must not swap it out from under it.
 func TestProceedRefusesWhileASequenceRuns(t *testing.T) {
 	s, dirty, rebuilds := pausedCoffeeWithDirtyWorld(t, nil)
 	mustClaim(t, s, "test sequence")
@@ -444,9 +375,6 @@ func TestProceedRefusesWhileASequenceRuns(t *testing.T) {
 	}
 }
 
-// TestProceedRebuildFailureKeepsQueuePaused: when the world can't be rebuilt the
-// queue stays paused rather than starting the next order against a frame system
-// that no longer matches the machine.
 func TestProceedRebuildFailureKeepsQueuePaused(t *testing.T) {
 	s, _, _ := pausedCoffeeWithDirtyWorld(t, errors.New("boom"))
 
@@ -461,11 +389,6 @@ func TestProceedRebuildFailureKeepsQueuePaused(t *testing.T) {
 	}
 }
 
-// TestResetWorldRefusesWhileASequenceHoldsTheArm covers the ownership gate: a
-// cancelled sequence that never unwinds is still planning against the scene, so
-// reset_world must give up without clearing the queue, the portafilter flags,
-// the door angle or the frame system — and must not release a gate it never
-// held.
 func TestResetWorldRefusesWhileASequenceHoldsTheArm(t *testing.T) {
 	s, dirty, rebuilds := coffeeWithDirtyWorld(t, nil)
 	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
@@ -504,11 +427,6 @@ func TestResetWorldRefusesWhileASequenceHoldsTheArm(t *testing.T) {
 	}
 }
 
-// TestResetWorldHoldsTheGateWhileRebuilding pins that the frame-system swap
-// happens with the arm claimed, so no keepalive purge or manual action can plan
-// against a half-rebuilt world, and that the gate is handed back afterwards.
-// The world is reset from under a running sequence to cover the cancel-then-
-// claim ordering as well.
 func TestResetWorldHoldsTheGateWhileRebuilding(t *testing.T) {
 	s, dirty, _ := coffeeWithDirtyWorld(t, nil)
 	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
@@ -548,8 +466,6 @@ func TestResetWorldHoldsTheGateWhileRebuilding(t *testing.T) {
 	}
 }
 
-// TestResetWorldReleasesTheGateOnRebuildFailure: a failed rebuild must not leave
-// the running gate claimed, or every later sequence would be refused as busy.
 func TestResetWorldReleasesTheGateOnRebuildFailure(t *testing.T) {
 	s, _, _ := pausedCoffeeWithDirtyWorld(t, errors.New("boom"))
 	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
@@ -565,16 +481,11 @@ func TestResetWorldReleasesTheGateOnRebuildFailure(t *testing.T) {
 	}
 }
 
-// TestClearQueueKeepsInFlightOrder is the regression test for clear_queue
-// having wiped the order being brewed along with the backlog: the webapp, which
-// renders whatever get_queue returns, lost the in-flight order mid-brew while
-// the arm carried on making it.
 func TestClearQueueKeepsInFlightOrder(t *testing.T) {
 	ctx := context.Background()
 	s := newStatusService(t, &Config{})
 	s.queue.Enqueue(order.Order{ID: "current", Drink: "espresso", CustomerName: "Bob"})
 	s.queue.Enqueue(order.Order{ID: "next", Drink: "lungo", CustomerName: "Cleo"})
-	// What processQueue does at the top of every order.
 	s.queue.Start()
 	s.setStep(stepBrewing)
 
@@ -605,16 +516,12 @@ func TestClearQueueKeepsInFlightOrder(t *testing.T) {
 		t.Errorf("surviving order id = %v, want %q", order["id"], "current")
 	}
 
-	// Step updates must keep landing on the spared order, so the tracker
-	// carries on following the brew instead of freezing.
 	s.setStep(stepServing)
 	if list := s.queue.List(); len(list) != 1 || list[0].ID != s.queue.CurrentID() || list[0].RawStep != stepServing {
 		t.Errorf("queue after setStep = %+v, want only the in-flight order at raw_step %q", list, stepServing)
 	}
 }
 
-// TestClearQueueOnIdleQueueClearsEverythingPending confirms sparing the
-// in-flight order costs nothing when none is running.
 func TestClearQueueOnIdleQueueClearsEverythingPending(t *testing.T) {
 	s := newStatusService(t, &Config{})
 	s.queue.Enqueue(order.Order{ID: "a", Drink: "espresso"})
@@ -635,8 +542,6 @@ func TestClearQueueOnIdleQueueClearsEverythingPending(t *testing.T) {
 	}
 }
 
-// TestRewindIsGone pins that rewind is no longer a command: recovery is by hand
-// and then proceed.
 func TestRewindIsGone(t *testing.T) {
 	for _, def := range coffeeCommands {
 		if def.key == "rewind" {

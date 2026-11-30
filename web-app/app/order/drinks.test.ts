@@ -16,9 +16,7 @@ test("iced drinks are unavailable only while the ice machine is reported down", 
     "iced_latte",
   ]);
   assert.deepEqual(unavailableDrinksOf({ ...mug, iced_available: true }), []);
-  // Older modules, and machines without iced drinks, don't report it.
   assert.deepEqual(unavailableDrinksOf(mug), []);
-  // The same array each poll, so the drink screen doesn't re-render.
   assert.equal(
     unavailableDrinksOf({ iced_available: false }),
     unavailableDrinksOf({ iced_available: false }),
@@ -49,7 +47,6 @@ test("bean options put regular first and fall back to can_serve_decaf", () => {
     "regular",
     "decaf",
   ]);
-  // Modules from before bean_options.
   assert.deepEqual(beanOptionsOf({ can_serve_decaf: true }), [
     "regular",
     "decaf",
@@ -57,7 +54,6 @@ test("bean options put regular first and fall back to can_serve_decaf", () => {
   assert.deepEqual(beanOptionsOf({}), ["regular"]);
 });
 
-// The backend still reports decaf espresso and lungo under the legacy ids.
 test("legacy decaf ids split into a drink and beans", () => {
   assert.deepEqual(splitDrink("decaf"), { drink: "espresso", beans: "decaf" });
   assert.deepEqual(splitDrink("decaf_lungo", "decaf"), {

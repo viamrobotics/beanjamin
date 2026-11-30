@@ -22,9 +22,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// detectionSnapshotTestFS builds a frame system with one world-anchored box
-// ("shelf") and one prismatic frame ("arm") carrying a box, so a test can move
-// the arm by supplying inputs.
 func detectionSnapshotTestFS(t *testing.T) *referenceframe.FrameSystem {
 	t.Helper()
 	fs := referenceframe.NewEmptyFrameSystem("test")
@@ -56,7 +53,6 @@ func detectionSnapshotTestFS(t *testing.T) *referenceframe.FrameSystem {
 	return fs
 }
 
-// transformByName finds the snapshot transform drawn under the given entity name.
 func transformByName(snapshot *draw.Snapshot, name string) *commonv1.Transform {
 	for _, tf := range snapshot.Transforms() {
 		if tf.GetReferenceFrame() == name {
@@ -66,10 +62,6 @@ func transformByName(snapshot *draw.Snapshot, name string) *commonv1.Transform {
 	return nil
 }
 
-// TestBuildDetectionSnapshot covers what the snapshot exists for: the frame
-// system is drawn at the inputs the arm actually held during the observation
-// (not at rest), and each detection contributes both its point cloud — anchored
-// by the camera's world pose — and its world-frame bounding box.
 func TestBuildDetectionSnapshot(t *testing.T) {
 	fs := detectionSnapshotTestFS(t)
 	fsInputs := referenceframe.NewZeroInputs(fs)
@@ -102,8 +94,6 @@ func TestBuildDetectionSnapshot(t *testing.T) {
 		t.Fatalf("snapshot is not well-formed: %v", err)
 	}
 
-	// The arm's geometry must be drawn where the inputs put it (+300 in X), not at
-	// its zero-input rest pose — the whole reason the snapshot carries inputs.
 	armTF := transformByName(snapshot, "arm")
 	if armTF == nil {
 		t.Fatalf("arm geometry missing from snapshot")
@@ -116,8 +106,6 @@ func TestBuildDetectionSnapshot(t *testing.T) {
 		t.Errorf("shelf geometry missing from snapshot")
 	}
 
-	// The detection's bounding box carries its own world pose, so it is drawn at
-	// the identity pose of the world frame.
 	boxTF := transformByName(snapshot, "cup_0")
 	if boxTF == nil {
 		t.Fatalf("detection bounding box missing from snapshot")
@@ -130,8 +118,6 @@ func TestBuildDetectionSnapshot(t *testing.T) {
 		t.Errorf("bounding box drawn at %v, want %v", gotBoxPose, boxPose)
 	}
 
-	// The cloud keeps its camera-frame coordinates and is placed by the camera's
-	// world pose.
 	cloudTF := transformByName(snapshot, "cup_0_cloud")
 	if cloudTF == nil {
 		t.Fatalf("detection point cloud missing from snapshot")
@@ -148,9 +134,6 @@ func TestBuildDetectionSnapshot(t *testing.T) {
 	}
 }
 
-// TestBuildDetectionSnapshot_PartialItems verifies that a detection missing
-// either half still contributes the half it has: a cloud with no usable geometry
-// is drawn on its own, and a geometry with no cloud likewise.
 func TestBuildDetectionSnapshot_PartialItems(t *testing.T) {
 	fs := detectionSnapshotTestFS(t)
 	fsInputs := referenceframe.NewZeroInputs(fs)
@@ -190,9 +173,6 @@ func TestBuildDetectionSnapshot_PartialItems(t *testing.T) {
 	}
 }
 
-// TestSaveDetectionSnapshot writes a snapshot to disk and decodes it the way the
-// visualizer does — gunzip, then parse the snapshot proto — so the on-disk
-// artifact is verified, not just the in-memory scene.
 func TestSaveDetectionSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	c := &beanjaminCoffee{logger: logging.NewTestLogger(t), cfg: &Config{SaveMotionRequestsDir: dir}}
@@ -244,8 +224,6 @@ func TestSaveDetectionSnapshot(t *testing.T) {
 	}
 }
 
-// TestSaveDetectionSnapshot_Disabled verifies nothing is written when no
-// motion-requests dir is configured.
 func TestSaveDetectionSnapshot_Disabled(t *testing.T) {
 	dir := t.TempDir()
 	c := &beanjaminCoffee{logger: logging.NewTestLogger(t), cfg: &Config{}}
@@ -267,9 +245,6 @@ func TestSaveDetectionSnapshot_Disabled(t *testing.T) {
 	}
 }
 
-// TestDetectionSnapshotPath checks the two things the visualizer's drag-and-drop
-// loader cares about: the required filename prefix and an unambiguous extension
-// (it splits the name on ".", so the timestamp must not contain one).
 func TestDetectionSnapshotPath(t *testing.T) {
 	at := time.Date(2026, 7, 25, 14, 3, 9, 456_000_000, time.UTC)
 	got := detectionSnapshotPath("/tmp/motion", "cup", at)

@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"go.viam.com/rdk/components/camera"
 	"go.viam.com/rdk/logging"
+	"go.viam.com/rdk/resource"
+	"go.viam.com/rdk/services/generic"
 	"go.viam.com/rdk/testutils/inject"
 )
 
@@ -63,8 +66,6 @@ func TestValidateEmail(t *testing.T) {
 func TestRegisterCustomerRejectsTraversalBeforeCapture(t *testing.T) {
 	cd := newTestDetector(t)
 
-	// cd.camera is nil: an email that got past validation would panic on
-	// capture, so an error here proves the check runs first.
 	for _, email := range []string{"..", ".", "../outside", "a@b.com/../../x"} {
 		if _, err := cd.registerCustomer(context.Background(), "Mallory", email, -1); err == nil {
 			t.Fatalf("registerCustomer(%q) succeeded, want an error", email)
@@ -86,8 +87,6 @@ func TestRemoveCustomerRefusesImageDirOutsideKnownFaces(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A record written before validation existed, whose email ".." resolved
-	// to data_dir itself.
 	cd.customers[".."] = &customerRecord{Name: "Mallory", Email: "..", ImageDir: cd.dataDir}
 
 	if _, err := cd.removeCustomer(context.Background(), ".."); err == nil {
@@ -126,8 +125,6 @@ func TestRemoveCustomerDeletesOwnImageDir(t *testing.T) {
 	}
 }
 
-// stageTestFace stages a blank face the way registerCustomer does after its
-// camera capture.
 func stageTestFace(t *testing.T, cd *customerDetector, name, email string, pose int) string {
 	t.Helper()
 	path, err := cd.stageFace(email, pose, image.NewRGBA(image.Rect(0, 0, 8, 8)))
@@ -138,7 +135,6 @@ func stageTestFace(t *testing.T, cd *customerDetector, name, email string, pose 
 	return path
 }
 
-// withVision installs a vision service that counts recompute_embeddings calls.
 func withVision(cd *customerDetector) *int {
 	recomputes := 0
 	vis := inject.NewVisionService("face-id")
@@ -292,21 +288,14 @@ func TestFinishRegistrationWithoutVisionLeavesFacesStaged(t *testing.T) {
 	}
 }
 
-// A usual is a drink, its beans, and its fulfillment together: a decaf lungo
-// is a different usual from a lungo, and a delivery is different from a
-// pickup of the same drink. History recorded before beans or fulfillment were
-// their own fields reads an old "decaf" as a decaf espresso pickup.
 func TestFrequentOrdersDistinguishesBeansAndFulfillment(t *testing.T) {
 	t0 := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	at := func(h int) time.Time { return t0.Add(time.Duration(h) * time.Hour) }
 
-	// Same drink, different beans: separate usuals, not one pooled lungo. All
-	// three clear 25% of 4 orders, so ties (the two 1x lungos) are broken
-	// toward the more recent.
 	got := frequentOrders([]orderHistoryEntry{
 		{Drink: "lungo", Beans: "light_roast", Fulfillment: "pickup", At: at(0)},
 		{Drink: "lungo", Beans: "regular", Fulfillment: "pickup", At: at(1)},
-		{Drink: "espresso", At: at(2)}, // legacy regular espresso, legacy pickup
+		{Drink: "espresso", At: at(2)},
 		{Drink: "espresso", Beans: "regular", Fulfillment: "pickup", At: at(3)},
 	})
 	want := []frequentOrder{
@@ -318,7 +307,6 @@ func TestFrequentOrdersDistinguishesBeansAndFulfillment(t *testing.T) {
 		t.Errorf("frequentOrders = %+v, want %+v", got, want)
 	}
 
-	// Same drink and beans, different fulfillment: separate usuals.
 	got = frequentOrders([]orderHistoryEntry{
 		{Drink: "latte", Beans: "regular", Fulfillment: "delivery", At: at(0)},
 		{Drink: "latte", Beans: "regular", Fulfillment: "delivery", At: at(1)},
@@ -333,14 +321,10 @@ func TestFrequentOrdersDistinguishesBeansAndFulfillment(t *testing.T) {
 	}
 }
 
-// Only choices making up at least 25% of the history are offered back: below
-// that, a choice is left out entirely, not merely out of first place.
 func TestFrequentOrdersThreshold(t *testing.T) {
 	t0 := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	at := func(h int) time.Time { return t0.Add(time.Duration(h) * time.Hour) }
 
-	// Of 8 orders: espresso 4x (50%) and lungo 2x (25%) clear the threshold;
-	// latte and iced coffee, 1x each (12.5%), fall under it.
 	got := frequentOrders([]orderHistoryEntry{
 		{Drink: "espresso", Beans: "regular", Fulfillment: "pickup", At: at(0)},
 		{Drink: "espresso", Beans: "regular", Fulfillment: "pickup", At: at(1)},
@@ -360,10 +344,6 @@ func TestFrequentOrdersThreshold(t *testing.T) {
 	}
 }
 
-// When history is varied enough that nothing clears 25% (five distinct
-// combos, one each — 20% apiece), the single most-frequent choice is
-// returned alone, tie-broken toward the most recent, rather than leaving a
-// customer with real history offered nothing.
 func TestFrequentOrdersFallsBackBelowThreshold(t *testing.T) {
 	t0 := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	at := func(h int) time.Time { return t0.Add(time.Duration(h) * time.Hour) }
@@ -381,9 +361,6 @@ func TestFrequentOrdersFallsBackBelowThreshold(t *testing.T) {
 	}
 }
 
-// record_order from a client that predates beans still records decaf, and
-// get_usual hands a decaf espresso back under its legacy id: the kiosk orders
-// the usual by that id alone, so it must not come back as plain espresso.
 func TestUsualKeepsLegacyDecafID(t *testing.T) {
 	cd := newTestDetector(t)
 	dir, _ := cd.customerDir("alice@example.com")
@@ -404,9 +381,6 @@ func TestUsualKeepsLegacyDecafID(t *testing.T) {
 		t.Errorf("usuals = %v, want a single drink decaf (legacy id), beans decaf, pickup", usuals)
 	}
 
-	// A usual older clients have no id for goes out as the plain drink, with
-	// the beans alongside. Both choices still clear 25% of the now 3-order
-	// history, so both come back, most-frequent first.
 	for range 2 {
 		if _, err := cd.recordOrder("alice@example.com", "lungo", "light_roast", "delivery"); err != nil {
 			t.Fatal(err)
@@ -421,8 +395,6 @@ func TestUsualKeepsLegacyDecafID(t *testing.T) {
 	}
 }
 
-// blockingStatusSource is a statusSource that counts calls and blocks each
-// one until release is closed or its context ends.
 type blockingStatusSource struct {
 	calls    atomic.Int32
 	release  chan struct{}
@@ -449,8 +421,6 @@ func TestStatusRunsOneIdentificationForConcurrentPollers(t *testing.T) {
 	src := newBlockingStatusSource()
 	cd.statusSource = src.identify
 
-	// Pollers that give up after a short timeout, like voice-command's fault
-	// poller, must not each start their own identification.
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() {
@@ -466,8 +436,6 @@ func TestStatusRunsOneIdentificationForConcurrentPollers(t *testing.T) {
 		t.Fatalf("identifications = %d, want 1", got)
 	}
 
-	// The refresh the pollers abandoned is still running; a caller that
-	// waits gets its result instead of starting another.
 	close(src.release)
 	res, err := cd.Status(context.Background())
 	if err != nil {
@@ -577,5 +545,27 @@ func TestSaveCustomersRoundTripsAndLeavesNoTempFiles(t *testing.T) {
 	tmps, err := filepath.Glob(filepath.Join(cd.dataDir, "customers.json.*.tmp"))
 	if err != nil || len(tmps) != 0 {
 		t.Fatalf("temp files left behind: %v, %v", tmps, err)
+	}
+}
+
+func TestNewCustomerDetectorCreatesKnownFacesWithoutVision(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "data")
+	deps := resource.Dependencies{camera.Named("cam"): inject.NewCamera("cam")}
+	conf := resource.Config{
+		Name:                "detector",
+		API:                 generic.API,
+		Model:               Model,
+		ConvertedAttributes: &Config{CameraName: "cam", VisionServiceName: "face-id", DataDir: dataDir},
+	}
+
+	res, err := newCustomerDetector(context.Background(), deps, conf, logging.NewTestLogger(t))
+	if err != nil {
+		t.Fatalf("newCustomerDetector: %v", err)
+	}
+	t.Cleanup(func() { _ = res.Close(context.Background()) })
+
+	info, err := os.Stat(filepath.Join(dataDir, knownFacesDir))
+	if err != nil || !info.IsDir() {
+		t.Fatalf("known_faces missing after construction without a vision service: %v", err)
 	}
 }

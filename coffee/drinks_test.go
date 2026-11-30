@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// TestDrinkBrewTime covers the lungo-vs-espresso branch and the configured
-// seconds -> Duration conversion.
 func TestDrinkBrewTime(t *testing.T) {
 	def := &beanjaminCoffee{cfg: &Config{}}
 	defaults := map[string]time.Duration{
@@ -30,7 +28,6 @@ func TestDrinkBrewTime(t *testing.T) {
 	}
 }
 
-// TestGrindAndIceDurations covers the configured-or-default second durations.
 func TestGrindAndIceDurations(t *testing.T) {
 	def := &beanjaminCoffee{cfg: &Config{}}
 	if got := def.grindDurationSec(); got != defaultGrindTimeSec {

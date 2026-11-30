@@ -13,8 +13,6 @@ import (
 
 const vecTolMm = 1e-6
 
-// withStagedGlass adds an 80×140 mm staged-glass obstacle centered at centroid
-// to s's frame system, as stageGlassAsObstacle would.
 func withStagedGlass(t *testing.T, s *beanjaminCoffee, centroid spatialmath.Pose) {
 	t.Helper()
 	box, err := spatialmath.NewBox(centroid, r3.Vector{X: 80, Y: 80, Z: 140}, pickupLabelGlass)
@@ -31,15 +29,12 @@ func withStagedGlass(t *testing.T, s *beanjaminCoffee, centroid spatialmath.Pose
 	s.scene().stagedGlassPlaced = true
 }
 
-// newPourTestCoffee returns a service holding a cup: upright above the glass on
-// the approach, tilted 45° toward +X to pour.
 func newPourTestCoffee(t *testing.T) *beanjaminCoffee {
 	s := &beanjaminCoffee{
 		cfg: &Config{
 			PourApproachRelativePose: &RelativePose{X: 20, Z: 50, OZ: 1},
 			PourRelativePose:         &RelativePose{X: 20, Z: 50, OX: 1, OZ: 1},
 		},
-		// The switch has no DoFunc: resolving a pour pose must never read it.
 		clawsSw:      inject.NewSwitch("claws"),
 		settledScene: &sceneState{fs: clawsStaticFS(t, spatialmath.NewZeroPose())},
 		logger:       logging.NewTestLogger(t),
@@ -71,7 +66,6 @@ func TestResolvePoseGlassRelative(t *testing.T) {
 	if want := rim.Add(r3.Vector{X: 20, Z: 50}); approach.pose.Point().Sub(want).Norm() > vecTolMm {
 		t.Errorf("pour_approach at %v, want %v", approach.pose.Point(), want)
 	}
-	// The pivot needs both ends on the same point.
 	if d := approach.pose.Point().Sub(pour.pose.Point()).Norm(); d > vecTolMm {
 		t.Errorf("pour_approach and pour differ by %.3f mm", d)
 	}
@@ -79,7 +73,6 @@ func TestResolvePoseGlassRelative(t *testing.T) {
 	if !spatialmath.OrientationAlmostEqual(pour.pose.Orientation(), wantOrient) {
 		t.Errorf("pour orientation = %v, want the configured %v", pour.pose.Orientation(), wantOrient)
 	}
-	// The pose describes the held container, not the gripper.
 	if pour.componentName != heldItemFrameName || pour.refFrame != referenceframe.World {
 		t.Errorf("pour moves %q in %q, want %q in world", pour.componentName, pour.refFrame, heldItemFrameName)
 	}

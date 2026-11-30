@@ -23,7 +23,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// Moves handed off inside a chunk run only once it closes, in order.
 func TestChunkDefersMovesUntilItCloses(t *testing.T) {
 	s := sceneCoffee(t)
 	end := s.startRun(context.Background(), context.Background(), "order", true)
@@ -46,8 +45,6 @@ func TestChunkDefersMovesUntilItCloses(t *testing.T) {
 	}
 }
 
-// A chunk whose recording fails hands nothing off, and the planned scene goes
-// back to what the work before it leaves.
 func TestFailedChunkDropsWhatItRecorded(t *testing.T) {
 	s := sceneCoffee(t)
 	end := s.startRun(context.Background(), context.Background(), "order", true)
@@ -71,8 +68,6 @@ func TestFailedChunkDropsWhatItRecorded(t *testing.T) {
 	}
 }
 
-// A scene edit recorded after a move reaches the executed scene once that move
-// has run, not before.
 func TestChunkSceneEditFollowsTheMovesBeforeIt(t *testing.T) {
 	s := sceneCoffee(t)
 	end := s.startRun(context.Background(), context.Background(), "order", true)
@@ -96,7 +91,6 @@ func TestChunkSceneEditFollowsTheMovesBeforeIt(t *testing.T) {
 	}
 }
 
-// fakeArm is an arm that goes wherever it is told and records each trajectory.
 type fakeArm struct {
 	mu    sync.Mutex
 	at    []referenceframe.Input
@@ -122,16 +116,12 @@ func (f *fakeArm) inject() *inject.Arm {
 	}
 }
 
-// Joint configurations of the xArm6 the chunk tests start at and move between.
 var (
 	chunkArmStart = []referenceframe.Input{0, -0.4, -0.6, 0, 1.0, 0}
 	chunkArmA     = []referenceframe.Input{0.3, -0.4, -0.6, 0, 1.0, 0}
 	chunkArmB     = []referenceframe.Input{0.6, -0.3, -0.7, 0, 1.0, 0}
 )
 
-// chunkCoffee returns a service whose arm is an xArm6 with the claws on its end,
-// inside an order run. Its claws switch serves "a" and "b", the claws with the
-// arm at chunkArmA and chunkArmB, and "in_place", the claws where they stand.
 func chunkCoffee(t *testing.T) (*beanjaminCoffee, *fakeArm, func() error) {
 	t.Helper()
 	model, err := kinematics.ModelFromName(kinematics.XArm6, "arm")
@@ -180,7 +170,6 @@ func chunkCoffee(t *testing.T) (*beanjaminCoffee, *fakeArm, func() error) {
 	return s, f, end
 }
 
-// clawsPose is the claws' world pose with the arm at joints.
 func clawsPose(t *testing.T, fs *referenceframe.FrameSystem, joints []referenceframe.Input) spatialmath.Pose {
 	t.Helper()
 	pose, err := toWorld(fs, referenceframe.FrameSystemInputs{"arm": joints}, componentClaws, spatialmath.NewZeroPose())
@@ -190,15 +179,12 @@ func clawsPose(t *testing.T, fs *referenceframe.FrameSystem, joints []referencef
 	return pose
 }
 
-// requireClawsAt fails unless the arm at joints puts the claws within 1 mm of
-// where want does.
 func requireClawsAt(t *testing.T, s *beanjaminCoffee, joints, want []referenceframe.Input) {
 	t.Helper()
 	fs := s.scene().fs
 	requireVecEqual(t, clawsPose(t, fs, joints).Point(), clawsPose(t, fs, want).Point(), 1)
 }
 
-// recordStepNamed runs the step to the claws pose name.
 func recordStepNamed(t *testing.T, s *beanjaminCoffee, name string) {
 	t.Helper()
 	if err := s.executeStep(context.Background(), context.Background(), Step{PoseName: name, PoseSwitch: s.clawsSw}); err != nil {
@@ -206,8 +192,6 @@ func recordStepNamed(t *testing.T, s *beanjaminCoffee, name string) {
 	}
 }
 
-// A chunk's motions are planned together and run back to back, each starting
-// where the one before it ends.
 func TestChunkPlansItsMotionsAsOneSequence(t *testing.T) {
 	s, f, end := chunkCoffee(t)
 	if err := s.inChunk("test", func() error {
@@ -231,8 +215,6 @@ func TestChunkPlansItsMotionsAsOneSequence(t *testing.T) {
 	requireClawsAt(t, s, second[len(second)-1], chunkArmB)
 }
 
-// Asking where the arm will be plans and hands off what the chunk recorded, and
-// answers with where that leaves the arm.
 func TestExpectedInputsFlushesTheChunk(t *testing.T) {
 	s, _, end := chunkCoffee(t)
 	defer func() { _ = end() }()
@@ -252,8 +234,6 @@ func TestExpectedInputsFlushesTheChunk(t *testing.T) {
 	}
 }
 
-// A pivot recorded after a motion starts where that motion's goal puts the
-// pivoting frame, since the arm is left out of the start until it is planned.
 func TestPivotStartsAtTheRecordedGoal(t *testing.T) {
 	s, _, end := chunkCoffee(t)
 	defer func() { _ = end() }()
@@ -271,8 +251,6 @@ func TestPivotStartsAtTheRecordedGoal(t *testing.T) {
 	}
 }
 
-// A goal no motion can reach fails the chunk as a planning error, with nothing
-// handed off, and saves every request of the chunk as one sequence.
 func TestUnplannableChunkRunsNothing(t *testing.T) {
 	s, f, end := chunkCoffee(t)
 	saved := t.TempDir()
@@ -324,8 +302,6 @@ func TestUnplannableChunkRunsNothing(t *testing.T) {
 	}
 }
 
-// A chunk's files share the time it started planning and sort in the order of
-// its motions.
 func TestChunkPlanFileName(t *testing.T) {
 	began := time.Date(2026, 11, 12, 18, 31, 52, 82_000_000, time.UTC)
 	if got, want := chunkPlanFileName(began, "Fetch, pour and return milk", 4, 9, "move"),
@@ -338,8 +314,6 @@ func TestChunkPlanFileName(t *testing.T) {
 	}
 }
 
-// A step whose goal hangs off the arm cannot be built until the motions before
-// it are planned, so recording it flushes them first.
 func TestStepNeedingTheArmFlushesTheChunk(t *testing.T) {
 	s, f, end := chunkCoffee(t)
 	if err := s.inChunk("test", func() error {
@@ -361,8 +335,6 @@ func TestStepNeedingTheArmFlushesTheChunk(t *testing.T) {
 	requireClawsAt(t, s, f.at, chunkArmA)
 }
 
-// Outside a chunk, each step of an order — a circle too — is planned from where
-// the step before it leaves the arm and handed off without waiting for the arm.
 func TestOrderStepsOutsideAChunkPlanAhead(t *testing.T) {
 	s, f, end := chunkCoffee(t)
 	recordStepNamed(t, s, "a")
@@ -384,8 +356,6 @@ func TestOrderStepsOutsideAChunkPlanAhead(t *testing.T) {
 	}
 }
 
-// Inside a chunk, where the frames on the arm will be is read off the last
-// recorded goal, without planning what the chunk holds.
 func TestPlacementReadsTheRecordedGoal(t *testing.T) {
 	s, _, end := chunkCoffee(t)
 	defer func() { _ = end() }()
@@ -414,8 +384,6 @@ func TestPlacementReadsTheRecordedGoal(t *testing.T) {
 	}
 }
 
-// A held item attached inside a chunk is placed where the recorded grasp leaves
-// the gripper, without planning the chunk.
 func TestAttachingInAChunkKeepsItWhole(t *testing.T) {
 	s, f, end := chunkCoffee(t)
 	fs := s.scene().fs
@@ -423,7 +391,6 @@ func TestAttachingInAChunkKeepsItWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Out along the tool axis, clear of the arm's last link.
 	cupAt := spatialmath.Compose(gripAtA, spatialmath.NewPoseFromPoint(r3.Vector{Z: 100}))
 	cup, err := spatialmath.NewBox(cupAt, r3.Vector{X: 10, Y: 10, Z: 10}, "cup")
 	if err != nil {
@@ -454,7 +421,6 @@ func TestAttachingInAChunkKeepsItWhole(t *testing.T) {
 	requireVecEqual(t, local[0].Pose().Point(), r3.Vector{Z: 100}, 1e-6)
 }
 
-// Joined motions run as one arm move.
 func TestJoinedMotionsRunAsOneMove(t *testing.T) {
 	s, f, end := chunkCoffee(t)
 	fs := s.scene().fs
@@ -482,7 +448,6 @@ func TestJoinedMotionsRunAsOneMove(t *testing.T) {
 	requireClawsAt(t, s, f.at, chunkArmB)
 }
 
-// A run that doesn't plan ahead runs its chunk as the chunk flushes.
 func TestDirectRunRunsItsChunkWhenItFlushes(t *testing.T) {
 	s, f, endOrder := chunkCoffee(t)
 	if err := endOrder(); err != nil {
@@ -506,8 +471,6 @@ func TestDirectRunRunsItsChunkWhenItFlushes(t *testing.T) {
 	requireClawsAt(t, s, f.at, chunkArmB)
 }
 
-// A failed chunk is reported at the motion after the one planned again most
-// often, or at the first unsolved motion when nothing was planned again.
 func TestStuckMotion(t *testing.T) {
 	meta := func(backtracks int) *armplanning.PlanMeta { return &armplanning.PlanMeta{BacktrackCounter: backtracks} }
 	for _, tc := range []struct {

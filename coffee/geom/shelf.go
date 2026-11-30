@@ -1,8 +1,5 @@
 package geom
 
-// Served-drinks shelf slot layout: tile centers along the shelf's long axis and
-// the round-robin mapping of a placement counter onto them.
-
 import (
 	"math"
 

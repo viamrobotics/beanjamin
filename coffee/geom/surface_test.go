@@ -10,12 +10,10 @@ import (
 )
 
 func TestSurfaceTopZUnder(t *testing.T) {
-	// A low table (top 700) and a taller ledge (top 900) both under the origin,
-	// plus a shelf off to the side that does not cover the origin.
 	boxes := []SurfaceBox{
-		{minX: -100, maxX: 100, minY: -100, maxY: 100, topZ: 700}, // table under origin
-		{minX: -50, maxX: 50, minY: -50, maxY: 50, topZ: 900},     // ledge under origin
-		{minX: 500, maxX: 700, minY: 500, maxY: 700, topZ: 800},   // shelf elsewhere
+		{minX: -100, maxX: 100, minY: -100, maxY: 100, topZ: 700},
+		{minX: -50, maxX: 50, minY: -50, maxY: 50, topZ: 900},
+		{minX: 500, maxX: 700, minY: 500, maxY: 700, topZ: 800},
 	}
 
 	tests := []struct {
@@ -44,9 +42,6 @@ func TestSurfaceTopZUnder(t *testing.T) {
 	}
 }
 
-// staticBoxFrame adds a world-anchored box (zero frame pose, geometry carrying
-// the world pose — the codebase convention that sidesteps the GeometriesInFrame
-// transform quirk) so FrameSystemGeometries reports it at exactly boxPose.
 func staticBoxFrame(t *testing.T, fs *referenceframe.FrameSystem, parent referenceframe.Frame, name string, boxPose spatialmath.Pose, dims r3.Vector) {
 	t.Helper()
 	box, err := spatialmath.NewBox(boxPose, dims, name)
@@ -65,14 +60,10 @@ func staticBoxFrame(t *testing.T, fs *referenceframe.FrameSystem, parent referen
 func TestWorldAnchoredSurfaceBoxes(t *testing.T) {
 	fs := referenceframe.NewEmptyFrameSystem("test")
 
-	// A static shelf parented to world: center (200,100,700), dims (400,300,20),
-	// so world footprint x[0,400] y[-50,250], top face Z=710.
 	staticBoxFrame(t, fs, fs.World(), "shelf",
 		spatialmath.NewPoseFromPoint(r3.Vector{X: 200, Y: 100, Z: 700}),
 		r3.Vector{X: 400, Y: 300, Z: 20})
 
-	// A box hanging off a revolute joint: it moves with the arm, so it must be
-	// excluded even though at zero inputs it sits over the same footprint.
 	wide := referenceframe.Limit{Min: -2 * math.Pi, Max: 2 * math.Pi}
 	j0, err := referenceframe.NewRotationalFrame("j0", spatialmath.R4AA{RZ: 1}, wide)
 	if err != nil {
@@ -85,7 +76,6 @@ func TestWorldAnchoredSurfaceBoxes(t *testing.T) {
 		spatialmath.NewPoseFromPoint(r3.Vector{X: 200, Y: 100, Z: 600}),
 		r3.Vector{X: 400, Y: 300, Z: 20})
 
-	// A non-box world-anchored geometry: skipped (only boxes model flat surfaces).
 	ball, err := spatialmath.NewSphere(spatialmath.NewPoseFromPoint(r3.Vector{X: 200, Y: 100, Z: 500}), 30, "ball")
 	if err != nil {
 		t.Fatalf("new sphere: %v", err)
@@ -114,8 +104,6 @@ func TestWorldAnchoredSurfaceBoxes(t *testing.T) {
 		t.Fatalf("shelf footprint = %+v, want %+v", got, want)
 	}
 
-	// The moving arm-link box, at zero inputs, sits over (200,100). It must not
-	// be treated as the surface there.
 	if _, ok := SurfaceTopZUnder(boxes, 200, 100, 1000); !ok {
 		t.Fatalf("expected the shelf to be found under (200,100)")
 	}
@@ -125,8 +113,6 @@ func TestWorldAnchoredSurfaceBoxes(t *testing.T) {
 }
 
 func TestBoxWorldAABB_Rotated(t *testing.T) {
-	// A 100x100 (footprint) box rotated 45° about Z has a world footprint whose
-	// half-extent grows to 100/sqrt(2) ≈ 70.71 on each axis.
 	rot := &spatialmath.OrientationVectorDegrees{OZ: 1, Theta: 45}
 	pose := spatialmath.NewPose(r3.Vector{X: 10, Y: 20, Z: 700}, rot)
 	box, err := spatialmath.NewBox(pose, r3.Vector{X: 100, Y: 100, Z: 40}, "r")

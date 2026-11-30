@@ -18,8 +18,6 @@ var serviceRewards = []Reward{
 	{ID: "grinder", Name: "Better grinder", Description: "Burrs that don't squeak.", PointsRequired: 3},
 }
 
-// newTestCRM builds the service over a fresh ledger. With a non-nil channel it
-// also wires a fake Slack service that hands every payload to it.
 func newTestCRM(t *testing.T, sent chan map[string]any) *crm {
 	t.Helper()
 	store, err := Open(filepath.Join(t.TempDir(), ledgerFileName), serviceRewards)
@@ -110,7 +108,6 @@ func TestCreditPointsSkipsCreditedOrdersAndValidatesFirst(t *testing.T) {
 		t.Errorf("backfill result = %v, want 1 credited and 1 skipped", res)
 	}
 
-	// The bad second entry must stop the first from being applied too.
 	if _, err := c.DoCommand(context.Background(), map[string]any{"credit_points": []any{
 		map[string]any{"email": "ada@example.com", "points": 1.0},
 		map[string]any{"email": "not-an-email", "points": 1.0},
@@ -138,7 +135,6 @@ func TestListAccountsSortsByBalance(t *testing.T) {
 	}})
 
 	accounts := doCmd(t, c, map[string]any{"list_accounts": true})["accounts"].([]any)
-	// Ada and Bob tie on balance, so email order breaks it.
 	want := []map[string]any{
 		{"email": "cy@example.com", "points": 4.0, "earned": 4.0, "contributed": 0.0},
 		{"email": "ada@example.com", "points": 2.0, "earned": 2.0, "contributed": 0.0},

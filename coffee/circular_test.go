@@ -78,7 +78,6 @@ func TestComputeCircularPoses_EvenlySpaced(t *testing.T) {
 
 	poses := computeCircularPoses(center, 5.0, pointsPerRev)
 
-	// All consecutive pairs should be the same distance apart.
 	expectedArcDist := 2 * 5.0 * math.Sin(math.Pi/float64(pointsPerRev))
 	for i := range len(poses) {
 		next := (i + 1) % len(poses)
@@ -98,7 +97,6 @@ func TestComputeCircularPoses_FirstPointOnXAxis(t *testing.T) {
 
 	poses := computeCircularPoses(center, radius, 8)
 
-	// First point should be at (center.X + radius, center.Y, center.Z).
 	first := poses[0].Point()
 	if math.Abs(first.X-(100+radius)) > 0.001 || math.Abs(first.Y-200) > 0.001 {
 		t.Errorf("first pose at (%.4f, %.4f), expected (%.1f, 200.0)", first.X, first.Y, 100+radius)

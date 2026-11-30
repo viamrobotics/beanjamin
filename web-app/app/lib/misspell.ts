@@ -1,13 +1,3 @@
-/**
- * Deterministic barista-name misspeller: seven mechanical rules plus four
- * lookup tables, chosen by a seed.
- *
- * This replaced an LLM call. Nearly every strategy the prompt described was
- * plain string manipulation, and the seed already steered strategy choice —
- * so the model was doing rule dispatch over one short string, on the critical
- * path of the order, with an API key in the browser.
- */
-
 import {
   DataSet,
   RegExpMatcher,
@@ -22,19 +12,12 @@ const matcher = new RegExpMatcher({
   ...englishRecommendedTransformers,
 });
 
-/**
- * The dataset's own words, harvested at runtime so no profanity is committed
- * here. Exported so a test can fail loudly if an obscenity upgrade changes the
- * metadata shape and this silently empties out.
- */
 export const profanityWords: readonly string[] = (() => {
   const found: string[] = [];
   new DataSet<{ originalWord: string }>()
     .addAll(englishDataset)
     .removePhrasesIf((phrase) => {
       const word = phrase.metadata?.originalWord;
-      // Short words ("ass", "cum") match inside too many real names to be
-      // useful as substrings.
       if (word && word.length >= 4 && /^[a-z]+$/.test(word)) found.push(word);
       return false;
     });
@@ -56,7 +39,6 @@ export function containsProfanity(token: string): boolean {
 type Rand = () => number;
 type Strategy = (token: string, rand: Rand) => string;
 
-// mulberry32 — small, seedable, and stable across runs so tests can pin output.
 function rng(seed: number): Rand {
   let a = seed >>> 0;
   return () => {
@@ -81,9 +63,6 @@ const vowelsIn = (t: string) => indicesWhere(t, (ch) => VOWELS.includes(ch));
 const consonantsIn = (t: string) =>
   indicesWhere(t, (ch) => /[a-z]/.test(ch) && !VOWELS.includes(ch));
 
-// --------------- Mechanical strategies ---------------
-
-// Nearby-sounding vowels, not identical ones: Mark → Murk, Lisa → Leesa.
 const DRIFT: Record<string, readonly string[]> = {
   a: ["u", "e"],
   e: ["i", "a"],
@@ -99,7 +78,6 @@ const vowelDrift: Strategy = (t, rand) => {
   return t.slice(0, i) + pick(DRIFT[t[i]], rand) + t.slice(i + 1);
 };
 
-// Consonants that sound similar but aren't: Dave → Tave, Greg → Krek.
 const SWAPS: Record<string, string> = {
   d: "t",
   t: "d",
@@ -120,9 +98,6 @@ const consonantConfusion: Strategy = (t, rand) => {
   return t.slice(0, i) + SWAPS[t[i]] + t.slice(i + 1);
 };
 
-// Double the wrong letter: Sarah → Sarrah, Jennifer → Jenniffer. Only
-// consonants sitting between two vowels — doubling inside a cluster ("Stteve")
-// reads as a typo rather than a mishearing.
 const duplication: Strategy = (t, rand) => {
   const idx = consonantsIn(t).filter(
     (i) => i > 0 && VOWELS.includes(t[i - 1]) && VOWELS.includes(t[i + 1]),
@@ -132,7 +107,6 @@ const duplication: Strategy = (t, rand) => {
   return t.slice(0, i + 1) + t[i] + t.slice(i + 1);
 };
 
-// Rewrite as it sounds, with wrong letter combos: Geoffrey → Jeffree.
 const PHONETIC: readonly [RegExp, string][] = [
   [/ph/, "f"],
   [/th/, "t"],
@@ -155,16 +129,13 @@ const phoneticRespell: Strategy = (t) => {
   return t;
 };
 
-// The barista was sure they heard right: Priya → Preeya.
 const confidentWrongness: Strategy = (t, rand) => {
   let out = t.replace(/i(?![aeiou])/, "ee");
-  // Guard against vowel neighbours, or "Nguyen" becomes "Ngueeen".
   if (out === t) out = t.replace(/(?<![aeiou])y(?![aeiou])/, "ee");
   if (out === t) out = duplication(t, rand);
   return out;
 };
 
-// One surgical vowel change that shifts the whole vibe: Greg → Grog, Tina → Tuna.
 const vibeSwap: Strategy = (t, rand) => {
   const idx = vowelsIn(t);
   if (!idx.length) return t;
@@ -173,9 +144,6 @@ const vibeSwap: Strategy = (t, rand) => {
   return t.slice(0, i) + pick(others, rand) + t.slice(i + 1);
 };
 
-// They started writing and just... stopped: Alexander → Alexan, Elizabeth →
-// Elizab. Cut on a consonant — stopping mid-vowel ("Michae") reads as a
-// truncation bug instead of someone giving up.
 const trailOff: Strategy = (t) => {
   if (t.length < 6) return t;
   const start = Math.max(4, Math.ceil(t.length * 0.55));
@@ -185,9 +153,6 @@ const trailOff: Strategy = (t) => {
   return t.slice(0, start);
 };
 
-// --------------- Table strategies ---------------
-
-// Heard something close and committed to it.
 const MISHEARINGS: Record<string, string> = {
   nick: "neck",
   rick: "rock",
@@ -201,7 +166,6 @@ const MISHEARINGS: Record<string, string> = {
   jean: "gene",
 };
 
-// A real word that sounds like the name — per the old prompt, the funniest one.
 const NOUNS: Record<string, string> = {
   karen: "carrot",
   bart: "bark",
@@ -221,7 +185,6 @@ const NOUNS: Record<string, string> = {
   hunter: "hunted",
 };
 
-// A different-gendered or alternate version of the name.
 const VARIANTS: Record<string, string> = {
   daniel: "danielle",
   danielle: "daniel",
@@ -235,7 +198,6 @@ const VARIANTS: Record<string, string> = {
   gabriel: "gabriella",
 };
 
-// Presumptuous about what the name is "really" short for.
 const FULL_NAMES: Record<string, string> = {
   steve: "stefan",
   nat: "nathaniel",
@@ -256,10 +218,6 @@ const fromTable =
   (t) =>
     table[t] ?? t;
 
-// --------------- Selection ---------------
-
-// Seed buckets mirror the old prompt's guidance: low seeds stay subtle, high
-// seeds go wild.
 const SUBTLE: readonly Strategy[] = [vowelDrift, vibeSwap, duplication];
 const MODERATE: readonly Strategy[] = [
   consonantConfusion,
@@ -294,19 +252,15 @@ function candidates(token: string, seed: number, rand: Rand): Strategy[] {
     ...shuffled(first, rand),
     ...rest.flatMap((bucket) => shuffled(bucket, rand)),
   ];
-  // Short names have nothing to spare — add letters, don't remove them.
   return token.length <= 3
     ? ordered.filter((s) => s !== trailOff)
     : ordered;
 }
 
-// A name that is already profane is the customer's own; only reject a
-// misspelling for *introducing* it.
 function introducesProfanity(original: string, candidate: string): boolean {
   return containsProfanity(candidate) && !containsProfanity(original);
 }
 
-// Something has to change, even for a name every rule declines to touch.
 function forceChange(token: string, rand: Rand): string {
   const idx = consonantsIn(token).filter((i) => i > 0);
   if (idx.length) {
@@ -341,7 +295,6 @@ export function misspellName(name: string, seed?: number): string {
   for (const strategy of candidates(token, s, rand)) {
     const out = strategy(token, rand);
     if (out === token || !out) continue;
-    // Three of the same letter ("Weee") looks like a stutter, not a name.
     if (/(.)\1\1/.test(out) && !/(.)\1\1/.test(token)) continue;
     if (introducesProfanity(token, out)) continue;
     return [matchCase(head, out), ...tail].join(" ");

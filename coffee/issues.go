@@ -1,9 +1,5 @@
 package coffee
 
-// Customer issue reports: report_issue records a problem a customer saw with
-// an order, even one that technically succeeded, on the
-// viam:beanjamin:order-issue-sensor named by issue_sensor_name.
-
 import (
 	"errors"
 	"fmt"
@@ -16,13 +12,10 @@ import (
 	"beanjamin/coffee/order"
 )
 
-// issueSink is what the coffee service needs from the
-// viam:beanjamin:order-issue-sensor component.
 type issueSink interface {
 	PushIssueReport(r order.IssueReport)
 }
 
-// issueSinkFromDeps resolves issue_sensor_name; nil when it is unset.
 func issueSinkFromDeps(deps resource.Dependencies, name string, logger logging.Logger) (issueSink, error) {
 	if name == "" {
 		return nil, nil
@@ -41,10 +34,6 @@ func issueSinkFromDeps(deps resource.Dependencies, name string, logger logging.L
 
 var errNoIssueSensor = errors.New("report_issue needs issue_sensor_name to be configured")
 
-// reportIssue records one customer report against the order it names. The
-// order is not looked up: finished orders live in tabular data, which the
-// service cannot read, and the dashboard joins reports to order-events by
-// order_id.
 func (s *beanjaminCoffee) reportIssue(raw any) (map[string]any, error) {
 	if s.issueSink == nil {
 		return nil, errNoIssueSensor

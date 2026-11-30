@@ -1,8 +1,6 @@
 import { withTimeout } from "./timeout";
 import { connectToViam, type ViamConnection } from "./viamClient";
 
-// Lives in ./timeout so viamClient can use it without importing this module,
-// which imports viamClient.
 export { withTimeout };
 
 // Upper bound on a single dial. Without this, a stuck SDK signaling dial would
@@ -57,9 +55,6 @@ export function createConnectionManager(
     if (existing) return existing;
 
     const dialed = withTimeout(dial(partId), timeoutMs, "dial").catch((err) => {
-      // Evict the rejected promise so the next get() re-dials instead of
-      // replaying the same failure forever. Guard against clobbering a newer
-      // entry that may have replaced this one in the meantime.
       if (entries.get(partId) === dialed) entries.delete(partId);
       throw err;
     });

@@ -12,12 +12,7 @@ import {
 
 export { ISSUES_RESOURCE_NAME, LOCATION_ID, ORG_ID, RESOURCE_NAME };
 
-// The fleet is every machine in LOCATION_ID that imports the eureka-grinder
-// fragment. The location also holds non-barista machines, and no fragment is
-// shared by exactly the baristas, so this is a stand-in until there is a
-// dedicated marker. Only direct imports count: a machine that gets the
-// grinder through another fragment is not listed.
-const FLEET_FRAGMENT_ID = "c072e00a-0810-415c-87f8-e186fbf97ce0";
+const EUREKA_GRINDER_FRAGMENT_ID = "c072e00a-0810-415c-87f8-e186fbf97ce0";
 
 export interface Machine {
   id: string;
@@ -58,8 +53,6 @@ export interface OrderRecord {
   endTime: Date;
   durationMs: number;
   ok: boolean;
-  // An operator stopping the run is not a fault, and the two read very
-  // differently when scanning a day for things that went wrong.
   cancelled: boolean;
   failedStep: string;
   // The beans the drink was made from; "regular" for readings from before
@@ -147,7 +140,6 @@ function parseOrderResults(rows: RawOrderRow[]): OrderRecord[] {
       robotId: r.robot_id ?? "",
       customerName: x.customer_name ?? "",
       customerEmail: x.customer_email ?? "",
-      // Decaf espresso and lungo are still recorded under the legacy ids.
       ...splitDrink(x.drink ?? "", x.beans || (x.decaf ? "decaf" : undefined)),
       startTime: toDate(x.start_time),
       endTime: toDate(x.end_time),
@@ -199,7 +191,7 @@ export function panelEmptyMsg(p: Panel): string {
 export async function listMachines(client: VIAM.ViamClient): Promise<Machine[]> {
   const summaries = await client.appClient.listMachineSummaries(
     ORG_ID,
-    [FLEET_FRAGMENT_ID],
+    [EUREKA_GRINDER_FRAGMENT_ID],
     [LOCATION_ID]
   );
   const machines: Machine[] = [];
@@ -504,11 +496,6 @@ export interface OrderVideo {
 export const VIDEO_MIME = "video/mp4";
 export const PLAN_MIME = "application/json";
 
-// An order's ID tags two very different payloads: its camera clips, and every
-// motion-plan JSON coffee/motion.go's planRequestTagDir saves (one file per
-// planned motion, dozens per order). Only the mime type separates them —
-// without it the clip list fills with plan files that render as broken video
-// players. The tag match is exact, so no capture-time window is needed.
 export function buildOrderFileFilter(
   orderIds: string[],
   mimeTypes: string[]
@@ -552,8 +539,6 @@ export async function getBinarySignedUrl(
   return client.dataClient.createBinaryDataSignedURL(binaryDataId);
 }
 
-// One clip per camera per order, so a day's worth of orders fits well inside
-// this page; the tag match is exact, so nothing extra is counted.
 const VIDEO_COUNT_PAGE_SIZE = 500;
 
 export async function countVideosForOrders(
@@ -645,8 +630,6 @@ export async function loadErrorsLast7Days(
   return parseOrderResults(results);
 }
 
-// --- Motion plan requests ---------------------------------------------------
-
 /**
  * One saved motion-plan request/response pair. Everything here is read off the
  * tags and filename that coffee/motion.go writes — see planRequestTagDir.
@@ -671,20 +654,12 @@ export interface PlanRequestFile {
   seq: number;
 }
 
-// Tag prefixes planRequestTagDir writes. Renaming one in Go empties this panel
-// with no compile error here, so they are named in that function's doc comment.
-const STEP_TAG_PREFIX = "step_";
-const MOTION_TAG_PREFIX = "motion_";
-const PLANNING_SUCCESS_TAG = "planning_success";
+export const STEP_TAG_PREFIX = "step_";
+export const MOTION_TAG_PREFIX = "motion_";
+export const PLANNING_SUCCESS_TAG = "planning_success";
 
-// ponytail: single page, no cursor. An order runs tens of plans against this
-// ceiling; if one ever exceeds it the tail is silently dropped — page with
-// `result.last` if that becomes real.
 const PLAN_PAGE_SIZE = 1000;
 
-// Every saved plan file's name starts with a "20060102_150405.000_" stamp
-// (planStampLayout in coffee/motion.go). A chunk's files share the stamp of
-// when it started planning, followed by "chunk_<name>_<i>of<n>_".
 const PLAN_STAMP = /^\d{8}_(\d{2})(\d{2})(\d{2})\.(\d{3})_/;
 
 export function planTimeLabel(fileName: string): string {
@@ -707,8 +682,6 @@ export async function loadPlanRequestsForOrder(
     PLAN_PAGE_SIZE,
     undefined,
     undefined,
-    // Metadata only: the payloads are megabytes each and are only ever fetched
-    // one at a time, on a download click.
     false,
     false,
     false
@@ -734,14 +707,9 @@ export async function loadPlanRequestsForOrder(
       };
     });
 
-  // The filename's zero-padded stamp sorts lexically into plan order, which
-  // beats cloud capture timestamps: the module wrote it at save time, and it
-  // survives however the data manager batches the sync.
   files.sort((a, b) => a.fileName.localeCompare(b.fileName));
   return files.map((f, i) => ({ ...f, seq: i + 1 }));
 }
-
-// --- Customer issue reports -------------------------------------------------
 
 export interface IssueReportRecord {
   robotId: string;

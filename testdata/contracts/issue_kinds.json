@@ -1,0 +1,9 @@
+[
+  { "key": "small_spill", "label": "Small spill", "severity": "minor" },
+  { "key": "large_spill", "label": "Large spill", "severity": "critical" },
+  { "key": "surprising_movements", "label": "Surprising movements", "severity": "minor" },
+  { "key": "light_collision", "label": "Light collision", "severity": "medium" },
+  { "key": "bad_collision", "label": "Bad collision", "severity": "critical" },
+  { "key": "empty_cup", "label": "Empty cup", "severity": "medium" },
+  { "key": "dropped_cup", "label": "Dropped cup/glass", "severity": "critical" }
+]

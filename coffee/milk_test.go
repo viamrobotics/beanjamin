@@ -14,8 +14,6 @@ import (
 	"beanjamin/coffee/geom"
 )
 
-// Returning with no milk out must fail rather than drive an empty gripper
-// at a shelf where the bottle may already stand.
 func TestReturnMilkBottleWithoutPickupFails(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{CanServeIcedLatte: true}, gripper: inject.NewGripper("g")}
 	err := s.returnMilkBottle(context.Background(), context.Background())
@@ -24,8 +22,6 @@ func TestReturnMilkBottleWithoutPickupFails(t *testing.T) {
 	}
 }
 
-// Every milk action refuses to run on a machine that isn't configured for milk,
-// rather than failing partway through a motion on nil config.
 func TestMilkActionsRequireConfiguredMilk(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{}}
 	actions := map[string]func(ctx, cancelCtx context.Context) error{
@@ -44,8 +40,6 @@ func TestMilkActionsRequireConfiguredMilk(t *testing.T) {
 	}
 }
 
-// The milk actions are on the execute_action surface so the poses and the grasp
-// offsets can be stepped through one at a time on hardware.
 func TestMilkActionsRegistered(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{}}
 	actions := s.actionFuncs()
@@ -56,9 +50,6 @@ func TestMilkActionsRegistered(t *testing.T) {
 	}
 }
 
-// A milk bottle in the gripper must not overwrite the cup or glass geometry: an
-// iced latte carries all three within one order, and a re-grab restores the
-// cached shape by label.
 func TestHeldGeometryCachePerLabel(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{}}
 	cup, err := geom.ContainerBox(r3.Vector{}, (&ContainerDimensions{DiameterMm: 80, HeightMm: 95}).boxDims(), 0, pickupLabelCup)
@@ -80,8 +71,6 @@ func TestHeldGeometryCachePerLabel(t *testing.T) {
 	}
 }
 
-// Each milk is looked up to the spot it stands at; a milk that isn't configured
-// has no spot.
 func TestMilkSpot(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{MilkOptions: testMilks}}
 	if spot, err := s.milkSpot("oat"); err != nil || spot != "right" {
@@ -92,7 +81,6 @@ func TestMilkSpot(t *testing.T) {
 	}
 }
 
-// Every iced latte and hand-run milk action uses the first milk for now.
 func TestFirstMilk(t *testing.T) {
 	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{MilkOptions: testMilks}}
 	if got := s.firstMilk(); got != "whole" {
@@ -100,8 +88,6 @@ func TestFirstMilk(t *testing.T) {
 	}
 }
 
-// Fetching a second bottle while one is out would leave nothing to say which
-// spot the first goes back to.
 func TestFetchMilkWhileOneIsOutFails(t *testing.T) {
 	s := &beanjaminCoffee{cfg: &Config{CanServeIcedLatte: true, MilkOptions: testMilks}, gripper: inject.NewGripper("g"), settledScene: &sceneState{heldMilk: "whole"}}
 	err := s.fetchMilkBottle(context.Background(), context.Background(), "oat")
@@ -110,8 +96,6 @@ func TestFetchMilkWhileOneIsOutFails(t *testing.T) {
 	}
 }
 
-// fridgeFloorFS is a grip point at gripZ above a fridge floor whose top face is
-// at Z=200 and spans the bottle's spot.
 func fridgeFloorFS(t *testing.T, gripZ float64) *referenceframe.FrameSystem {
 	t.Helper()
 	fs := gripPointStaticFS(t, spatialmath.NewPoseFromPoint(r3.Vector{X: 400, Y: 100, Z: gripZ}))
@@ -130,8 +114,6 @@ func fridgeFloorFS(t *testing.T, gripZ float64) *referenceframe.FrameSystem {
 	return fs
 }
 
-// The bottle model stands on the fridge floor wherever up the bottle the grab
-// pose was taught, keeping the grip point's X/Y.
 func TestMilkBottleBoxRestsOnSurface(t *testing.T) {
 	dims := &ContainerDimensions{DiameterMm: 90, HeightMm: 250}
 	wantCenter := r3.Vector{X: 400, Y: 100, Z: 200 + surfaceRestClearanceMm + dims.HeightMm/2}
@@ -149,9 +131,7 @@ func TestMilkBottleBoxRestsOnSurface(t *testing.T) {
 func TestMilkBottleBoxRejectsUnseatableBottle(t *testing.T) {
 	dims := &ContainerDimensions{DiameterMm: 90, HeightMm: 250}
 	for name, fs := range map[string]*referenceframe.FrameSystem{
-		// Nothing modeled under the bottle.
-		"no surface": gripPointStaticFS(t, spatialmath.NewPoseFromPoint(r3.Vector{X: 400, Y: 100, Z: 325})),
-		// The grip point is above the top of a bottle standing on the floor.
+		"no surface":            gripPointStaticFS(t, spatialmath.NewPoseFromPoint(r3.Vector{X: 400, Y: 100, Z: 325})),
 		"grab above the bottle": fridgeFloorFS(t, 470),
 	} {
 		s := heldGeomService(t, fs)
@@ -161,7 +141,6 @@ func TestMilkBottleBoxRejectsUnseatableBottle(t *testing.T) {
 	}
 }
 
-// A failure with the fridge open names where the bottle goes back.
 func TestMilkStepErrNamesTheSpot(t *testing.T) {
 	s := &beanjaminCoffee{cfg: &Config{MilkOptions: testMilks}, settledScene: &sceneState{doorOpenDegs: 90}}
 	err := s.milkStepErr("oat", errors.New("boom"))
@@ -170,7 +149,6 @@ func TestMilkStepErrNamesTheSpot(t *testing.T) {
 	}
 }
 
-// A bottle out of the fridge is reported as stranded state on a fault.
 func TestStrandedStateReportsMilkOut(t *testing.T) {
 	s := &beanjaminCoffee{cfg: &Config{}, settledScene: &sceneState{heldMilk: "oat"}}
 	if got := s.strandedState(); len(got) != 1 || got[0] != "oat milk out of the fridge" {
@@ -178,12 +156,8 @@ func TestStrandedStateReportsMilkOut(t *testing.T) {
 	}
 }
 
-// A bottle out of the fridge keeps the frame system from being rebuilt between
-// hand-run actions: the rebuild would clear heldMilk and return_milk would no
-// longer know where it goes.
 func TestRefreshFrameSystemSkippedWhileMilkIsOut(t *testing.T) {
 	s := &beanjaminCoffee{cfg: &Config{}, settledScene: &sceneState{heldMilk: "oat"}}
-	// No frame system service is configured, so a rebuild attempt would fail.
 	if err := s.refreshFrameSystemIfClean(context.Background()); err != nil {
 		t.Fatalf("refreshFrameSystemIfClean = %v, want a skipped rebuild", err)
 	}

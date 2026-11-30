@@ -58,9 +58,6 @@ export function brewsCoffee(drinkId: string): boolean {
   return drinkId !== "hot_water";
 }
 
-// Display names for the beans a machine can grind (its get_queue bean_options).
-// Unknown names fall back to a title-cased version, so a new grinder only
-// needs a label here to read nicely.
 const BEAN_LABELS: Record<string, string> = {
   regular: "Regular",
   decaf: "Decaf",
@@ -92,7 +89,6 @@ export function beanOptionsOf(q: {
 
 // The drinks made with ice (see IsIced in coffee/order/drinks.go).
 export const ICED_DRINK_IDS: readonly string[] = ["iced_coffee", "iced_latte"];
-// The drinks served in a mug (see IsMug in coffee/order/drinks.go).
 const MUG_DRINK_IDS: readonly string[] = ["americano", "hot_water"];
 const ICED_AND_MUG_DRINK_IDS: readonly string[] = [
   ...ICED_DRINK_IDS,
@@ -118,8 +114,6 @@ export function unavailableDrinksOf(q: {
   return NO_DRINKS;
 }
 
-// Decaf used to be its own drink. The backend still reports decaf espresso and
-// lungo under those legacy ids (get_queue, get_usual), next to beans.
 const LEGACY_DECAF: Record<string, string> = {
   decaf: "espresso",
   decaf_lungo: "lungo",

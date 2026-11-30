@@ -57,8 +57,6 @@ func TestPlanRequestTagDir(t *testing.T) {
 	}
 }
 
-// minimalPlanRequest builds a PlanRequest that marshals and round-trips through
-// the RDK request/response file helpers without needing a real robot.
 func minimalPlanRequest() *armplanning.PlanRequest {
 	return &armplanning.PlanRequest{
 		FrameSystem: referenceframe.NewEmptyFrameSystem("test"),
@@ -68,7 +66,6 @@ func minimalPlanRequest() *armplanning.PlanRequest {
 
 func TestSavePlanRequestAndResponse_NoOpWhenDirUnset(t *testing.T) {
 	c := &beanjaminCoffee{logger: logging.NewTestLogger(t), cfg: &Config{}}
-	// Must not panic when no directory is configured.
 	c.savePlanRequestAndResponse(minimalPlanRequest(), nil, "move", errors.New("boom"))
 }
 
@@ -90,8 +87,6 @@ func TestSavePlanRequestAndResponse_FailureTags(t *testing.T) {
 		t.Fatalf("got %d files in %q, want 1", len(entries), wantDir)
 	}
 
-	// The combined file must read back with the RDK reader; a planning failure
-	// carries no plan, so the response is nil.
 	path := wantDir + string(os.PathSeparator) + entries[0].Name()
 	gotReq, gotPlan, err := armplanning.ReadRequestAndResponseFromFile(path)
 	if err != nil {

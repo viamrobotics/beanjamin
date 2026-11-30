@@ -5,20 +5,12 @@ import (
 	"time"
 )
 
-// TestBrightnessSurfaceRowFixtures pins the shadow against the same glasses the
-// contrast step is pinned against, at the threshold the committed fixtures
-// suggest: the midpoint of the worst empty reading and the weakest true
-// surface. The point of the table is the last column — the shadow names rows
-// the step structurally cannot, which is the whole reason to measure it.
 func TestBrightnessSurfaceRowFixtures(t *testing.T) {
 	const thresh = 132.0
 	b := Params{}.Band()
 	for _, tc := range []struct {
-		fixture string
-		found   bool
-		// stepSees is what the contrast method reports on the same frame, so a
-		// change to either method shows up here as a disagreement rather than a
-		// silently updated number.
+		fixture  string
+		found    bool
 		stepSees bool
 	}{
 		{"fill_0.jpg", false, false},
@@ -45,9 +37,6 @@ func TestBrightnessSurfaceRowFixtures(t *testing.T) {
 	}
 }
 
-// TestBrightnessSurfaceRowNeedsARun: one bright row is a glint off the glass.
-// The run length is the shadow's only glare defense, so a lone bright row must
-// not read as a surface.
 func TestBrightnessSurfaceRowNeedsARun(t *testing.T) {
 	b := Params{}.Band()
 	rows := make([]float64, b.Y1-b.Y0)
@@ -67,16 +56,11 @@ func TestBrightnessSurfaceRowNeedsARun(t *testing.T) {
 	}
 }
 
-// TestBrightnessShadowVerdicts covers the four outcomes the summary line has to
-// tell apart. Only a difference in kind counts as a disagreement: the two
-// methods stop on different signals, so a timing gap — in either direction, and
-// including running ahead of the step's own first sighting — is the measurement
-// and not a fault.
 func TestBrightnessShadowVerdicts(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		shadow    Shadow
-		firstSeen int // ms the contrast step first saw ice
+		firstSeen int
 		disagreed bool
 	}{
 		{"never saw ice", Shadow{on: true}, 19000, true},

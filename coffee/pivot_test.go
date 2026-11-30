@@ -10,7 +10,6 @@ import (
 )
 
 func TestComputePivotPoses_StepCount(t *testing.T) {
-	// Two poses 45° apart around the Z axis, degreesPerStep=5 → ceil(45/5)=9 steps, 10 poses total.
 	start := spatialmath.NewPose(
 		r3.Vector{X: 100, Y: 200, Z: 300},
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 0, OZ: 1, Theta: 0},
@@ -28,8 +27,6 @@ func TestComputePivotPoses_StepCount(t *testing.T) {
 }
 
 func TestComputePivotPoses_TranslationDrivesStepCount(t *testing.T) {
-	// 10° of tilt alone would be 2 steps at 5°/step, but a 60 mm lift at
-	// pivotMmPerStep (5 mm) needs 12, so the translation sets the count.
 	start := spatialmath.NewPose(
 		r3.Vector{X: 100, Y: 200, Z: 300},
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 0, OZ: 1, Theta: 0},
@@ -47,9 +44,6 @@ func TestComputePivotPoses_TranslationDrivesStepCount(t *testing.T) {
 }
 
 func TestComputePivotPoses_TranslatesInLockstepWithRotation(t *testing.T) {
-	// A pour that lifts 40 mm while tilting 90°: every waypoint's rise must
-	// track its share of the tilt, so the container is halfway up when it is
-	// halfway tipped.
 	start := spatialmath.NewPose(
 		r3.Vector{X: 0, Y: 0, Z: 100},
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 0, OZ: 1},
@@ -117,19 +111,16 @@ func TestComputePivotPoses_Endpoints(t *testing.T) {
 
 	poses := computePivotPoses(logging.NewTestLogger(t), start, end, 5)
 
-	// First pose should match start position.
 	first := poses[0]
 	if dist := first.Point().Sub(start.Point()).Norm(); dist > 0.01 {
 		t.Errorf("first pose position differs from start by %.4f mm", dist)
 	}
 
-	// Last pose should match end position.
 	last := poses[len(poses)-1]
 	if dist := last.Point().Sub(end.Point()).Norm(); dist > 0.01 {
 		t.Errorf("last pose position differs from end by %.4f mm", dist)
 	}
 
-	// Last pose orientation should match end orientation.
 	diff := spatialmath.OrientationBetween(last.Orientation(), end.Orientation())
 	angleDeg := diff.AxisAngles().Theta * 180.0 / math.Pi
 	if angleDeg > 0.1 {
@@ -159,16 +150,12 @@ func TestComputePivotPoses_MonotonicRotation(t *testing.T) {
 		prevAngle = angle
 	}
 
-	// Final angle should be close to 45°.
 	if math.Abs(prevAngle-45.0) > 0.1 {
 		t.Errorf("final rotation angle %.4f° differs from expected 45°", prevAngle)
 	}
 }
 
 func TestComputePivotPoses_OrientationVectorChange(t *testing.T) {
-	// Fixed Theta, but the orientation vector (OX, OY, OZ) changes direction.
-	// This tilts the local Z-axis from pointing up (0,0,1) toward the Y-axis (0,1,0)
-	// while keeping the same spin around it.
 	start := spatialmath.NewPose(
 		r3.Vector{X: 100, Y: 200, Z: 300},
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 0, OZ: 1, Theta: 20},
@@ -178,7 +165,6 @@ func TestComputePivotPoses_OrientationVectorChange(t *testing.T) {
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 1, OZ: 0, Theta: 20},
 	)
 
-	// Derive expected step count from the actual rotation angle.
 	diff := spatialmath.OrientationBetween(start.Orientation(), end.Orientation())
 	totalDeg := diff.AxisAngles().Theta * 180.0 / math.Pi
 	degreesPerStep := 5.0
@@ -191,19 +177,16 @@ func TestComputePivotPoses_OrientationVectorChange(t *testing.T) {
 		t.Errorf("expected %d poses (%d steps + start), got %d", expectedSteps+1, expectedSteps, len(poses))
 	}
 
-	// First pose should match start.
 	if dist := poses[0].Point().Sub(start.Point()).Norm(); dist > 0.01 {
 		t.Errorf("first pose position differs from start by %.4f mm", dist)
 	}
 
-	// Last pose orientation should match end.
 	lastDiff := spatialmath.OrientationBetween(poses[len(poses)-1].Orientation(), end.Orientation())
 	lastAngle := lastDiff.AxisAngles().Theta * 180.0 / math.Pi
 	if lastAngle > 0.1 {
 		t.Errorf("last pose orientation differs from end by %.4f°", lastAngle)
 	}
 
-	// Rotation from start should increase monotonically.
 	prevAngle := 0.0
 	for i := 1; i < len(poses); i++ {
 		d := spatialmath.OrientationBetween(start.Orientation(), poses[i].Orientation())
@@ -219,12 +202,6 @@ func TestComputePivotPoses_OrientationVectorChange(t *testing.T) {
 	}
 }
 
-// TestComputePivotPoses_NegativeAxisAngle guards a sign bug: for some rotations
-// OrientationBetween(...).AxisAngles() returns the (-axis, -θ) form, so the raw
-// Theta is negative. computePivotPoses must use the angle's magnitude — otherwise
-// max(1, round(negativeDegrees/step)) collapses to a single step and the pivot
-// degenerates into one straight-to-goal waypoint. These are the espresso-pour
-// claw orientations, whose relative rotation reports a negative Theta (~ -106.7°).
 func TestComputePivotPoses_NegativeAxisAngle(t *testing.T) {
 	start := spatialmath.NewPoseFromOrientation(
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 1, OZ: 0, Theta: -180},
@@ -241,7 +218,6 @@ func TestComputePivotPoses_NegativeAxisAngle(t *testing.T) {
 	const degreesPerStep = 5.0
 	expectedSteps := int(math.Round(math.Abs(rawTheta) * 180.0 / math.Pi / degreesPerStep))
 
-	// Both directions must produce intermediate waypoints, not a single goal.
 	for _, tc := range []struct {
 		name       string
 		start, end spatialmath.Pose
@@ -260,7 +236,6 @@ func TestComputePivotPoses_NegativeAxisAngle(t *testing.T) {
 	}
 }
 
-// angleBetweenDegs is the magnitude of the rotation carrying a to b.
 func angleBetweenDegs(a, b spatialmath.Orientation) float64 {
 	return math.Abs(spatialmath.OrientationBetween(a, b).AxisAngles().Theta) * 180 / math.Pi
 }
@@ -275,8 +250,6 @@ func TestPivotOvershootPose_ContinuesPastEnd(t *testing.T) {
 		t.Fatalf("pivotOvershootPose: %v", err)
 	}
 
-	// The overshoot must extend the arc, not fold back onto it: 38° from the
-	// start and 8° past the end.
 	if got := angleBetweenDegs(start.Orientation(), over.Orientation()); math.Abs(got-38) > 0.01 {
 		t.Errorf("start→overshoot = %.3f°, want 38", got)
 	}
@@ -288,11 +261,6 @@ func TestPivotOvershootPose_ContinuesPastEnd(t *testing.T) {
 	}
 }
 
-// TestPivotOvershootPose_NegativeAxisAngle guards the same sign trap
-// TestComputePivotPoses_NegativeAxisAngle covers, on the overshoot path: these
-// orientations report the (-axis, -θ) form, so an un-normalized axis turns a
-// positive overshoot into a rotation back toward the start — unwinding a
-// bayonet the arm is trying to seat, which is the exact opposite of the intent.
 func TestPivotOvershootPose_NegativeAxisAngle(t *testing.T) {
 	start := spatialmath.NewPoseFromOrientation(
 		&spatialmath.OrientationVectorDegrees{OX: 0, OY: 1, OZ: 0, Theta: -180},
@@ -320,9 +288,6 @@ func TestPivotOvershootPose_NegativeAxisAngle(t *testing.T) {
 	}
 }
 
-// TestPivotOvershootPose_DegenerateRotation: with no authored rotation there is
-// no axis to continue along, so the caller must get an error rather than a
-// silent rotation about QuatToR4AA's hardcoded +Z fallback.
 func TestPivotOvershootPose_DegenerateRotation(t *testing.T) {
 	pt := r3.Vector{X: 100, Y: 200, Z: 300}
 	pose := spatialmath.NewPose(pt, &spatialmath.OrientationVectorDegrees{OZ: 1, Theta: 0})
@@ -332,8 +297,6 @@ func TestPivotOvershootPose_DegenerateRotation(t *testing.T) {
 	}
 }
 
-// TestPivotOvershootPose_ArcGoesPastAndBack checks the waypoint list executePivot
-// builds: it must climb past the goal and unwind onto it, ending exactly there.
 func TestPivotOvershootPose_ArcGoesPastAndBack(t *testing.T) {
 	pt := r3.Vector{X: 100, Y: 200, Z: 300}
 	start := spatialmath.NewPose(pt, &spatialmath.OrientationVectorDegrees{OZ: 1, Theta: 0})

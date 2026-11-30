@@ -11,8 +11,6 @@ import (
 	"go.viam.com/rdk/logging"
 )
 
-// newStatusService builds a beanjaminCoffee with just the state Status and the
-// non-hardware DoCommand paths touch: a config, a logger, and an order queue.
 func newStatusService(t *testing.T, cfg *Config) *beanjaminCoffee {
 	t.Helper()
 	if cfg == nil {
@@ -49,7 +47,6 @@ func TestStatusReportsQueueAndFlags(t *testing.T) {
 		t.Fatalf("Status error: %v", err)
 	}
 
-	// count is the pending depth, returned as float64 to match the gRPC wire type.
 	if got, ok := st["count"].(float64); !ok || got != 3 {
 		t.Errorf("count = %v (%T), want float64(3)", st["count"], st["count"])
 	}
@@ -70,8 +67,6 @@ func TestStatusReportsQueueAndFlags(t *testing.T) {
 	if !ok || len(orders) != 3 {
 		t.Fatalf("orders = %v, want a 3-element []any", st["orders"])
 	}
-	// A decaf lungo goes out under its legacy id, so an older kiosk still
-	// labels it; beans carries the exact choice.
 	o2 := orders[1].(map[string]any)
 	if o2["drink"] != "decaf_lungo" || o2["beans"] != "decaf" {
 		t.Errorf("order o2 drink/beans = %v/%v, want decaf_lungo/decaf", o2["drink"], o2["beans"])
@@ -81,8 +76,6 @@ func TestStatusReportsQueueAndFlags(t *testing.T) {
 	}
 }
 
-// milk_options is validated only on a machine serving the iced latte, so only
-// that machine reports it.
 func TestStatusOmitsMilkOptionsWithoutIcedLatte(t *testing.T) {
 	s := newStatusService(t, &Config{MilkOptions: testMilks})
 	st, err := s.Status(context.Background())
@@ -123,9 +116,6 @@ func TestStatusReportsFaultActive(t *testing.T) {
 	}
 }
 
-// TestDoCommandDispatch covers the command routing for the paths that don't
-// touch the arm: get_queue, clear_queue, the run_cup_flow count guard, and the
-// two unknown-command errors.
 func TestDoCommandDispatch(t *testing.T) {
 	ctx := context.Background()
 	s := newStatusService(t, &Config{})
@@ -146,15 +136,10 @@ func TestDoCommandDispatch(t *testing.T) {
 		t.Errorf("after clear_queue, queue Len = %d, want 0", s.queue.Len())
 	}
 
-	// run_cup_flow validates its count before doing anything.
 	if _, err := s.DoCommand(ctx, map[string]any{"run_cup_flow": float64(0)}); err == nil {
 		t.Error("run_cup_flow with count 0 should error")
 	}
 
-	// open_door is an execute_action action; executeAction's running-gate is the
-	// first thing it checks — so with a sequence already "running" it rejects
-	// without touching the arm. This confirms the action is wired without needing
-	// hardware.
 	mustClaim(t, s, "test sequence")
 	if _, err := s.DoCommand(ctx, map[string]any{"execute_action": "open_door"}); err == nil {
 		t.Error("open_door action should error when a sequence is already running")
@@ -169,8 +154,6 @@ func TestDoCommandDispatch(t *testing.T) {
 	}
 }
 
-// TestDoCommandNonStringActionFallsThrough: a non-string execute_action/action
-// value isn't matched and falls through to the unknown-command error.
 func TestDoCommandNonStringActionFallsThrough(t *testing.T) {
 	s := newStatusService(t, &Config{})
 	ctx := context.Background()

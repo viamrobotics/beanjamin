@@ -64,8 +64,6 @@ func FailureBlocks(r order.Reading, machineLogsURL, clipDataURL, planRequestURL 
 		},
 	}
 
-	// Show the error in a code block for faults; an operator cancel has no
-	// meaningful error to surface.
 	if !r.OperatorCancelled {
 		blocks = append(blocks, map[string]any{
 			"type": "section",
@@ -103,8 +101,6 @@ func FailureBlocks(r order.Reading, machineLogsURL, clipDataURL, planRequestURL 
 	return blocks
 }
 
-// slackField builds a single mrkdwn field ("*Label:*\nvalue") for a Block Kit
-// section fields array.
 func slackField(label, value string) map[string]any {
 	return map[string]any{"type": "mrkdwn", "text": fmt.Sprintf("%s\n%s", label, value)}
 }
@@ -115,14 +111,10 @@ func slackField(label, value string) map[string]any {
 // here>" renders a disguised link.
 var slackMrkdwnEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
-// escapeSlackMrkdwn makes a value safe to embed in Slack mrkdwn or fallback
-// text. Apply it to every value a customer or peer can influence; markup this
-// package builds itself (links, dates) must stay raw.
 func escapeSlackMrkdwn(s string) string {
 	return slackMrkdwnEscaper.Replace(s)
 }
 
-// slackCustomer is the name typed at the kiosk, escaped for mrkdwn.
 func slackCustomer(r order.Reading) string {
 	if r.Order.CustomerName == "" {
 		return "an unnamed customer"
@@ -137,8 +129,6 @@ func slackStep(r order.Reading) string {
 	return r.FailedStep
 }
 
-// slackErrMsg is escaped because an error can wrap arbitrary strings, such as
-// a peer's response or a request value.
 func slackErrMsg(r order.Reading) string {
 	if r.ExecErr != nil {
 		return escapeSlackMrkdwn(r.ExecErr.Error())

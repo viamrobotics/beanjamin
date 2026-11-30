@@ -13,7 +13,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// sceneCoffee returns a service whose settled scene has an empty frame system.
 func sceneCoffee(t *testing.T) *beanjaminCoffee {
 	t.Helper()
 	s, _ := newTestCoffee(t, nil)
@@ -21,7 +20,6 @@ func sceneCoffee(t *testing.T) *beanjaminCoffee {
 	return s
 }
 
-// setMilk publishes a scene edit recording milk as out of the fridge.
 func setMilk(t *testing.T, s *beanjaminCoffee, milk string) {
 	t.Helper()
 	if err := s.editScene(func(sc *sceneState) error {
@@ -32,8 +30,6 @@ func setMilk(t *testing.T, s *beanjaminCoffee, milk string) {
 	}
 }
 
-// A scene edit made while moves are in flight reaches the executed scene only
-// once those moves have run.
 func TestExecutedSceneFollowsTheArm(t *testing.T) {
 	s := sceneCoffee(t)
 	end := s.startRun(context.Background(), context.Background(), "order", true)
@@ -56,8 +52,6 @@ func TestExecutedSceneFollowsTheArm(t *testing.T) {
 	}
 }
 
-// After a failed move the planned scene goes back to what the arm really did,
-// and the run leaves that behind.
 func TestFailedMoveRewindsThePlannedScene(t *testing.T) {
 	s := sceneCoffee(t)
 	boom := errors.New("gripper faulted")
@@ -78,8 +72,6 @@ func TestFailedMoveRewindsThePlannedScene(t *testing.T) {
 	}
 }
 
-// A run that does not plan ahead executes each move as it is handed off, so its
-// executed scene keeps up with the planned one.
 func TestDirectRunExecutesAsItHandsOff(t *testing.T) {
 	s := sceneCoffee(t)
 	end := s.startDirectRun(context.Background(), context.Background(), "execute_action")
@@ -103,8 +95,6 @@ func TestDirectRunExecutesAsItHandsOff(t *testing.T) {
 	}
 }
 
-// A published scene is never changed: an edit works on a copy of its frame
-// system.
 func TestEditSceneLeavesThePublishedSceneAlone(t *testing.T) {
 	s := sceneCoffee(t)
 	before := s.scene()
@@ -123,7 +113,6 @@ func TestEditSceneLeavesThePublishedSceneAlone(t *testing.T) {
 	}
 }
 
-// A failed edit publishes nothing.
 func TestFailedEditPublishesNothing(t *testing.T) {
 	s := sceneCoffee(t)
 	before := s.scene()
@@ -139,8 +128,6 @@ func TestFailedEditPublishesNothing(t *testing.T) {
 	}
 }
 
-// A scene edit made while moves are in flight is applied where the run has
-// planned the arm to be, without waiting for the arm to get there.
 func TestSceneEditUsesThePlannedArm(t *testing.T) {
 	fs := clawsRevoluteFS(t)
 	s := heldGeomService(t, fs)
@@ -155,7 +142,6 @@ func TestSceneEditUsesThePlannedArm(t *testing.T) {
 
 	planned := []referenceframe.Input{math.Pi / 2}
 	s.run.planned = s.run.planned.withArm("j0", planned)
-	// With j0 at 90° the claws stand at (0, 100) rather than (100, 0).
 	worldCenter := r3.Vector{X: 0, Y: 100, Z: 60}
 	if err := s.attachDetectedGeometry(context.Background(), pickupLabelCup, testBox(t, spatialmath.NewPoseFromPoint(worldCenter))); err != nil {
 		t.Fatal(err)
@@ -176,7 +162,6 @@ func TestSceneEditUsesThePlannedArm(t *testing.T) {
 	}
 }
 
-// Without a planned arm position, expectedInputs reads the arm.
 func TestExpectedInputsReadsTheArmWhenUnplanned(t *testing.T) {
 	s := heldGeomService(t, clawsRevoluteFS(t))
 	s.cfg.ArmName = "j0"
@@ -191,8 +176,6 @@ func TestExpectedInputsReadsTheArmWhenUnplanned(t *testing.T) {
 	}
 }
 
-// The run plans each direct move from where the last one leaves the arm, and
-// forgets that at a stopping point, where the arm is read again.
 func TestPlannedArmInputsResetAtSettle(t *testing.T) {
 	s := sceneCoffee(t)
 	end := s.startRun(context.Background(), context.Background(), "order", true)

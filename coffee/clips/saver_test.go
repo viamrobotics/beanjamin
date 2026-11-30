@@ -15,8 +15,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// newTestSaver builds a Saver wired to a fake cam-storage mux and a temp
-// pending-clips dir, returning the saver, the fake, and the dir.
 func newTestSaver(t *testing.T) (*Saver, *inject.GenericService, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -25,15 +23,9 @@ func newTestSaver(t *testing.T) (*Saver, *inject.GenericService, string) {
 	return c, cam, dir
 }
 
-// TestCleanupSkipGate_GuaranteesClosedSegmentWindow pins the arithmetic invariant the
-// removed clipTo clamp now relies on: when the cleanup skip gate passes (now ≥ gate),
-// the recovered clipTo is at least one full segment in the past, so it lands in closed
-// segments and can never exceed now. If anyone retunes these constants and breaks the
-// relationship, this fails instead of silently producing truncated/invalid clips.
 func TestCleanupSkipGate_GuaranteesClosedSegmentWindow(t *testing.T) {
 	videoFrom := time.Date(2026, 6, 4, 12, 0, 0, 0, time.UTC)
 
-	// Mirrors CleanupPendingClips: the gate it waits past, and the clipTo it then saves.
 	gate := videoFrom.Add(maxBrewDuration + clipLead + segmentDuration + clipFlushMargin)
 	clipTo := videoFrom.Add(maxBrewDuration + clipLead)
 
@@ -45,15 +37,11 @@ func TestCleanupSkipGate_GuaranteesClosedSegmentWindow(t *testing.T) {
 	if want := segmentDuration + clipFlushMargin; lag != want {
 		t.Errorf("gate-to-clipTo lag = %s, want %s", lag, want)
 	}
-	// At the earliest allowed now (== gate), clipTo must already be in the past.
 	if !clipTo.Before(gate) {
 		t.Errorf("clipTo %s is not before the earliest allowed now %s — clamp removal is unsafe", clipTo, gate)
 	}
 }
 
-// TestSaveOrderVideoAndClear_ClearsOnlyOnSuccess is the core regression test for this
-// branch: the pending-clip record must survive a failed save so CleanupPendingClips can
-// retry it, and must be removed once the save succeeds.
 func TestSaveOrderVideoAndClear_ClearsOnlyOnSuccess(t *testing.T) {
 	now := time.Now().UTC()
 	cases := []struct {
@@ -107,9 +95,6 @@ func TestSaveOrderVideoAndClear_ClearsOnlyOnSuccess(t *testing.T) {
 	}
 }
 
-// TestSaveOrderVideoAndClear_NoStorageDropsRecord verifies the misconfig path: with no
-// cam-storage mux, no save can ever run, so the pending record is dropped rather than
-// left to accumulate forever.
 func TestSaveOrderVideoAndClear_NoStorageDropsRecord(t *testing.T) {
 	dir := t.TempDir()
 	c := NewSaver(nil, dir, logging.NewTestLogger(t))
@@ -127,9 +112,6 @@ func TestSaveOrderVideoAndClear_NoStorageDropsRecord(t *testing.T) {
 	}
 }
 
-// TestIssueVideoSave_RequestShape locks down the save command: synchronous, tagged with
-// the order ID, and minimal metadata (order_id + order_status only) so an unbounded value
-// can't blow the filename limit.
 func TestIssueVideoSave_RequestShape(t *testing.T) {
 	c, cam, _ := newTestSaver(t)
 	var got map[string]any
@@ -172,8 +154,6 @@ func TestIssueVideoSave_RequestShape(t *testing.T) {
 	}
 }
 
-// writeStalePendingSave writes a pending record old enough to pass the cleanup skip gate
-// and returns its path.
 func writeStalePendingSave(t *testing.T, c *Saver, dir string) string {
 	t.Helper()
 	o := order.NewOrder("espresso", "Ada", "hi", "bye")
@@ -185,9 +165,6 @@ func writeStalePendingSave(t *testing.T, c *Saver, dir string) string {
 	return path
 }
 
-// TestCleanupPendingClips_NoStorageKeepsRecords covers a record left behind after
-// cam_storage_mux_name was removed: the sweep must report the misconfiguration without
-// dereferencing the nil mux, and keep the record so the clip is recoverable later.
 func TestCleanupPendingClips_NoStorageKeepsRecords(t *testing.T) {
 	c, _, dir := newTestSaver(t)
 	path := writeStalePendingSave(t, c, dir)
@@ -202,8 +179,6 @@ func TestCleanupPendingClips_NoStorageKeepsRecords(t *testing.T) {
 	}
 }
 
-// TestCleanupPendingClips_NoStorageNoRecords keeps the no-mux, nothing-pending case a
-// quiet success so the scheduled job doesn't report a spurious failure.
 func TestCleanupPendingClips_NoStorageNoRecords(t *testing.T) {
 	c := NewSaver(nil, t.TempDir(), logging.NewTestLogger(t))
 	resp, err := c.CleanupPendingClips()
@@ -215,8 +190,6 @@ func TestCleanupPendingClips_NoStorageNoRecords(t *testing.T) {
 	}
 }
 
-// TestCleanupPendingClips_RemovesOnlyOnSuccess verifies a recovered record is deleted
-// and counted as saved only when its save succeeds; a failed save keeps it for retry.
 func TestCleanupPendingClips_RemovesOnlyOnSuccess(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -270,8 +243,6 @@ func TestCleanupPendingClips_RemovesOnlyOnSuccess(t *testing.T) {
 	}
 }
 
-// TestIssueVideoSave_BoundedByTimeout ensures a wedged video store can't hang the save:
-// the DoCommand context must carry a deadline no later than clipSaveTimeout.
 func TestIssueVideoSave_BoundedByTimeout(t *testing.T) {
 	c, cam, _ := newTestSaver(t)
 	var deadline time.Time
@@ -293,8 +264,6 @@ func TestIssueVideoSave_BoundedByTimeout(t *testing.T) {
 	}
 }
 
-// The pending record outlives the order when a save can't run, so it holds only
-// what recovery needs and is readable by the module's user alone.
 func TestWritePendingSave_StoresNoCustomerDataAndIsPrivate(t *testing.T) {
 	c, _, dir := newTestSaver(t)
 	o := order.NewOrder("espresso", "Placeholder Name", "hello Placeholder Name", "bye")
@@ -330,8 +299,6 @@ func TestWritePendingSave_StoresNoCustomerDataAndIsPrivate(t *testing.T) {
 	}
 }
 
-// Records holding a whole marshalled Order must still decode, so the cleanup
-// sweep recovers clips for orders interrupted before an upgrade.
 func TestCleanupPendingClips_RecoversFullOrderRecord(t *testing.T) {
 	c, cam, dir := newTestSaver(t)
 	var tags []string

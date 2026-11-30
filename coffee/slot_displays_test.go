@@ -12,7 +12,6 @@ import (
 	"go.viam.com/rdk/resource"
 )
 
-// fakeLCD records the DoCommands a character-lcd display receives.
 type fakeLCD struct {
 	resource.Named
 	resource.AlwaysRebuild
@@ -39,7 +38,6 @@ func (f *fakeLCD) commands() []map[string]any {
 	return append([]map[string]any(nil), f.cmds...)
 }
 
-// waitForCommands polls until lcd has received n commands, then returns them.
 func waitForCommands(t *testing.T, lcd *fakeLCD, n int) []map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -72,7 +70,6 @@ func TestSlotDisplaysShowThenClear(t *testing.T) {
 	defer sd.close()
 	sd.clearAfter = 50 * time.Millisecond
 
-	// Both displays are blanked on startup.
 	for _, lcd := range []*fakeLCD{slot0, slot1} {
 		if got, want := waitForCommands(t, lcd, 2), []map[string]any{lcdClear, lcdBacklightOff}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("startup commands = %v, want %v", got, want)
@@ -103,7 +100,6 @@ func TestSlotDisplaysNewerShowKeepsItsText(t *testing.T) {
 	sd.show(0, "Bob", "espresso")
 	waitForCommands(t, lcd, 6)
 
-	// The first show's clear is due now; it must not blank Bob's drink.
 	time.Sleep(200 * time.Millisecond)
 	got := lcd.commands()
 	if len(got) != 6 || !reflect.DeepEqual(got[5], lcdLines("Bob", "espresso")) {
@@ -113,7 +109,6 @@ func TestSlotDisplaysNewerShowKeepsItsText(t *testing.T) {
 
 func TestSlotDisplaysIgnoresUnmappedSlots(t *testing.T) {
 	lcd := newFakeLCD("lcd-0")
-	// "lcd-1" is configured but not in deps (its sub-part is offline).
 	sd := newSlotDisplays(resource.Dependencies{lcd.Name(): lcd}, []string{"lcd-0", "lcd-1"}, logging.NewTestLogger(t))
 	defer sd.close()
 	waitForCommands(t, lcd, 2)

@@ -62,7 +62,6 @@ type Orientation struct {
 	Theta float64 `json:"theta"`
 }
 
-// poseValues holds the resolved absolute coordinates for a pose.
 type poseValues struct {
 	X, Y, Z    float64
 	OX, OY, OZ float64
@@ -82,7 +81,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	if len(cfg.Poses) == 0 {
 		return nil, nil, resource.NewConfigValidationFieldRequiredError(path, "poses")
 	}
-	// First pass: collect all names and check for duplicates.
 	allNames := make(map[string]bool, len(cfg.Poses))
 	for i, p := range cfg.Poses {
 		if p.PoseName == "" {
@@ -94,7 +92,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		allNames[p.PoseName] = true
 	}
 
-	// Second pass: validate fields and baseline references.
 	baselineOf := make(map[string]string, len(cfg.Poses))
 	for i, p := range cfg.Poses {
 		hasPoseValue := p.PoseValue != nil
@@ -119,9 +116,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		}
 	}
 
-	// Third pass: detect cycles in baseline references.
-	// A pose is "in a cycle" if following its baseline chain leads back to itself.
-	// We collect all such poses (in config order) and report them together.
 	inCycle := make(map[string]bool)
 	for _, p := range cfg.Poses {
 		if _, ok := baselineOf[p.PoseName]; !ok {
@@ -189,7 +183,10 @@ func newMultiPosesExecutionSwitch(ctx context.Context, deps resource.Dependencie
 		poseNames[i] = p.PoseName
 	}
 
-	resolvedPoses := resolvePoses(conf.Poses)
+	resolvedPoses, err := resolvePoses(conf.Poses)
+	if err != nil {
+		return nil, err
+	}
 
 	return &multiPosesExecutionSwitch{
 		name:          rawConf.ResourceName(),
@@ -201,22 +198,24 @@ func newMultiPosesExecutionSwitch(ctx context.Context, deps resource.Dependencie
 	}, nil
 }
 
-// resolvePoses resolves all poses to absolute values by applying baseline
-// translations and orientation overrides. Baselines may appear in any order;
-// cycles must be rejected by Validate before calling this function.
-func resolvePoses(poses []PoseConf) []poseValues {
+func resolvePoses(poses []PoseConf) ([]poseValues, error) {
 	resolved := make([]poseValues, len(poses))
 	done := make([]bool, len(poses))
+	inProgress := make([]bool, len(poses))
 	nameToIdx := make(map[string]int, len(poses))
 	for i, p := range poses {
 		nameToIdx[p.PoseName] = i
 	}
 
-	var resolve func(i int)
-	resolve = func(i int) {
+	var resolve func(i int) error
+	resolve = func(i int) error {
 		if done[i] {
-			return
+			return nil
 		}
+		if inProgress[i] {
+			return fmt.Errorf("pose %q is part of a baseline cycle", poses[i].PoseName)
+		}
+		inProgress[i] = true
 		p := poses[i]
 		if p.PoseValue != nil {
 			resolved[i] = poseValues{
@@ -224,8 +223,13 @@ func resolvePoses(poses []PoseConf) []poseValues {
 				OX: p.PoseValue.OX, OY: p.PoseValue.OY, OZ: p.PoseValue.OZ, Theta: p.PoseValue.Theta,
 			}
 		} else {
-			baseIdx := nameToIdx[p.Baseline]
-			resolve(baseIdx)
+			baseIdx, ok := nameToIdx[p.Baseline]
+			if !ok {
+				return fmt.Errorf("pose %q has unknown baseline %q", p.PoseName, p.Baseline)
+			}
+			if err := resolve(baseIdx); err != nil {
+				return err
+			}
 			base := resolved[baseIdx]
 
 			if p.Translation != nil {
@@ -252,13 +256,16 @@ func resolvePoses(poses []PoseConf) []poseValues {
 			resolved[i] = base
 		}
 		done[i] = true
+		return nil
 	}
 
 	for i := range poses {
-		resolve(i)
+		if err := resolve(i); err != nil {
+			return nil, err
+		}
 	}
 
-	return resolved
+	return resolved, nil
 }
 
 func (s *multiPosesExecutionSwitch) Name() resource.Name {
@@ -359,7 +366,6 @@ func (s *multiPosesExecutionSwitch) SetPosition(ctx context.Context, position ui
 // for an unreachable pose looking indistinguishable from one still planning.
 const motionPlanTimeoutSec = 15.0
 
-// goToPosition moves the component to the pose at the given index.
 func (s *multiPosesExecutionSwitch) goToPosition(ctx context.Context, position uint32) error {
 	if !s.executing.CompareAndSwap(false, true) {
 		return errors.New("switch is currently executing")

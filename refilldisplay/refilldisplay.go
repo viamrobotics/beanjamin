@@ -21,7 +21,6 @@ import (
 	generic "go.viam.com/rdk/services/generic"
 )
 
-// Model is the full model triplet for this service.
 var Model = resource.NewModel("viam", "beanjamin", "refill-display")
 
 func init() {
@@ -37,12 +36,8 @@ const (
 	// repaintEvery re-sends every button even if nothing changed, so a stream
 	// deck that reloaded its saved config (which drops live updates) recovers.
 	repaintEvery = 30 * time.Second
-	// callTimeout caps one read or one deck update so a stuck dependency can't
-	// stall the loop.
-	callTimeout = 5 * time.Second
+	callTimeout  = 5 * time.Second
 
-	// defaultText is the label, then the count against its limit on a new line.
-	// defaultTextNoLimit is used when a button has no threshold.
 	defaultText        = "{label} {value}/{threshold}"
 	defaultTextNoLimit = "{label} {value}"
 )
@@ -98,7 +93,6 @@ type Button struct {
 	Text string `json:"text,omitempty"`
 }
 
-// Config is the attribute set of the viam:beanjamin:refill-display service.
 type Config struct {
 	// MonitorSensorName is the viam:sensor-bundle:sensor-monitor sensor whose
 	// readings and "<key>_triggered" flags drive the display.
@@ -106,8 +100,7 @@ type Config struct {
 	// UsageSensorName is the viam:sensor-bundle:stateful-sensor that holds the
 	// counters. A button's "refill" command resets its counter there.
 	UsageSensorName string `json:"usage_sensor_name"`
-	// StreamDeckName is the stream deck service to update.
-	StreamDeckName string `json:"stream_deck_name"`
+	StreamDeckName  string `json:"stream_deck_name"`
 	// Page is the stream deck page the buttons are on. Empty means whichever
 	// page is showing.
 	Page    string   `json:"page,omitempty"`
@@ -190,7 +183,7 @@ type refillDisplay struct {
 	done   chan struct{}
 
 	mu        sync.Mutex
-	pushed    map[string]painted // what the deck was last told, by button name
+	pushed    map[string]painted
 	lastFull  time.Time
 	lastError string
 }
@@ -251,7 +244,6 @@ func (r *refillDisplay) Close(context.Context) error {
 
 func (r *refillDisplay) run(ctx context.Context) {
 	defer close(r.done)
-	// sync logs its own failures, so there is nothing more to do with the error.
 	_ = r.sync(ctx, false)
 	t := time.NewTicker(r.every)
 	defer t.Stop()
@@ -299,12 +291,6 @@ func (r *refillDisplay) DoCommand(ctx context.Context, cmd map[string]any) (map[
 	return nil, fmt.Errorf("unknown command, supported: refill, refresh")
 }
 
-// refill handles {"refill": "<button name>"}: it sets the button's counter back
-// to 0, asks the monitor to re-evaluate now, and repaints. Resetting the counter
-// is the part that matters, so it comes first and its failure is the only one
-// returned as an error. If the monitor can't be asked or the deck can't be
-// reached, the counter is still reset and the buttons catch up on the next poll,
-// so pressing again is harmless.
 func (r *refillDisplay) refill(ctx context.Context, v any) (map[string]any, error) {
 	name, ok := v.(string)
 	if !ok || name == "" {
@@ -345,8 +331,6 @@ func (r *refillDisplay) refill(ctx context.Context, v any) (map[string]any, erro
 	return out, nil
 }
 
-// sync reads the monitor and sends the stream deck whatever has changed since
-// the last send. force, or repaintEvery having passed, sends every button.
 func (r *refillDisplay) sync(ctx context.Context, force bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -366,8 +350,6 @@ func (r *refillDisplay) sync(ctx context.Context, force bool) error {
 	for _, b := range r.buttons {
 		p, ok := render(b, readings, r.colors, r.near)
 		if !ok {
-			// The reading is missing or not a number. Leave the button as it is
-			// rather than paint a guess over it.
 			continue
 		}
 		if full || r.pushed[b.Name] != p {
@@ -401,9 +383,6 @@ func (r *refillDisplay) sync(ctx context.Context, force bool) error {
 	return nil
 }
 
-// failLocked logs an error once per distinct message so a deck that is unplugged
-// doesn't fill the log every poll, and returns it. Nothing is recorded as sent,
-// so the next poll tries again.
 func (r *refillDisplay) failLocked(err error) error {
 	if msg := err.Error(); msg != r.lastError {
 		r.logger.Warnf("refill display: %v", err)
@@ -412,7 +391,6 @@ func (r *refillDisplay) failLocked(err error) error {
 	return err
 }
 
-// state is how far a counter is from needing a refill.
 type state string
 
 const (
@@ -422,17 +400,12 @@ const (
 	stateDue   state = "due"
 )
 
-// painted is what one button shows.
 type painted struct {
 	Text  string
 	Color string
 	State state
 }
 
-// stateOf classifies a counter. The monitor's rule is the authority on "due"
-// (render only second-guesses it while the rule is snoozed); 0 is "fresh" (just
-// refilled); "near" is the warning band just short of due; anything else is
-// "ok".
 func stateOf(value float64, triggered, near bool) state {
 	switch {
 	case triggered:
@@ -446,10 +419,6 @@ func stateOf(value float64, triggered, near bool) state {
 	}
 }
 
-// isNear reports whether value is within nearPercent of threshold, that is at
-// least (100-nearPercent)% of the way there. It multiplies instead of building
-// threshold*0.8 so a value sitting exactly on the line isn't lost to float
-// rounding (20 against 25 at 20%).
 func isNear(value, threshold, nearPercent float64) bool {
 	if nearPercent <= 0 {
 		return false
@@ -457,9 +426,6 @@ func isNear(value, threshold, nearPercent float64) bool {
 	return value*100 >= threshold*(100-nearPercent)
 }
 
-// render works out what one button should show from the monitor's readings.
-// nearPercent is the width of the "near" warning band (0 for none). It returns
-// false if the button's reading is missing or not a number.
 func render(b Button, readings map[string]any, colors Colors, nearPercent float64) (painted, bool) {
 	value, ok := number(readings[b.Reading])
 	if !ok {
@@ -526,8 +492,6 @@ func number(v any) (float64, bool) {
 	}
 }
 
-// formatNumber prints a count without trailing zeros: 12, or 4.5 for a water
-// brew that counts 1.5.
 func formatNumber(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }

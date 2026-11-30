@@ -21,37 +21,21 @@ const (
 	exportMetadataDir = "metadata"
 )
 
-// exportSubdir holds the raw export tree inside the order directory while the
-// files are being flattened out of it, and is removed once they are.
 const exportSubdir = ".export"
 
-// Mime types of the payloads an order's tag covers. The plan requests are the
-// point of this command; the three camera clips are ~130MB against ~80MB of
-// plan JSON, so they are only fetched on request.
 const (
 	planMimeType  = "application/json"
 	videoMimeType = "video/mp4"
 )
 
-// planTagPrefixes are the tag= value prefixes savePlanRequestAndResponse writes
-// (see coffee/motion.go). They are redundant once the tag value is a field in
-// the file name, so they get stripped.
 var planTagPrefixes = []string{"step_", "motion_", "planning_"}
 
-// planStampPattern matches the "20060102_150405.000" prefix that
-// savePlanRequestAndResponse gives every plan-request file.
 var planStampPattern = regexp.MustCompile(`^\d{8}_\d{6}\.\d{3}`)
 
-// orderFile is one exported file and the name it should be written under.
 type orderFile struct {
-	// rel is the path relative to the export's data/ directory.
-	rel string
-	// stamp is the timestamp the module wrote into the base name, or "" when
-	// the file carries none (it then keeps its name and gets no sequence
-	// number — see collectOrderFiles).
+	rel   string
 	stamp string
-	// name is the flattened name, before the sequence prefix.
-	name string
+	name  string
 }
 
 func runFetchOrder(args []string) error {
@@ -77,8 +61,6 @@ func runFetchOrder(args []string) error {
 		return fmt.Errorf("creating %s: %w", orderDir, err)
 	}
 
-	// Files are moved out of an export tree we own, and copied out of one the
-	// user pointed us at with --from, leaving their tree intact.
 	exportDir := *from
 	ownExportDir := ""
 	if exportDir == "" {
@@ -90,15 +72,15 @@ func runFetchOrder(args []string) error {
 	}
 	move := ownExportDir != ""
 
-	// A run that writes nothing — an export that failed, or a tag that matched
-	// no data — must not leave empty directories behind in the caller's cwd.
 	written := 0
 	defer func() {
 		if written > 0 {
 			return
 		}
 		if ownExportDir != "" {
-			removeIfNoFiles(ownExportDir)
+			if err := removeIfNoFiles(ownExportDir); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: removing %s: %v\n", ownExportDir, err)
+			}
 		}
 		if !orderDirExisted {
 			// Fails harmlessly if the user had put anything in here.
@@ -127,8 +109,6 @@ func runFetchOrder(args []string) error {
 	if written, err = writeOrderFiles(dataRoot, orderDir, files, move); err != nil {
 		return err
 	}
-	// Only ever removes the staging tree we created; a --from tree is the
-	// user's and stays untouched.
 	if move {
 		if err := os.RemoveAll(exportDir); err != nil {
 			return fmt.Errorf("removing %s: %w", exportDir, err)
@@ -138,7 +118,6 @@ func runFetchOrder(args []string) error {
 	return nil
 }
 
-// isDir reports whether path is an existing directory.
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
@@ -146,23 +125,25 @@ func isDir(path string) bool {
 
 // removeIfNoFiles removes dir when its tree holds no files. A tree that holds a
 // partial download is kept: the viam CLI skips what it already has on a retry.
-func removeIfNoFiles(dir string) {
-	hasFile := false
-	// Best-effort cleanup: any doubt (including a walk error) keeps the tree.
-	filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error { //nolint:errcheck
+func removeIfNoFiles(dir string) error {
+	if mayHoldFiles(dir) {
+		return nil
+	}
+	return os.RemoveAll(dir)
+}
+
+func mayHoldFiles(dir string) bool {
+	found := false
+	walkErr := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
-			hasFile = true
+			found = true
 			return fs.SkipAll
 		}
 		return nil
 	})
-	if !hasFile {
-		os.RemoveAll(dir) //nolint:errcheck
-	}
+	return found || walkErr != nil
 }
 
-// exportMimeTypes is the mime-type filter for one export: the plan requests
-// always, the camera clips only when asked for.
 func exportMimeTypes(withVideo bool) []string {
 	if withVideo {
 		return []string{planMimeType, videoMimeType}
@@ -170,8 +151,6 @@ func exportMimeTypes(withVideo bool) []string {
 	return []string{planMimeType}
 }
 
-// exportOrder shells out to the viam CLI, which owns the credentials and the
-// retry/skip-already-downloaded logic, rather than reimplementing either.
 func exportOrder(viamBin, destination, orderID string, withVideo bool, timeoutSec int) error {
 	args := []string{"data", "export", "binary", "filter", "--destination", destination, "--tags", orderID}
 	for _, mimeType := range exportMimeTypes(withVideo) {
@@ -189,8 +168,6 @@ func exportOrder(viamBin, destination, orderID string, withVideo bool, timeoutSe
 	return nil
 }
 
-// exportDataRoot resolves the directory the exported payloads live under,
-// accepting either an export destination or the data/ directory inside one.
 func exportDataRoot(exportDir string) (string, error) {
 	dataRoot := filepath.Join(exportDir, exportDataDir)
 	if info, err := os.Stat(dataRoot); err == nil && info.IsDir() {
@@ -206,10 +183,6 @@ func exportDataRoot(exportDir string) (string, error) {
 	return exportDir, nil
 }
 
-// collectOrderFiles walks an export's data tree and returns its files in the
-// order the plans were executed, each carrying the name it should be written
-// under. The metadata/ sibling tree is not read: everything the flattened name
-// needs is already in the payload's own path.
 func collectOrderFiles(dataRoot, orderID string) ([]orderFile, error) {
 	var files []orderFile
 	err := filepath.WalkDir(dataRoot, func(path string, d fs.DirEntry, err error) error {
@@ -217,8 +190,6 @@ func collectOrderFiles(dataRoot, orderID string) ([]orderFile, error) {
 			return err
 		}
 		if d.IsDir() {
-			// Guard against being handed an export destination whose data/
-			// lookup fell through to the destination itself.
 			if d.Name() == exportMetadataDir && path != dataRoot {
 				return fs.SkipDir
 			}
@@ -228,9 +199,6 @@ func collectOrderFiles(dataRoot, orderID string) ([]orderFile, error) {
 		if err != nil {
 			return err
 		}
-		// Non-JSON payloads keep their base name: the camera clips carry the
-		// order status the video store stamped into theirs, and a
-		// visualization snapshot's loader keys off its name prefix.
 		if !strings.EqualFold(filepath.Ext(rel), ".json") {
 			files = append(files, orderFile{rel: rel, name: filepath.Base(rel)})
 			return nil
@@ -242,32 +210,23 @@ func collectOrderFiles(dataRoot, orderID string) ([]orderFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("walking %s: %w", dataRoot, err)
 	}
-	// Stamped files first, in execution order; unstamped ones trail behind in a
-	// stable order. Every motion of a chunk is stamped with when the chunk
-	// started planning, and its base name goes on with its zero-padded place in
-	// the chunk ("_chunk_<name>_03of12_"), so the base name orders a chunk.
-	// The full path can't: its tag= directories (motion label, outcome) come
-	// first. rel breaks any remaining tie so the order is the same every run.
-	sort.Slice(files, func(i, j int) bool {
-		a, b := files[i], files[j]
-		if (a.stamp == "") != (b.stamp == "") {
-			return a.stamp != ""
-		}
-		if a.stamp != b.stamp {
-			return a.stamp < b.stamp
-		}
-		if baseA, baseB := filepath.Base(a.rel), filepath.Base(b.rel); baseA != baseB {
-			return baseA < baseB
-		}
-		return a.rel < b.rel
-	})
+	sort.Slice(files, func(i, j int) bool { return executedBefore(files[i], files[j]) })
 	return files, nil
 }
 
-// flattenPlanName turns a plan-request path relative to the export's data/
-// directory into a flat file name: the timestamp the module wrote, then every
-// tag= directory value in path order, then anything left in the base name. It
-// also returns the timestamp, which is what the files sort on.
+func executedBefore(a, b orderFile) bool {
+	if aStamped, bStamped := a.stamp != "", b.stamp != ""; aStamped != bStamped {
+		return aStamped
+	}
+	if a.stamp != b.stamp {
+		return a.stamp < b.stamp
+	}
+	if placeInChunkA, placeInChunkB := filepath.Base(a.rel), filepath.Base(b.rel); placeInChunkA != placeInChunkB {
+		return placeInChunkA < placeInChunkB
+	}
+	return a.rel < b.rel
+}
+
 func flattenPlanName(rel, orderID string) (name, stamp string) {
 	dir, base := filepath.Split(filepath.ToSlash(rel))
 	ext := filepath.Ext(base)
@@ -279,9 +238,6 @@ func flattenPlanName(rel, orderID string) (name, stamp string) {
 		stem = strings.TrimPrefix(stem, stamp)
 	}
 	for segment := range strings.SplitSeq(strings.Trim(dir, "/"), "/") {
-		// Only tag= segments carry information. The rest is wherever the
-		// machine's capture directory happened to live, which the export
-		// preserves verbatim when it isn't the default ~/.viam/capture.
 		value, isTag := strings.CutPrefix(segment, "tag=")
 		if !isTag || value == orderID {
 			continue
@@ -294,8 +250,6 @@ func flattenPlanName(rel, orderID string) (name, stamp string) {
 		}
 		fields = appendField(fields, value)
 	}
-	// The base name repeats the motion label that tag=motion_* already
-	// contributed, so this only adds anything when the tag dirs were missing.
 	fields = appendField(fields, strings.Trim(stem, "_"))
 	if len(fields) == 0 {
 		return base, ""
@@ -303,7 +257,6 @@ func flattenPlanName(rel, orderID string) (name, stamp string) {
 	return strings.Join(fields, "-") + ext, stamp
 }
 
-// appendField appends value unless it is empty or already a field.
 func appendField(fields []string, value string) []string {
 	if value == "" {
 		return fields
@@ -314,10 +267,6 @@ func appendField(fields []string, value string) []string {
 	return append(fields, value)
 }
 
-// writeOrderFiles places each file into orderDir under its flattened name,
-// prefixed with its 1-based execution index so alphabetical order is execution
-// order. Files with no timestamp are not part of that sequence and keep the
-// name collectOrderFiles gave them.
 func writeOrderFiles(dataRoot, orderDir string, files []orderFile, move bool) (int, error) {
 	width := max(len(fmt.Sprint(len(files))), 3)
 	taken := make(map[string]bool, len(files))
@@ -337,8 +286,6 @@ func writeOrderFiles(dataRoot, orderDir string, files []orderFile, move bool) (i
 	return len(files), nil
 }
 
-// uniqueName suffixes name until it is not already taken, so two plans stamped
-// the same millisecond in the same step don't overwrite each other.
 func uniqueName(taken map[string]bool, name string) string {
 	if !taken[name] {
 		return name
@@ -353,8 +300,6 @@ func uniqueName(taken map[string]bool, name string) string {
 	}
 }
 
-// placeFile moves or copies src to dst, falling back to a copy when a move
-// crosses a filesystem boundary.
 func placeFile(src, dst string, move bool) error {
 	if move {
 		if err := os.Rename(src, dst); err == nil {

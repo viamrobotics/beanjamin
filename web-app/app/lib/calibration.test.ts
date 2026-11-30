@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatCapture, manifestAge } from "./calibration";
+import { formatCapture, manifestAge, selectManifest } from "./calibration";
 import { MANIFEST } from "./calibrationManifest";
 
-// Asserted against the checked-in manifest, generated from a real machine.
 const manifest = MANIFEST[0];
 const byName = new Map(manifest.frames.map((f) => [f.switch, f]));
 const frame = (switchName: string) => byName.get(switchName)!;
@@ -32,8 +31,6 @@ test("poses you set are separated from poses that follow a baseline", () => {
     "purge_approach",
     "tamper_activate",
   ]);
-  // grinder_approach is 15mm off grinder_activate; setting it directly would
-  // cut it loose from the pose it exists to track.
   assert.deepEqual(
     filter.derived.find((d) => d.pose === "grinder_approach"),
     { pose: "grinder_approach", baseline: "grinder_activate" },
@@ -57,10 +54,6 @@ test("every baseline names a pose on the same switch", () => {
 });
 
 test("poses come from the fragment, not from machine-level overrides", () => {
-  // This machine once overrode components.filter-poses-switch.attributes.poses
-  // wholesale, which dropped the purge poses the fragment declares. Overrides
-  // are treated as temporary scaffolding and ignored, so the fragment's poses
-  // are what the manifest reports either way.
   const filter = frame("filter-poses-switch");
   const all = [...filter.configure, ...filter.derived.map((d) => d.pose)];
   assert.ok(all.includes("purge_approach"));
@@ -68,8 +61,6 @@ test("poses come from the fragment, not from machine-level overrides", () => {
 });
 
 test("switches the fragment does not define fall back to the machine", () => {
-  // The observe switches are configured on the machine itself, so ignoring
-  // machine config wholesale would drop them.
   assert.equal(frame("camera-observation-switch").frame, "cam");
   assert.ok(frame("camera-observation-switch").configure.length > 0);
 });
@@ -77,13 +68,10 @@ test("switches the fragment does not define fall back to the machine", () => {
 test("both observe switches move the cam frame", () => {
   assert.equal(frame("camera-observation-switch").frame, "cam");
   assert.equal(frame("glass-observe-switch").frame, "cam");
-  // Every observation vantage is set by hand; none derive from another.
   assert.deepEqual(frame("camera-observation-switch").derived, []);
 });
 
 test("age escalates but never reports the list as trustworthy", () => {
-  // No "fresh" level: a same-day capture is still wrong if a pose changed
-  // after it was generated, so the page must warn regardless of age.
   const at = "2026-01-01T00:00:00.000Z";
   const day = (n: number) => Date.parse(at) + n * 86_400_000;
   assert.deepEqual(manifestAge(at, day(0)), { days: 0, level: "warn" });
@@ -109,4 +97,16 @@ test("capture text carries both the time and how long ago it was", () => {
 
 test("the checked-in manifest carries a parseable timestamp", () => {
   assert.ok(!Number.isNaN(Date.parse(manifest.generatedAt)));
+});
+
+test("an unknown part ID selects no manifest rather than another machine's", () => {
+  assert.equal(selectManifest(MANIFEST, "not-a-known-part"), undefined);
+  assert.equal(selectManifest([], "not-a-known-part"), undefined);
+});
+
+test("a known part ID selects its own manifest, and none requested selects the first", () => {
+  for (const m of MANIFEST) {
+    assert.equal(selectManifest(MANIFEST, m.partId), m);
+  }
+  assert.equal(selectManifest(MANIFEST, null), MANIFEST[0]);
 });

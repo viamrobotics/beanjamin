@@ -24,10 +24,6 @@ import (
 	toggleswitch "go.viam.com/rdk/components/switch"
 )
 
-// errMotionPlanning is wrapped around armplanning.PlanMotion failures in
-// planMotion so callers with a recovery path (e.g. dynamic cup pickup
-// falling back to another candidate cup) can use errors.Is to distinguish
-// planning failures from execution errors.
 var errMotionPlanning = errors.New("motion planning failed")
 
 var defaultApproachConstraint = &StepLinearConstraint{
@@ -47,9 +43,6 @@ var pourConstraint = &StepLinearConstraint{
 	OrientationToleranceDegs: 5,
 }
 
-// mergedCancelContext derives a context cancelled by either ctx or the shared
-// cancelCtx, so an operator cancel interrupts planning and execution alike. The
-// returned func must be deferred.
 func mergedCancelContext(ctx, cancelCtx context.Context) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	// AfterFunc runs cancel on its own goroutine even when cancelCtx is already
@@ -66,18 +59,8 @@ func mergedCancelContext(ctx, cancelCtx context.Context) (context.Context, func(
 	}
 }
 
-// motionPlanTimeout bounds a single planning attempt. armplanning's own default
-// is 300s, long enough that an operator cannot tell a plan that will never
-// succeed from one still searching, and long enough to hold the brew cycle open
-// past the point where the drink is worth serving. Every plan here runs against
-// a fixed cell whose reachable poses solve in well under a second, so overrunning
-// this means the pose is unreachable from where the arm stands, not that the
-// planner needs longer.
 const motionPlanTimeout = 15 * time.Second
 
-// withPlanTimeout bounds opts by motionPlanTimeout, substituting armplanning's
-// own defaults when the caller passed none — the same options PlanMotion would
-// have filled in, minus its 300s timeout.
 func withPlanTimeout(opts *armplanning.PlannerOptions) *armplanning.PlannerOptions {
 	if opts == nil {
 		opts = armplanning.NewBasicPlannerOptions()
@@ -102,8 +85,6 @@ func incompletePlanErr(meta *armplanning.PlanMeta, goals int) error {
 		meta.GoalsProcessed, goals, motionPlanTimeout)
 }
 
-// planDuration renders how long a plan took, for logs and error messages that
-// have to distinguish "gave up at the timeout" from "failed immediately".
 func planDuration(meta *armplanning.PlanMeta) time.Duration {
 	if meta == nil {
 		return 0
@@ -111,13 +92,6 @@ func planDuration(meta *armplanning.PlanMeta) time.Duration {
 	return meta.Duration.Round(time.Millisecond)
 }
 
-// planMotion plans req under motionPlanTimeout, persisting the request/response
-// pair under label for offline debugging.
-//
-// Planning failures are wrapped in errMotionPlanning: a plan that never ran
-// leaves the arm where it stood, which is what lets callers with a recovery path
-// (dynamic pickup falling back to another candidate, placeHeldInArea
-// trying the next slot) tell them apart from execution errors via errors.Is.
 func (s *beanjaminCoffee) planMotion(ctx context.Context, req *armplanning.PlanRequest, label string) (motionplan.Plan, error) {
 	logger := s.activeOrderLogger()
 	req.PlannerOptions = withPlanTimeout(req.PlannerOptions)
@@ -134,8 +108,6 @@ func (s *beanjaminCoffee) planMotion(ctx context.Context, req *armplanning.PlanR
 	return plan, nil
 }
 
-// armInputs extracts a plan's joint waypoints for the arm frame — not the
-// end-effector component name the goal poses are commanded against.
 func (s *beanjaminCoffee) armInputs(plan motionplan.Plan, label string) ([][]referenceframe.Input, error) {
 	positions, err := plan.Trajectory().GetFrameInputs(s.cfg.ArmName)
 	if err != nil {
@@ -144,7 +116,6 @@ func (s *beanjaminCoffee) armInputs(plan motionplan.Plan, label string) ([][]ref
 	return positions, nil
 }
 
-// planTrajectory plans req and returns the arm joint waypoints to execute.
 func (s *beanjaminCoffee) planTrajectory(ctx context.Context, req *armplanning.PlanRequest, label string) ([][]referenceframe.Input, error) {
 	plan, err := s.planMotion(ctx, req, label)
 	if err != nil {
@@ -153,25 +124,14 @@ func (s *beanjaminCoffee) planTrajectory(ctx context.Context, req *armplanning.P
 	return s.armInputs(plan, label)
 }
 
-// freeMoveCollisionBufferMM is the clearance the planner must keep between any
-// two geometries that did not begin the motion in collision. It applies to free
-// traverses — both the ordinary direct plans and the no-spill level carry — but
-// not to steps carrying a LinearConstraint: those have to close the last
-// millimetres onto hardware (portafilter into the group head, claws onto a cup)
-// and so keep armplanning's own hair-thin default.
 const freeMoveCollisionBufferMM = 2.0
 
-// freeMovePlannerOptions returns planner options carrying the free-traverse
-// collision buffer.
 func freeMovePlannerOptions() *armplanning.PlannerOptions {
 	opts := armplanning.NewBasicPlannerOptions()
 	opts.CollisionBufferMM = freeMoveCollisionBufferMM
 	return opts
 }
 
-// plannerOptionsForConstraint returns the planner options for a step's move, or
-// nil to let armplanning apply its defaults. A move with no linear constraint is
-// a free traverse and gets the extra collision buffer.
 func plannerOptionsForConstraint(lc *StepLinearConstraint) *armplanning.PlannerOptions {
 	if lc != nil {
 		return nil
@@ -184,22 +144,6 @@ const (
 	defaultSlowMovementAccDegsPerSec2 = 25.0
 )
 
-// Arm moves fall into four speeds, and a move runs at the one it names: nil
-// MoveOptions is the arm's own DEFAULT speed, whatever the move's shape. SLOW
-// (slowMoveOptions, below) is for the careful moves that carry nothing loose —
-// contact (pressing a button, seating the portafilter, tamping, cleaning, the
-// descent onto a cup or glass), carrying an empty container, and the pivots and
-// circles that do either. SPILLAGE PREVENTION (spillagePreventionMoveOptions) is
-// for the moves carrying something that can spill or scatter: a filled cup or
-// glass, the milk bottle, loose grounds, and the return upright after a pour.
-// POUR (pourMoveOptions) is the fast tilt of a filled container over the
-// cup/glass. A linear constraint only keeps the path straight and does not slow
-// the move, so a straight move with neither contact nor a load, such as a
-// retreat with an empty gripper, stays at default.
-//
-// slowMoveOptions is the config-facing StepMoveOptions (degrees) for the slow
-// tier, attached to a Step or converted with buildMoveOptions at an execution
-// site. Velocity and acceleration fall back to their defaults when unset.
 func (s *beanjaminCoffee) slowMoveOptions() *StepMoveOptions {
 	return &StepMoveOptions{
 		MaxVelDegsPerSec:  orDefault(s.cfg.SlowMovementVelDegsPerSec, defaultSlowMovementVelDegsPerSec),
@@ -207,11 +151,6 @@ func (s *beanjaminCoffee) slowMoveOptions() *StepMoveOptions {
 	}
 }
 
-// spillagePreventionMoveOptions is the StepMoveOptions for the spillage
-// prevention tier. Acceleration matters more than top speed here: a hard start
-// or stop sloshes a full cup even at a low top speed. Each limit falls back to
-// the slow tier's, so the slow tier can be sped up without touching the carries
-// once these are pinned in config.
 func (s *beanjaminCoffee) spillagePreventionMoveOptions() *StepMoveOptions {
 	slow := s.slowMoveOptions()
 	return &StepMoveOptions{
@@ -226,9 +165,6 @@ type poseData struct {
 	componentName string
 }
 
-// fetchPose retrieves a named pose from the given switch. The returned
-// poseData.componentName is the frame the goal pose is commanded against — the
-// switch's configured component_name.
 func (s *beanjaminCoffee) fetchPose(ctx context.Context, sw toggleswitch.Switch, poseName string) (*poseData, error) {
 	if sw == nil {
 		return nil, fmt.Errorf("get pose %q: no pose switch configured", poseName)
@@ -261,40 +197,24 @@ func (s *beanjaminCoffee) fetchPose(ctx context.Context, sw toggleswitch.Switch,
 	return &poseData{pose: pose, refFrame: refFrame, componentName: componentName}, nil
 }
 
-// currentInputs settles, then returns the scene's frame system and fresh joint
-// inputs.
-// We build the inputs directly from the arm rather than calling fsSvc.CurrentInputs,
-// which iterates all resources and can fail on modular arms whose kinematics
-// proto round-trip produces KINEMATICS_FILE_FORMAT_UNSPECIFIED.
 func (s *beanjaminCoffee) currentInputs(ctx context.Context) (*referenceframe.FrameSystem, referenceframe.FrameSystemInputs, error) {
-	// Reading the arm is a stopping point.
 	if err := s.settle(); err != nil {
 		return nil, nil, err
 	}
 	logger := s.activeOrderLogger()
 	fsInputs := referenceframe.NewZeroInputs(s.scene().fs)
 
-	// Get current joint positions directly from the arm.
 	armInputs, err := s.arm.CurrentInputs(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("get current inputs: %w", err)
 	}
 
-	// Use the config arm name as the key — this matches the frame name in the cached
-	// frame system built from FrameSystemConfig.
 	logger.Debugf("currentInputs: arm=%q, armInputsLen=%d", s.cfg.ArmName, len(armInputs))
 	fsInputs[s.cfg.ArmName] = armInputs
 
 	return s.scene().fs, fsInputs, nil
 }
 
-// expectedInputs returns where the frames will stand once every move handed off
-// so far has run: the planned inputs of the run's scene, or, when the run has
-// not planned where the arm ends up, the arm read now (currentInputs, a
-// stopping point). It is what a scene edit is applied at, so an edit made while
-// moves are still in flight lands where the arm will be when it takes effect.
-// Motions recorded in an open chunk are planned and handed off first, since
-// until then nothing says where they leave the arm.
 func (s *beanjaminCoffee) expectedInputs(ctx context.Context) (referenceframe.FrameSystemInputs, error) {
 	if s.run != nil && s.run.chunk.hasMotions() {
 		if err := s.flushChunk(); err != nil {
@@ -308,10 +228,6 @@ func (s *beanjaminCoffee) expectedInputs(ctx context.Context) (referenceframe.Fr
 	return inputs, err
 }
 
-// lockFilterFrame locks the filter frame into the machine with the arm where the
-// moves handed off so far leave it (expectedInputs, sceneState.lockFilter). Call this after physically locking the
-// portafilter, so all subsequent planning calls see the filter at its locked
-// position.
 func (s *beanjaminCoffee) lockFilterFrame(ctx context.Context) error {
 	at, err := s.expectedPlacement(ctx)
 	if err != nil {
@@ -330,9 +246,6 @@ func (s *beanjaminCoffee) lockFilterFrame(ctx context.Context) error {
 	return nil
 }
 
-// lockFilter re-parents the "filter" frame from the arm subtree to the world at
-// the pose it has with the frames placed by at. Returns that pose and
-// how many descendant frames moved with it.
 func (sc *sceneState) lockFilter(at placement) (spatialmath.Pose, int, error) {
 	const filterFrameName = componentFilter
 
@@ -341,7 +254,6 @@ func (sc *sceneState) lockFilter(at placement) (spatialmath.Pose, int, error) {
 		return nil, 0, fmt.Errorf("frame %q not found in frame system", filterFrameName)
 	}
 
-	// 1. Compute filter's world pose, placed by at.
 	filterPIF := referenceframe.NewPoseInFrame(filterFrameName, spatialmath.NewZeroPose())
 	tf, err := at.transform(sc.fs, filterPIF, referenceframe.World)
 	if err != nil {
@@ -349,12 +261,11 @@ func (sc *sceneState) lockFilter(at placement) (spatialmath.Pose, int, error) {
 	}
 	worldPose := tf.(*referenceframe.PoseInFrame).Pose()
 
-	// 2. Get the filter's geometry in world coordinates.
-	//    The RDK places part geometry on the "<name>_origin" frame (a
-	//    tailGeometryStaticFrame), not on the model frame. We read it from there
-	//    and use the frame system's Transform to convert it to world coordinates,
-	//    which correctly applies only the parent-to-world transform (the RDK
-	//    skips the frame's own transform for GeometriesInFrame objects).
+	// The RDK places part geometry on the "<name>_origin" frame (a
+	// tailGeometryStaticFrame), not on the model frame. We read it from there
+	// and use the frame system's Transform to convert it to world coordinates,
+	// which correctly applies only the parent-to-world transform (the RDK
+	// skips the frame's own transform for GeometriesInFrame objects).
 	filterOriginFrameName := filterFrameName + "_origin"
 	originFrame := sc.fs.Frame(filterOriginFrameName)
 	if originFrame == nil {
@@ -385,22 +296,16 @@ func (sc *sceneState) lockFilter(at placement) (spatialmath.Pose, int, error) {
 	}
 	worldGeom := worldGeos[0]
 
-	// 3. Collect filter's descendants in BFS order before removal.
 	descendants := collectDescendants(sc.fs, filterFrameName)
 
-	// 4. Remove filter (and all descendants) from the arm subtree.
-	//    Also remove the companion "filter_origin" frame that the RDK creates
-	//    for every part — it carries the collision geometry and must not remain
-	//    attached to the arm.
+	// Also remove the companion "filter_origin" frame that the RDK creates
+	// for every part — it carries the collision geometry and must not remain
+	// attached to the arm.
 	sc.fs.RemoveFrame(filterFrame)
 	if filterOriginFrame := sc.fs.Frame(filterOriginFrameName); filterOriginFrame != nil {
 		sc.fs.RemoveFrame(filterOriginFrame)
 	}
 
-	// 5. Re-add filter as a static frame parented to world at the locked position.
-	//    The geometry is already in world coordinates (from step 2). Since the
-	//    planner uses the parent-to-world transform for geometry positioning and
-	//    the parent is world (identity), this places the collision volume correctly.
 	newFrame, err := referenceframe.NewStaticFrameWithGeometry(filterFrameName, worldPose, worldGeom)
 	if err != nil {
 		return nil, 0, fmt.Errorf("create static filter frame: %w", err)
@@ -409,7 +314,6 @@ func (sc *sceneState) lockFilter(at placement) (spatialmath.Pose, int, error) {
 		return nil, 0, fmt.Errorf("add filter frame to world: %w", err)
 	}
 
-	// 6. Re-attach descendants under the new static filter, preserving subtree structure.
 	for _, d := range descendants {
 		parent := sc.fs.Frame(d.parentName)
 		if err := sc.fs.AddFrame(d.frame, parent); err != nil {
@@ -421,29 +325,10 @@ func (sc *sceneState) lockFilter(at placement) (spatialmath.Pose, int, error) {
 	return worldPose, len(descendants), nil
 }
 
-// resetFrameSystem rebuilds the scene from the service, discarding any
-// in-flight mutations (e.g. a filter frame that was reparented to world by
-// lockFilterFrame). Shared by unlockFilterFrame during the normal brew cycle and
-// by refreshFrameSystemIfClean.
-//
-// The fridge door is the exception: a rebuild puts the panel back at its authored
-// shut transform, but rebuilding a model does not close a real door, so the
-// recorded doorOpenDegs is re-applied afterward. Clearing that record is an
-// operator's call, not a rebuild's — reset_world and proceed rebuild with the
-// door shut (rebuildScene), and both say so in their response. The hot water
-// lever's recorded angle is kept the same way.
 func (s *beanjaminCoffee) resetFrameSystem(ctx context.Context) error {
 	return s.rebuildScene(ctx, s.scene().doorOpenDegs, s.scene().hotWaterOpenDegs)
 }
 
-// rebuildScene replaces the scene with one built from the service, with the
-// fridge door standing doorOpenDegs open and the hot water lever turned
-// hotWaterOpenDegs. The rebuilt frame system has no
-// held-item frame, and any cached grasp no longer corresponds to reality, so
-// none is carried over and a stale geometry can't be re-attached after a reset.
-// It also has the filter frame back in the arm subtree and no staged-glass
-// obstacle. The frames with degrees of freedom stand where they stood. On
-// failure the scene is left as it was.
 func (s *beanjaminCoffee) rebuildScene(ctx context.Context, doorOpenDegs, hotWaterOpenDegs float64) error {
 	logger := s.activeOrderLogger()
 	fs, err := framesystem.NewFromService(ctx, s.fsSvc, nil)
@@ -477,17 +362,7 @@ func (s *beanjaminCoffee) rebuildScene(ctx context.Context, doorOpenDegs, hotWat
 	return nil
 }
 
-// refreshFrameSystemIfClean rebuilds the scene from the service when no in-flight
-// state would be lost — i.e. nothing is held, no milk bottle is out of the
-// fridge, the filter frame is not locked, and no glass or mug is staged as an
-// obstacle — so a manually-invoked action picks up out-of-band config edits (e.g. the
-// portafilter handle geometry being changed during calibration) instead of
-// planning against a stale snapshot. Otherwise the scene carries state that must
-// persist across separate DoCommand calls, so it is left untouched.
 func (s *beanjaminCoffee) refreshFrameSystemIfClean(ctx context.Context) error {
-	// heldMilk and heldSpice on their own: the rebuild would clear them, and
-	// return_milk / return_spice would no longer know which spot the container
-	// in the gripper goes back on.
 	sc := s.scene()
 	if sc.heldItemAttached || sc.heldMilk != "" || sc.heldSpice != "" || sc.filterFrameLocked || sc.stagedGlassPlaced || sc.stagedMugPlaced {
 		return nil
@@ -499,10 +374,6 @@ func (s *beanjaminCoffee) refreshFrameSystemIfClean(ctx context.Context) error {
 	return nil
 }
 
-// dropFilter takes the portafilter out of the frame system and returns the
-// restore, to be deferred by the caller. A filter locked into the machine models
-// the real portafilter in the bayonet rather than one on the claws, so it is
-// left in place and the restore is a no-op.
 func (s *beanjaminCoffee) dropFilter() (func(), error) {
 	if s.scene().filterFrameLocked {
 		return func() {}, nil
@@ -518,8 +389,6 @@ func (s *beanjaminCoffee) dropFilter() (func(), error) {
 	}, nil
 }
 
-// detachFilterFrame removes the portafilter from the scene
-// (sceneState.detachFilter). Returns what it removed, for reattachFilterFrame.
 func (s *beanjaminCoffee) detachFilterFrame() ([]descendantEntry, error) {
 	var removed []descendantEntry
 	if err := s.editScene(func(sc *sceneState) error {
@@ -536,15 +405,7 @@ func (s *beanjaminCoffee) detachFilterFrame() ([]descendantEntry, error) {
 	return removed, nil
 }
 
-// detachFilter removes the portafilter from the frame system, for driving the
-// arm after it has physically been taken off the gripper. Returns what it
-// removed, for reattachFilter.
-//
-// Every filterSw step fails to plan while it is gone — motion goals are keyed by
-// frame name — so this is for claw-only sequences.
 func (sc *sceneState) detachFilter() ([]descendantEntry, error) {
-	// A locked filter models the real portafilter in the machine, not one on the
-	// arm; dropping it would let the arm plan straight through it.
 	if sc.filterFrameLocked {
 		return nil, fmt.Errorf("detach filter: the filter frame is locked into the machine, so it is not on the arm; unlock_portafilter first")
 	}
@@ -560,8 +421,6 @@ func (sc *sceneState) detachFilter() ([]descendantEntry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("detach filter: parent of %q: %w", name, err)
 		}
-		// Root first, then BFS descendants, so reattaching in order always finds
-		// the parent already present.
 		removed = append(removed, descendantEntry{root, parent.Name()})
 		removed = append(removed, collectDescendants(sc.fs, name)...)
 		sc.fs.RemoveFrame(root)
@@ -569,8 +428,6 @@ func (sc *sceneState) detachFilter() ([]descendantEntry, error) {
 	return removed, nil
 }
 
-// reattachFilterFrame puts back what detachFilterFrame removed
-// (sceneState.reattachFilter).
 func (s *beanjaminCoffee) reattachFilterFrame(removed []descendantEntry) error {
 	if len(removed) == 0 {
 		return nil
@@ -582,14 +439,10 @@ func (s *beanjaminCoffee) reattachFilterFrame(removed []descendantEntry) error {
 	return nil
 }
 
-// reattachFilter puts back what detachFilter removed, parents first. It
-// restores the exact frames rather than rebuilding from the service because the
-// action may have attached a held item, which refreshFrameSystemIfClean
-// declines to rebuild around.
 func (sc *sceneState) reattachFilter(removed []descendantEntry) error {
 	for _, e := range removed {
 		if sc.fs.Frame(e.frame.Name()) != nil {
-			continue // already back
+			continue
 		}
 		parent := sc.fs.Frame(e.parentName)
 		if parent == nil {
@@ -602,8 +455,6 @@ func (sc *sceneState) reattachFilter(removed []descendantEntry) error {
 	return nil
 }
 
-// unlockFilterFrame rebuilds the scene from the service,
-// restoring the filter frame to its original position in the arm subtree.
 func (s *beanjaminCoffee) unlockFilterFrame(ctx context.Context) error {
 	logger := s.activeOrderLogger()
 	if err := s.resetFrameSystem(ctx); err != nil {
@@ -618,9 +469,6 @@ type descendantEntry struct {
 	parentName string
 }
 
-// collectDescendants returns all descendants of the given frame in BFS order.
-// BFS guarantees parents appear before children, so re-adding in order will
-// always find the parent frame already present.
 func collectDescendants(fs *referenceframe.FrameSystem, rootName string) []descendantEntry {
 	var descendants []descendantEntry
 	queue := []string{rootName}
@@ -640,14 +488,8 @@ func collectDescendants(fs *referenceframe.FrameSystem, rootName string) []desce
 	return descendants
 }
 
-// fakeMissingFrames are gripper sub-geometries that only exist on the real
-// ufactory gripper. When running against a fake barista (FakeMode=true),
-// AllowedCollision entries referencing these frames are dropped so motion
-// planning doesn't fail on unknown frames.
 var fakeMissingFrames = []string{"gripper:claws", "gripper:case-gripper"}
 
-// filterFakeModeCollisions drops AllowedCollision entries that reference a
-// frame in fakeMissingFrames. Returns the input unchanged when FakeMode is off.
 func (s *beanjaminCoffee) filterFakeModeCollisions(acs []AllowedCollision) []AllowedCollision {
 	logger := s.activeOrderLogger()
 	if !s.cfg.FakeMode {
@@ -664,8 +506,6 @@ func (s *beanjaminCoffee) filterFakeModeCollisions(acs []AllowedCollision) []All
 	return out
 }
 
-// buildConstraints converts step-level linear constraints and allowed collisions
-// into the motionplan.Constraints structure used by armplanning.
 func buildConstraints(lc *StepLinearConstraint, allowedCollisions []AllowedCollision) *motionplan.Constraints {
 	if lc == nil && len(allowedCollisions) == 0 {
 		return nil
@@ -694,11 +534,6 @@ func buildConstraints(lc *StepLinearConstraint, allowedCollisions []AllowedColli
 	return constraints
 }
 
-// withPathOrientationConstraint bounds the moving frame's orientation to within
-// degs of the slerp between the plan's start and goal along the whole path. It
-// bounds all three rotation axes, unlike the no-spill carry's, because a step's
-// goal frame need not have +Z along the axis spin about which is harmless.
-// Returns constraints unchanged when degs is not positive.
 func withPathOrientationConstraint(constraints *motionplan.Constraints, degs float64) *motionplan.Constraints {
 	if degs <= 0 {
 		return constraints
@@ -711,8 +546,6 @@ func withPathOrientationConstraint(constraints *motionplan.Constraints, degs flo
 	return constraints
 }
 
-// buildMoveOptions converts step-level move options into arm.MoveOptions; nil
-// leaves the arm at its default speed.
 func buildMoveOptions(opts *StepMoveOptions) *arm.MoveOptions {
 	if opts == nil {
 		return nil
@@ -723,29 +556,17 @@ func buildMoveOptions(opts *StepMoveOptions) *arm.MoveOptions {
 	}
 }
 
-// Planning-outcome tag values for synced plan-request files (see planRequestTagDir).
 const (
 	tagPlanningSuccess = "planning_success"
 	tagPlanningFailure = "planning_failure"
 )
 
-// planStampLayout starts every saved plan file's name. The web app's
-// motion-plan panel (web-app/app/home/data.ts, PLAN_STAMP) reads the time back
-// out of it and lists an order's plans sorted by file name.
 const planStampLayout = "20060102_150405.000"
 
-// savePlanRequestAndResponse persists a PlanRequest together with the plan it
-// produced — nil on a planning failure — to a single JSON file named
-// <stamp>_<label>.json (savePlanFile).
 func (s *beanjaminCoffee) savePlanRequestAndResponse(req *armplanning.PlanRequest, plan motionplan.Plan, label string, planErr error) {
 	s.savePlanFile(req, plan, label, planErr, time.Now().Format(planStampLayout)+"_"+label)
 }
 
-// savePlanFile persists a PlanRequest together with the plan it produced — nil
-// on a planning failure — to name.json, using RDK's
-// WriteRequestAndResponseToFile so the pair round-trips through
-// ReadRequestAndResponseFromFile. It is a no-op when SaveMotionRequestsDir is
-// empty.
 func (s *beanjaminCoffee) savePlanFile(req *armplanning.PlanRequest, plan motionplan.Plan, label string, planErr error, name string) {
 	logger := s.activeOrderLogger()
 	dir := s.cfg.SaveMotionRequestsDir
@@ -776,12 +597,6 @@ func (s *beanjaminCoffee) savePlanFile(req *armplanning.PlanRequest, plan motion
 // on sync to tag the uploaded file (see inferTagsAndDatasetIDsFromPath), making
 // it filterable on the data page. Empty values (e.g. a plan issued outside an
 // order) are skipped.
-//
-// These tag values are a cross-repo contract: the web app's motion-plan panel
-// (web-app/app/home/data.ts, loadPlanRequestsForOrder) parses the "step_",
-// "motion_" and "planning_" prefixes to group and label plans. It deploys
-// separately, so renaming a prefix here empties that panel with no build
-// failure on either side.
 func planRequestTagDir(baseDir, orderID, step, label, outcome string) string {
 	parts := []string{baseDir}
 	for _, tag := range []string{orderID, stepTag(step), "motion_" + label, outcome} {
@@ -793,8 +608,6 @@ func planRequestTagDir(baseDir, orderID, step, label, outcome string) string {
 	return filepath.Join(parts...)
 }
 
-// stepTag slugifies a step label ("Locking portafilter") into a tag-safe token
-// ("step_locking_portafilter"), or "" when there is no active step.
 func stepTag(step string) string {
 	if slug := slugify(step); slug != "" {
 		return "step_" + slug
@@ -802,9 +615,6 @@ func stepTag(step string) string {
 	return ""
 }
 
-// slugify lowercases s and keeps only its letters and digits, with one
-// underscore between each run of them: "Fetch, pour and return milk" becomes
-// "fetch_pour_and_return_milk".
 func slugify(s string) string {
 	var b strings.Builder
 	pendingUnderscore := false
@@ -822,8 +632,6 @@ func slugify(s string) string {
 	return b.String()
 }
 
-// moveToRawPose moves the arm straight to pd: recorded in the open chunk, or
-// planned and run as a chunk of its own (addMotion).
 func (s *beanjaminCoffee) moveToRawPose(ctx context.Context, pd *poseData, lc *StepLinearConstraint, allowedCollisions []AllowedCollision, moveOpts *StepMoveOptions) error {
 	return s.addMotion(ctx, context.Background(), "raw pose", chunkOp{},
 		func(start referenceframe.FrameSystemInputs) (*motionRequest, error) {
@@ -831,14 +639,6 @@ func (s *beanjaminCoffee) moveToRawPose(ctx context.Context, pd *poseData, lc *S
 		})
 }
 
-// planToRawPose plans a motion to pd starting from startInputs, without touching
-// the arm. Planning failures are wrapped in errMotionPlanning so callers with a
-// recovery path (e.g. dynamic pickup falling back to another candidate) can
-// distinguish them from execution errors. Both the destination transform and the
-// plan begin from startInputs, so passing a prior plan's end configuration
-// (planEndArmInputs) chains a second plan onto the first — letting a caller
-// prepare two moves and commit to executing them only if both plan successfully
-// (see tryGrab).
 func (s *beanjaminCoffee) planToRawPose(
 	ctx context.Context,
 	startInputs referenceframe.FrameSystemInputs,
@@ -854,7 +654,6 @@ func (s *beanjaminCoffee) planToRawPose(
 	return s.planMotion(ctx, m.req, m.label)
 }
 
-// executePlan sends a planned trajectory to the arm.
 func (s *beanjaminCoffee) executePlan(ctx context.Context, plan motionplan.Plan, moveOpts *StepMoveOptions) error {
 	positions, err := s.armInputs(plan, "move")
 	if err != nil {
@@ -863,8 +662,6 @@ func (s *beanjaminCoffee) executePlan(ctx context.Context, plan motionplan.Plan,
 	return s.arm.MoveThroughJointPositions(ctx, positions, buildMoveOptions(moveOpts), nil)
 }
 
-// planEndArmInputs returns the arm's joint configuration at the end of a plan's
-// trajectory. Errors on an empty trajectory.
 func (s *beanjaminCoffee) planEndArmInputs(plan motionplan.Plan) ([]referenceframe.Input, error) {
 	positions, err := s.armInputs(plan, "move")
 	if err != nil {
@@ -876,10 +673,6 @@ func (s *beanjaminCoffee) planEndArmInputs(plan motionplan.Plan) ([]referencefra
 	return positions[len(positions)-1], nil
 }
 
-// withArmInputs returns a copy of base with the arm frame's inputs replaced by
-// armInputs, leaving base unmutated. Used to build a chained plan's start state:
-// the same frame-system configuration currentInputs produces (all frames zeroed,
-// arm set), but with the arm advanced to a prior plan's end.
 func (s *beanjaminCoffee) withArmInputs(base referenceframe.FrameSystemInputs, armInputs []referenceframe.Input) referenceframe.FrameSystemInputs {
 	out := make(referenceframe.FrameSystemInputs, len(base))
 	maps.Copy(out, base)
@@ -887,15 +680,8 @@ func (s *beanjaminCoffee) withArmInputs(base referenceframe.FrameSystemInputs, a
 	return out
 }
 
-// pivotMmPerStep caps how far a translating pivot's position advances between
-// waypoints, so a long shift paired with a small tilt is still sampled finely
-// enough that the planner cannot wander off the straight line between them.
 const pivotMmPerStep = 5.0
 
-// pivotSeedPoint returns the point on the segment from start to end closest to
-// actual, and actual's distance from it. A pivot may begin anywhere along that
-// segment rather than only at start, so the check measures drift off the
-// pivot line rather than progress along it.
 func pivotSeedPoint(start, end, actual r3.Vector) (r3.Vector, float64) {
 	seg := end.Sub(start)
 	seed := start
@@ -906,10 +692,6 @@ func pivotSeedPoint(start, end, actual r3.Vector) (r3.Vector, float64) {
 	return seed, actual.Sub(seed).Norm()
 }
 
-// computeCircularPoses generates waypoints evenly spaced around a circle in
-// the XY plane of the given center pose. Orientation is kept constant.
-// It returns pointsPerRev poses forming one full revolution (the closing
-// point at 360° equals the opening point at 0° and is omitted).
 func computeCircularPoses(centerPose spatialmath.Pose, radiusMm float64, pointsPerRev int) []spatialmath.Pose {
 	center := centerPose.Point()
 	poses := make([]spatialmath.Pose, pointsPerRev)
@@ -926,20 +708,8 @@ func computeCircularPoses(centerPose spatialmath.Pose, radiusMm float64, pointsP
 // RDK checks this along the whole path as a tube of this width around that
 // direct reorientation, so a single start-to-goal segment is enough to hold the
 // drink near level for the entire traverse.
-//
-// The bound is on the excursion off the slerp, not on the commanded rotation:
-// both endpoints are upright container poses, so the slerp itself stays level
-// and 15° leaves the drink well inside a full cup's static spill angle.
-//
-// The constraint ignores theta — spin about the moving frame's own +Z, which is
-// the container's vertical axis (heldItemFramePose). A cup or bottle spills when
-// tipped, not when spun about its axis, so bounding spin would only shrink the
-// planner's reachable space without keeping the drink any more level.
 const noSpillOrientationToleranceDegs = 15.0
 
-// withNoSpillOrientationConstraint adds the carry's path orientation bound,
-// allocating the Constraints when the caller has none (no linear constraint and
-// no allowed collisions, so buildConstraints returned nil).
 func withNoSpillOrientationConstraint(constraints *motionplan.Constraints) *motionplan.Constraints {
 	if constraints == nil {
 		constraints = &motionplan.Constraints{}
@@ -949,9 +719,6 @@ func withNoSpillOrientationConstraint(constraints *motionplan.Constraints) *moti
 	return constraints
 }
 
-// carryHeldLevel carries the held container to dest, level (carryMotion):
-// recorded in the open chunk, or planned and run as a chunk of its own
-// (addMotion).
 func (s *beanjaminCoffee) carryHeldLevel(ctx context.Context, dest *poseData, allowedCollisions []AllowedCollision, moveOpts *StepMoveOptions) error {
 	return s.addMotion(ctx, context.Background(), "carry", chunkOp{},
 		func(start referenceframe.FrameSystemInputs) (*motionRequest, error) {
@@ -964,11 +731,6 @@ func (s *beanjaminCoffee) carryHeldLevel(ctx context.Context, dest *poseData, al
 // back to a hardcoded +Z), so continuing "along the same axis" is meaningless.
 const minPivotThetaRads = 1e-3
 
-// pivotOvershootPose returns endPose rotated a further degrees about the same
-// axis that carries startPose's orientation to endPose's, with the position
-// left untouched. Positive degrees continues past endPose in the direction of
-// travel, so callers do not have to know the pivot's handedness.
-//
 // The extra rotation pre-multiplies because QuatBetween is a left difference
 // (q2 * conj(q1)) — the axis is expressed in the poses' shared reference frame,
 // not the tool's body frame.
@@ -991,10 +753,6 @@ func pivotOvershootPose(startPose, endPose spatialmath.Pose, degrees float64) (s
 	return spatialmath.NewPose(endPose.Point(), rotated.Orientation()), nil
 }
 
-// computePivotPoses returns interpolated poses between startPose and endPose:
-// the position moves along the straight line between them while the
-// orientation slerps, in lockstep. The step count is the larger of the
-// rotation over degreesPerStep and the translation over pivotMmPerStep.
 func computePivotPoses(logger logging.Logger, startPose, endPose spatialmath.Pose, degreesPerStep float64) []spatialmath.Pose {
 	diff := spatialmath.OrientationBetween(startPose.Orientation(), endPose.Orientation())
 	// AxisAngles().Theta is signed: the axis/angle pair can come back as

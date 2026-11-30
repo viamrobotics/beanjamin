@@ -11,8 +11,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// poseSwitch returns a switch answering get_pose_by_name with poses, keyed by
-// name in the switch's wire format.
 func poseSwitch(t *testing.T, name string, poses map[string]map[string]any) *inject.Switch {
 	t.Helper()
 	sw := inject.NewSwitch(name)
@@ -28,8 +26,6 @@ func poseSwitch(t *testing.T, name string, poses map[string]map[string]any) *inj
 }
 
 func TestResolvePoseHandleRelativeGrip(t *testing.T) {
-	// The filter locked at (500, 0, 300), turned 90° about Z: the handle, 80 mm
-	// out along the filter's +X, sits at (500, 80, 300) facing world +Y.
 	filterSw := poseSwitch(t, "filter", map[string]map[string]any{
 		filterPoseCoffeeLockedFinal: {
 			"x": 500.0, "y": 0.0, "z": 300.0, "o_z": 1.0, "theta": 90.0,
@@ -41,14 +37,12 @@ func TestResolvePoseHandleRelativeGrip(t *testing.T) {
 			FilterReleasedGripRelativePose:    &RelativePose{X: 10, Z: -40, OZ: 1},
 			CoffeeLockedFinalGripRelativePose: &RelativePose{X: 10, Z: -5, OZ: 1},
 		},
-		filterSw: filterSw,
-		// The claws switch has no DoFunc: the handoff must never read it.
+		filterSw:     filterSw,
 		clawsSw:      inject.NewSwitch("claws"),
 		settledScene: &sceneState{fs: filterOnArmFS(t)},
 		logger:       logging.NewTestLogger(t),
 	}
 
-	// The offsets are in the handle's axes, so their +X runs along world +Y.
 	for _, tc := range []struct {
 		poseName string
 		want     r3.Vector

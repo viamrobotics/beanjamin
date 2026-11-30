@@ -35,7 +35,6 @@ func init() {
 // issue_sensor_name instead.
 type Config struct{}
 
-// Validate accepts any config; the model has no attributes.
 func (cfg *Config) Validate(string) ([]string, []string, error) {
 	return nil, nil, nil
 }
@@ -93,9 +92,7 @@ func (s *orderIssueSensor) PushIssueReport(r order.IssueReport) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending = append(s.pending, map[string]any{
-		// The order-events reading with the same order_id describes the order.
-		"order_id": r.OrderID,
-		// A catalog key, or "other" for a freeform report.
+		"order_id":    r.OrderID,
 		"issue":       r.Issue,
 		"description": r.Description,
 		"severity":    r.Severity,

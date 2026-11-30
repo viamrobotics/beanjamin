@@ -14,9 +14,6 @@ import {
   PLAN_MIME,
 } from "./data";
 
-// The order ID tags both the clips and every motion-plan JSON (one file per
-// planned motion). Only the mime type tells them apart — that is how the clip
-// list filled with plan files that rendered as broken video players.
 test("the mime type is what separates clips from plan files", () => {
   assert.deepEqual(buildOrderFileFilter(["order-1"], [VIDEO_MIME]).mimeType, [
     "video/mp4",
@@ -35,9 +32,6 @@ test("order file filter matches on the order tags", () => {
   );
 });
 
-// Constructing the real message is what makes a bogus field a compile error;
-// the old plain-object cast silently dropped startTime/endTime, which are not
-// fields on Filter at all.
 test("order file filter is a real Filter message", () => {
   assert.ok(
     buildOrderFileFilter(["order-1"], [VIDEO_MIME]) instanceof
@@ -45,7 +39,6 @@ test("order file filter is a real Filter message", () => {
   );
 });
 
-// planRequestTagDir + savePlanRequestAndResponse own both of these formats.
 test("plan step tags read back as their step label", () => {
   assert.equal(unslugStep("step_locking_portafilter"), "Locking portafilter");
   assert.equal(unslugStep("step_brewing"), "Brewing");
@@ -56,8 +49,6 @@ test("plan filenames yield their capture time", () => {
   assert.equal(planTimeLabel("not-a-plan-file.json"), "");
 });
 
-// Lexical order on the stamped filename has to equal plan order, because that
-// is what the panel sorts by.
 test("plan filenames sort lexically into plan order", () => {
   const names = [
     "20260917_094833.812_move.json",

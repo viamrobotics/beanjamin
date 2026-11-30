@@ -1,8 +1,5 @@
 package report
 
-// Daily order digest: a Slack summary of one business day's orders, read back
-// out of the cloud tabular store that the order sensor syncs into.
-
 import (
 	"context"
 	"encoding/json"
@@ -76,46 +73,30 @@ func DecodeOrderRows(raw []map[string]any, logger logging.Logger) []OrderRow {
 	return rows
 }
 
-// drinkStats is one drink's share of the window. Timings are kept per drink
-// because the drinks are not comparable: an iced latte's fridge trip runs
-// minutes longer than an espresso, so one average across all of them tracks the
-// day's drink mix rather than the machine.
 type drinkStats struct {
-	ordered   int // every attempt, including faults and cancels
-	succeeded int
-	// brewTotal sums successful orders only: a fault that died at "Grinding"
-	// would otherwise drag the average toward zero and read as a speed-up.
-	brewTotal time.Duration
+	attempts            int
+	succeeded           int
+	successfulBrewTotal time.Duration
 }
 
-// avgBrew is the mean time for this drink. ok is false when nothing succeeded,
-// so the caller prints no timing rather than a zero.
 func (d drinkStats) avgBrew() (time.Duration, bool) {
 	if d.succeeded == 0 {
 		return 0, false
 	}
-	return (d.brewTotal / time.Duration(d.succeeded)).Round(time.Second), true
+	return (d.successfulBrewTotal / time.Duration(d.succeeded)).Round(time.Second), true
 }
 
 // DaySummary is one window's orders reduced to what the digest prints.
 type DaySummary struct {
-	attempted int
-	succeeded int
-	faulted   int
-	cancelled int
-	// beans counts orders per non-regular beans ("decaf", "light_roast").
-	beans       map[string]int
-	drinks      map[string]drinkStats
-	failedSteps map[string]int
-	// customers counts orders per named customer. Walk-ups who skip the name
-	// screen are left out entirely rather than pooled under one label: pooled,
-	// "anonymous" would win most days and say nothing. The consequence is that
-	// these counts do not sum to attempted, which is the honest trade.
-	customers map[string]int
-	// brewTotal is the machine's total time brewing, summed across drinks. A
-	// sum stays meaningful across a mixed set in a way a mean does not — it is
-	// utilization, not a per-drink expectation.
-	brewTotal time.Duration
+	attempted           int
+	succeeded           int
+	faulted             int
+	cancelled           int
+	beans               map[string]int
+	drinks              map[string]drinkStats
+	failedSteps         map[string]int
+	namedCustomers      map[string]int
+	successfulBrewTotal time.Duration
 }
 
 // Attempted is how many orders the window holds, whatever their outcome.
@@ -130,14 +111,12 @@ func (d DaySummary) successRate() float64 {
 	return float64(d.succeeded) / float64(d.attempted) * 100
 }
 
-// SummarizeOrders reduces the day's readings. Kept a pure function over typed
-// rows so the whole aggregation is testable without a cloud connection.
 func SummarizeOrders(rows []OrderRow) DaySummary {
 	sum := DaySummary{
-		beans:       map[string]int{},
-		drinks:      map[string]drinkStats{},
-		failedSteps: map[string]int{},
-		customers:   map[string]int{},
+		beans:          map[string]int{},
+		drinks:         map[string]drinkStats{},
+		failedSteps:    map[string]int{},
+		namedCustomers: map[string]int{},
 	}
 	for _, row := range rows {
 		sum.attempted++
@@ -146,26 +125,21 @@ func SummarizeOrders(rows []OrderRow) DaySummary {
 			drink = "unknown"
 		}
 		stats := sum.drinks[drink]
-		stats.ordered++
+		stats.attempts++
 		if beans != order.BeansRegular {
 			sum.beans[beans]++
 		}
-		// Every attempt counts toward a customer's tally, succeeded or not: they
-		// asked for a drink, and whether the machine managed it is the machine's
-		// record rather than theirs.
 		if name := strings.TrimSpace(row.CustomerName); name != "" {
-			sum.customers[name]++
+			sum.namedCustomers[name]++
 		}
 
 		switch {
 		case row.OrderOK:
 			sum.succeeded++
 			brewed := time.Duration(row.DurationMs) * time.Millisecond
-			sum.brewTotal += brewed
+			sum.successfulBrewTotal += brewed
 			stats.succeeded++
-			stats.brewTotal += brewed
-		// An operator stopping a run is not a fault; counting the two together
-		// would make a busy day of manual cancels look like failing hardware.
+			stats.successfulBrewTotal += brewed
 		case row.OperatorCancelled:
 			sum.cancelled++
 		default:
@@ -176,9 +150,6 @@ func SummarizeOrders(rows []OrderRow) DaySummary {
 			}
 			sum.failedSteps[step]++
 		}
-		// drinkStats is a value in the map, so the accumulated copy has to be
-		// written back — including on the fault and cancel paths, which still
-		// bumped `ordered`.
 		sum.drinks[drink] = stats
 	}
 	return sum
@@ -194,8 +165,6 @@ func PostDailySummary(ctx context.Context, n *Notifier, sum DaySummary, streak i
 	return nil
 }
 
-// dailySummaryText is the short line Slack shows in notifications and in the
-// channel list, and the fallback when Block Kit can't render.
 func dailySummaryText(sum DaySummary) string {
 	if sum.attempted == 0 {
 		return ":coffee: No orders in the last 24 hours."
@@ -246,7 +215,6 @@ func dailySummaryBlocks(sum DaySummary, streak int, hasStreak bool, windowStart,
 	return append(blocks, dailySummaryFooter(windowStart, now))
 }
 
-// mrkdwnSection wraps mrkdwn text in a Block Kit section block.
 func mrkdwnSection(text string) map[string]any {
 	return map[string]any{
 		"type": "section",
@@ -254,26 +222,18 @@ func mrkdwnSection(text string) map[string]any {
 	}
 }
 
-// headlineStats is the one line that has to land at a glance in a notification
-// preview: how long the machine worked, how much of that landed, and how many
-// drinks came out. The emoji carry the meaning so the line survives being
-// skimmed, and the sections below repeat the same emoji for the same ideas.
 func headlineStats(sum DaySummary) string {
 	orders := "orders"
 	if sum.attempted == 1 {
 		orders = "order"
 	}
 	return fmt.Sprintf(":clock3: %s brewing  ·  :white_check_mark: %d/%d succeeded  ·  :coffee: %d %s",
-		sum.brewTotal.Round(time.Second), sum.succeeded, sum.attempted, sum.attempted, orders)
+		sum.successfulBrewTotal.Round(time.Second), sum.succeeded, sum.attempted, sum.attempted, orders)
 }
 
-// asideStats is the top customers, the count of each non-regular beans and the
-// current streak, on one line when any applies. Each is omitted rather than
-// zeroed — a "0 in a row" reads as a streak that just broke, and "0 decaf" is
-// noise on a day nobody ordered one.
 func asideStats(sum DaySummary, streak int, hasStreak bool) string {
 	var parts []string
-	if regulars := topCustomers(sum.customers); regulars != "" {
+	if regulars := topCustomers(sum.namedCustomers); regulars != "" {
 		parts = append(parts, ":trophy: "+regulars)
 	}
 	for _, beans := range rankedKeys(sum.beans, func(n int) int { return n }) {
@@ -289,10 +249,6 @@ func asideStats(sum DaySummary, streak int, hasStreak bool) string {
 	return strings.Join(parts, "  ·  ")
 }
 
-// topCustomers names whoever ordered most, listing everyone tied at the top
-// rather than picking one arbitrarily — on a quiet day a two-order tie is the
-// normal case, and silently dropping the other names would misreport it.
-// Returns "" when nobody named ordered at all.
 func topCustomers(customers map[string]int) string {
 	if len(customers) == 0 {
 		return ""
@@ -300,8 +256,6 @@ func topCustomers(customers map[string]int) string {
 	names := rankedKeys(customers, func(n int) int { return n })
 	top := customers[names[0]]
 
-	// Names are typed at the kiosk, so each one is escaped before it lands in
-	// the mrkdwn section.
 	tied := []string{escapeSlackMrkdwn(names[0])}
 	for _, name := range names[1:] {
 		if customers[name] != top {
@@ -310,17 +264,12 @@ func topCustomers(customers map[string]int) string {
 		tied = append(tied, escapeSlackMrkdwn(name))
 	}
 
-	// "2 orders each" only makes sense once there is someone to share it with.
 	if len(tied) > 1 {
 		return fmt.Sprintf("%s — %d each", strings.Join(tied, ", "), top)
 	}
 	return fmt.Sprintf("%s — %d", tied[0], top)
 }
 
-// outcomeTable renders the outcome counts as a fixed-width table inside a code
-// fence. Slack has no table block that renders reliably across clients, and a
-// code fence is the only place it honours column alignment. The cost is that
-// emoji do not render inside one, which is why they live on the line above.
 func outcomeTable(sum DaySummary) string {
 	rows := []struct {
 		label string
@@ -347,16 +296,8 @@ func outcomeTable(sum DaySummary) string {
 	return b.String()
 }
 
-// beanjaminAppURL is the customer-facing ordering app, linked from every digest
-// so the channel has a way to act on it rather than only read it. One URL for
-// the whole fleet, so it is a constant rather than a config field; if a second
-// deployment ever needs a different one, that is when it earns a knob.
 const beanjaminAppURL = "https://beanjamin_viam.viamapplications.com/"
 
-// dailySummaryFooter prints the window the numbers actually cover, and links the
-// ordering app. The window spans two dates, so both ends carry their weekday — a
-// reader checking whether Saturday's orders were reported needs to see which
-// days are in it.
 func dailySummaryFooter(windowStart, now time.Time) map[string]any {
 	return map[string]any{
 		"type": "context",
@@ -368,8 +309,6 @@ func dailySummaryFooter(windowStart, now time.Time) map[string]any {
 	}
 }
 
-// rankedKeys orders a map's keys by count descending, breaking ties by name so
-// the same data always renders identically.
 func rankedKeys[V any](m map[string]V, count func(V) int) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -385,7 +324,6 @@ func rankedKeys[V any](m map[string]V, count func(V) int) []string {
 	return keys
 }
 
-// rankedCounts renders a count map as Slack bullets, most frequent first.
 func rankedCounts(counts map[string]int) string {
 	keys := rankedKeys(counts, func(n int) int { return n })
 	lines := make([]string, len(keys))
@@ -395,15 +333,12 @@ func rankedCounts(counts map[string]int) string {
 	return strings.Join(lines, "\n")
 }
 
-// rankedDrinks renders the per-drink breakdown, most ordered first, with each
-// drink's own mean brew time. A drink whose every attempt failed shows its count
-// without a timing rather than an invented zero.
 func rankedDrinks(drinks map[string]drinkStats) string {
-	keys := rankedKeys(drinks, func(d drinkStats) int { return d.ordered })
+	keys := rankedKeys(drinks, func(d drinkStats) int { return d.attempts })
 	lines := make([]string, len(keys))
 	for i, k := range keys {
 		stats := drinks[k]
-		lines[i] = fmt.Sprintf("• %s — %d", escapeSlackMrkdwn(k), stats.ordered)
+		lines[i] = fmt.Sprintf("• %s — %d", escapeSlackMrkdwn(k), stats.attempts)
 		if avg, ok := stats.avgBrew(); ok {
 			lines[i] += fmt.Sprintf(" _(avg %s)_", avg)
 		}

@@ -9,18 +9,11 @@ import (
 	"go.viam.com/rdk/referenceframe"
 )
 
-// JointLimitDegs specifies a joint range in degrees.
 type JointLimitDegs struct {
 	MinDegs float64 `json:"min_degs"`
 	MaxDegs float64 `json:"max_degs"`
 }
 
-// applyJointLimits replaces the frames named in overrides with copies whose
-// joint limits are narrowed. Keys in the inner map may be either the moveable
-// frame's name or its stringified index (e.g. "5" for the last joint of a
-// 6-DoF arm). Limits are provided in degrees and converted to radians.
-//
-// Adapted from viamrobotics/sanding's lib/framesys.ApplyJointLimits.
 func applyJointLimits(logger logging.Logger, fs *referenceframe.FrameSystem, overrides map[string]map[string]JointLimitDegs) error {
 	for fName, mods := range overrides {
 		f := fs.Frame(fName)

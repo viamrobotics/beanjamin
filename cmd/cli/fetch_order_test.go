@@ -29,8 +29,6 @@ func TestFlattenPlanName(t *testing.T) {
 			wantStamp: "20260903_141527.880",
 		},
 		{
-			// The export only strips a leading ~/.viam/capture; any other
-			// capture dir keeps its absolute path in the exported tree.
 			name:      "capture dir outside .viam/capture",
 			rel:       "home/viam/motion-requests/tag=" + orderID + "/tag=step_grinding/tag=motion_circular/tag=planning_success/20260903_141602.410_circular.json",
 			want:      "20260903_141602.410-grinding-circular-success.json",
@@ -61,12 +59,8 @@ func TestFlattenPlanName(t *testing.T) {
 	}
 }
 
-// TestFetchOrderEndToEnd is the whole point of the command: an export tree in,
-// one flat directory out whose alphabetical order is the execution order.
 func TestFetchOrderEndToEnd(t *testing.T) {
 	const orderID = "oid-42"
-	// Deliberately not in execution order, and one plan per step/motion/outcome
-	// combination the module writes.
 	rels := []string{
 		"tag=" + orderID + "/tag=step_brewing/tag=motion_move/tag=planning_failure/20260903_141640.005_move.json",
 		"tag=" + orderID + "/tag=step_locking_portafilter/tag=motion_move/tag=planning_success/20260903_141523.123_move.json",
@@ -83,7 +77,6 @@ func TestFetchOrderEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A metadata sibling must not be picked up.
 	metaPath := filepath.Join(filepath.Dir(dataRoot), exportMetadataDir, rels[0]+".json")
 	if err := os.MkdirAll(filepath.Dir(metaPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -109,7 +102,6 @@ func TestFetchOrderEndToEnd(t *testing.T) {
 	for _, entry := range entries {
 		got = append(got, entry.Name())
 	}
-	// os.ReadDir sorts by name, so this asserts alphabetical == execution order.
 	want := []string{
 		"001-20260903_141523.123-locking_portafilter-move-success.json",
 		"002-20260903_141527.880-locking_portafilter-carry-success.json",
@@ -121,9 +113,6 @@ func TestFetchOrderEndToEnd(t *testing.T) {
 	}
 }
 
-// A chunk's files share one stamp, and their tag directories (motion label,
-// outcome) sort differently from their order in the chunk: they come out in
-// the chunk's order, then the next plan by its stamp.
 func TestCollectOrderFilesKeepsAChunkInOrder(t *testing.T) {
 	const orderID = "oid"
 	const chunk = "20261113_114908.035_chunk_fetch_pour_and_return_milk_"
@@ -169,8 +158,6 @@ func TestCollectOrderFilesKeepsAChunkInOrder(t *testing.T) {
 
 func TestCollectOrderFilesKeepsNonJSONNames(t *testing.T) {
 	dataRoot := t.TempDir()
-	// A visualization snapshot is not a plan request: its loader keys off the
-	// name's prefix, so it must not be renamed or given a sequence number.
 	const snapshot = "visualization_snapshot_20260903_141523_000_cup.pb"
 	for _, name := range []string{snapshot, "20260903_141523.123_move.json"} {
 		if err := os.WriteFile(filepath.Join(dataRoot, name), []byte(name), 0o600); err != nil {
@@ -196,8 +183,6 @@ func TestCollectOrderFilesKeepsNonJSONNames(t *testing.T) {
 
 func TestWriteOrderFilesDeduplicates(t *testing.T) {
 	dataRoot := t.TempDir()
-	// Same millisecond, same step, same motion, same outcome: distinguishable
-	// only by the export path, so the flattened names collide.
 	rels := []string{"a/20260903_141523.123_move.json", "b/20260903_141523.123_move.json"}
 	for _, rel := range rels {
 		path := filepath.Join(dataRoot, rel)
@@ -230,8 +215,6 @@ func TestWriteOrderFilesDeduplicates(t *testing.T) {
 	}
 }
 
-// TestRunFetchOrderFailedExportLeavesNothing covers the common failure — a viam CLI
-// that isn't logged in — which must not litter the working directory.
 func TestRunFetchOrderFailedExportLeavesNothing(t *testing.T) {
 	out := t.TempDir()
 	if err := runFetchOrder([]string{"--out", out, "--viam", "false", "oid-42"}); err == nil {
@@ -246,12 +229,8 @@ func TestRunFetchOrderFailedExportLeavesNothing(t *testing.T) {
 	}
 }
 
-// TestRunFetchOrderFailedExportKeepsPartialDownload is the other half of that
-// cleanup: a partial export is worth keeping, because the viam CLI skips what
-// it has already downloaded on a retry.
 func TestRunFetchOrderFailedExportKeepsPartialDownload(t *testing.T) {
 	out := t.TempDir()
-	// Stands in for the viam CLI: writes one file into --destination, then fails.
 	viamBin := filepath.Join(t.TempDir(), "viam")
 	script := `#!/bin/sh
 while [ $# -gt 0 ] && [ "$1" != "--destination" ]; do shift; done
@@ -272,8 +251,6 @@ exit 1
 	}
 }
 
-// TestRunFetchOrderKeepsPreexistingOrderDir guards the cleanup against deleting a
-// directory the user had already put something in.
 func TestRunFetchOrderKeepsPreexistingOrderDir(t *testing.T) {
 	out := t.TempDir()
 	notes := filepath.Join(out, "oid-42", "notes.md")
@@ -293,8 +270,6 @@ func TestRunFetchOrderKeepsPreexistingOrderDir(t *testing.T) {
 }
 
 func TestExportMimeTypes(t *testing.T) {
-	// The filter is never empty: an unfiltered export would drag in the order's
-	// camera clips by default, which is what --with-video is for.
 	if got, want := exportMimeTypes(false), []string{planMimeType}; !slices.Equal(got, want) {
 		t.Errorf("exportMimeTypes(false) = %v, want %v", got, want)
 	}
@@ -303,8 +278,6 @@ func TestExportMimeTypes(t *testing.T) {
 	}
 }
 
-// TestExportOrderPassesMimeTypes pins the flags handed to the viam CLI, since
-// the whole download depends on them and nothing else asserts the wiring.
 func TestExportOrderPassesMimeTypes(t *testing.T) {
 	dir := t.TempDir()
 	argsFile := filepath.Join(dir, "args")
@@ -335,7 +308,6 @@ func TestExportOrderPassesMimeTypes(t *testing.T) {
 
 func TestExportDataRoot(t *testing.T) {
 	dest := t.TempDir()
-	// An export destination resolves to its data/ subdirectory.
 	dataDir := filepath.Join(dest, exportDataDir)
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -343,7 +315,6 @@ func TestExportDataRoot(t *testing.T) {
 	if got, err := exportDataRoot(dest); err != nil || got != dataDir {
 		t.Errorf("exportDataRoot(dest) = %q, %v; want %q, nil", got, err, dataDir)
 	}
-	// A directory without one is used as-is, so --from can point at a data/ dir.
 	if got, err := exportDataRoot(dataDir); err != nil || got != dataDir {
 		t.Errorf("exportDataRoot(dataDir) = %q, %v; want %q, nil", got, err, dataDir)
 	}

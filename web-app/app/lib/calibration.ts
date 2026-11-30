@@ -1,11 +1,3 @@
-// Types for the pose calibration view and its generated manifest
-// (calibrationManifest.ts, written by scripts/gen-calibration-manifest.mjs).
-//
-// The manifest is structure only: which poses hang off which frame, and which
-// of those follow another pose. Coordinates are deliberately absent — the
-// numbers an operator wants come from the live frame readings the page polls
-// off the running machine.
-
 export interface PoseValue {
   x: number;
   y: number;
@@ -83,4 +75,17 @@ export function formatCapture(generatedAt: string, age: ManifestAge): string {
       ? "today"
       : `${age.days} day${age.days === 1 ? "" : "s"} ago`;
   return `${when} · ${ago}`;
+}
+
+/**
+ * The manifest to show for a requested part: the first one when none is
+ * requested, and undefined for a part ID the manifest does not list.
+ */
+export function selectManifest(
+  manifests: MachineManifest[],
+  requestedPartId: string | null,
+): MachineManifest | undefined {
+  return requestedPartId
+    ? manifests.find((m) => m.partId === requestedPartId)
+    : manifests[0];
 }

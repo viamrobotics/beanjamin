@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// event builds one order event the way the MQL projection delivers it.
 func event(at, drink, customer string, ok, cancelled bool, step, errMsg string, durMs float64) orderEvent {
 	var e orderEvent
 	parsed, err := time.Parse("2006-01-02 15:04", at)
@@ -35,7 +34,6 @@ func TestOutcome(t *testing.T) {
 		{name: "success", ok: true, want: outcomeOK},
 		{name: "fault", want: outcomeFailed},
 		{name: "operator stopped it", cancelled: true, want: outcomeCancelled},
-		// order_ok wins: a cancel that still produced a drink is a success.
 		{name: "ok beats cancelled", ok: true, cancelled: true, want: outcomeOK},
 	}
 	for _, c := range cases {
@@ -49,8 +47,6 @@ func TestOutcome(t *testing.T) {
 }
 
 func TestBuildOrdersQuery(t *testing.T) {
-	// $sort before $limit is what makes the result the *last* N orders rather
-	// than an arbitrary N, so assert the stage order, not just the contents.
 	raw, err := buildOrdersQuery("", 20)
 	if err != nil {
 		t.Fatal(err)
@@ -89,8 +85,6 @@ func TestBuildOrdersQuery(t *testing.T) {
 }
 
 func TestParseOrders(t *testing.T) {
-	// Real CLI output shape, with a notice line the parser must skip and the
-	// key order the server actually returns (which is not the struct's).
 	out := `Warning: CLI Update Check: Your CLI is out of date.
 {"r_unused":1,"time_received":{"$date":"2026-09-04T13:58:53.14Z"},"readings":{"drink":"iced_latte","order_ok":false,"operator_cancelled":true,"failed_step":"Opening fridge","customer_name":"","order_id":"6e1ce9e4-2c0f-4fa0-8bdb-c13e6f12f698","duration_ms":164197.0,"error_message":"add_milk: boom"}}
 
@@ -118,8 +112,6 @@ func TestParseOrders(t *testing.T) {
 }
 
 func TestParseOrdersRejectsMalformedRow(t *testing.T) {
-	// A row that looks like JSON but isn't must not be silently dropped —
-	// a short table would read as "these are all the orders".
 	if _, err := parseOrders([]byte(`{"time_received":`)); err == nil {
 		t.Error("expected an error for a truncated row")
 	}
@@ -153,12 +145,10 @@ func TestFormatDuration(t *testing.T) {
 		ms   float64
 		want string
 	}{
-		// The instant failures are the interesting ones; "0s" would hide them.
 		{ms: 126, want: "126ms"},
 		{ms: 160, want: "160ms"},
 		{ms: 999, want: "999ms"},
 		{ms: 1200, want: "1.2s"},
-		// 2050ms is a real cancelled-grind duration; 2.05 rounds down in float64.
 		{ms: 2050, want: "2.0s"},
 		{ms: 11839, want: "12s"},
 		{ms: 201683, want: "202s"},
@@ -188,14 +178,11 @@ func TestRenderOrdersErrorLines(t *testing.T) {
 	if !strings.Contains(got, "↳ grab: boom") {
 		t.Errorf("missing the error line:\n%s", got)
 	}
-	// A successful order has no error message, so it gets no extra line.
 	if strings.Count(got, "↳") != 1 {
 		t.Errorf("expected exactly one error line:\n%s", got)
 	}
 }
 
-// TestRenderOrdersAlwaysShowsFullID guards the column that makes a row
-// actionable: a truncated order ID matches no data when fed to fetch-order.
 func TestRenderOrdersAlwaysShowsFullID(t *testing.T) {
 	const id = "975420ff-002c-40d9-8f05-50d97fb044c9"
 	e := event("2026-09-04 13:16", "espresso", "", true, false, "", "", 1000)

@@ -1,7 +1,5 @@
 package coffee
 
-// prepareDrink: the nine-phase brew cycle for one order.
-
 import (
 	"context"
 	"fmt"
@@ -14,8 +12,6 @@ import (
 	"go.viam.com/rdk/module/trace"
 )
 
-// prepareDrink runs the brew cycle for one order. The order queue holds the arm
-// for the whole call and passes the context its claim returned as cancelCtx.
 func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.Order) (err error) {
 	drink, customerName := o.Drink, o.DisplayName()
 	batchIndex, batchSize := o.BatchIndex, o.BatchSize
@@ -23,9 +19,6 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 	ctx, span := trace.StartSpan(ctx, "beanjamin::prepareDrink["+drink+"]")
 	defer span.End()
 
-	// Capture the step the order errored at while the queue still holds the arm.
-	// Cancel and reset_world wait for the arm to be released and then mutate
-	// currentStep, so reading it any later would race with them.
 	defer func() {
 		if err != nil {
 			step, _ := s.currentStep.Load().(string)
@@ -33,17 +26,12 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		}
 	}()
 
-	// Runs while the queue still holds the arm, because an operator command
-	// claiming it afterward can clear the very state this inspects. A cancelled
-	// cancelCtx means an operator cancel or reset_world, which own the pause.
 	defer func() {
 		if err != nil && cancelCtx.Err() == nil {
 			s.pauseOnFault(logger, err)
 		}
 	}()
 
-	// Registered after the defers above so the run has settled, and its executed
-	// scene is the settled one, before they read err and the stranded state.
 	endRun := s.startRun(ctx, cancelCtx, "order", true)
 	defer func() {
 		if runErr := endRun(); err == nil {
@@ -52,9 +40,6 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		err = executionCause(err)
 	}()
 
-	// Pick up any out-of-band frame-system edits (e.g. portafilter handle geometry
-	// changed during calibration) before planning. Guarded so an in-flight held
-	// item or locked filter from a prior call is preserved.
 	if err := s.refreshFrameSystemIfClean(ctx); err != nil {
 		return fmt.Errorf("refresh frame system before brew: %w", err)
 	}
@@ -69,21 +54,20 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		return fmt.Errorf("normalize gripper before brew: %w", err)
 	}
 
-	// runPhase publishes the step label, logs the progress line and runs the
-	// phase in its own trace span. Keep the label and the "step N/9" line in
-	// sync: both surface to the UI, which collapses on the raw label.
-	runPhase := func(step, spanName, progress string, fn func(ctx, cancelCtx context.Context) error) error {
-		s.setStep(step)
-		logger.Info(progress)
-		phaseCtx, stepSpan := trace.StartSpan(ctx, "beanjamin::step::"+spanName)
-		defer stepSpan.End()
-		return fn(phaseCtx, cancelCtx)
+	phasesOf := func(plan phasePlan) phaseRunner {
+		return func(step, spanName, detail string, fn func(ctx, cancelCtx context.Context) error) error {
+			s.setStep(step)
+			logger.Info(plan.progress(step, detail))
+			phaseCtx, stepSpan := trace.StartSpan(ctx, "beanjamin::step::"+spanName)
+			defer stepSpan.End()
+			return fn(phaseCtx, cancelCtx)
+		}
 	}
 
-	// Hot water brews no coffee: its own eight phases, under the same defers.
 	if !order.BrewsCoffee(drink) {
-		return s.prepareHotWater(ctx, cancelCtx, o, runPhase)
+		return s.prepareHotWater(ctx, cancelCtx, o, phasesOf(hotWaterPhases))
 	}
+	runPhase := phasesOf(drinkPhases)
 
 	beans := o.Beans
 	if beans == "" {
@@ -94,38 +78,25 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 	if beans != order.BeansRegular {
 		grindSpan += "_" + beans
 	}
-	// Grinding through releasing the locked portafilter is one chunk. The lock
-	// pivot is the wrist's biggest rotation of the cycle, and the configuration
-	// the arm reaches the group head in decides how much room it has, so the
-	// approaches are planned to leave it that room.
 	if err := s.inChunk("prepare portafilter", func() error {
-		if err := runPhase(stepGrinding, grindSpan, "step 1/9: grinding "+order.DrinkLabel("coffee", beans), grind); err != nil {
+		if err := runPhase(stepGrinding, grindSpan, "grinding "+order.DrinkLabel("coffee", beans), grind); err != nil {
 			return err
 		}
 		s.countUsage(ctx, order.DrinkLabel("grinder", beans), grindCounter(beans), 1)
-		if err := runPhase(stepTamping, "tamping", "step 2/9: tamping ground", s.tampGround); err != nil {
+		if err := runPhase(stepTamping, "tamping", "tamping ground", s.tampGround); err != nil {
 			return err
 		}
-		if err := runPhase(stepLockingPortafilter, "locking_portafilter", "step 3/9: locking portafilter", s.lockPortaFilter); err != nil {
+		if err := runPhase(stepLockingPortafilter, "locking_portafilter", "locking portafilter", s.lockPortaFilter); err != nil {
 			return err
 		}
-		return runPhase(stepReleasingFilter, "releasing_filter", "step 4/9: releasing filter", s.releaseFilter)
+		return runPhase(stepReleasingFilter, "releasing_filter", "releasing filter", s.releaseFilter)
 	}); err != nil {
 		return err
 	}
 
-	// The separate-buttons machine doses itself, leaving the arm free mid-pour.
-	// Put that idle time to use (brewAndPrep): an iced drink stages its glass, and
-	// an espresso or lungo lines the gripper up over the cup, so once the pour ends
-	// only the grasp is left — no plan-and-move to wait through. The toggle machine
-	// holds the switch throughout, so it stays sequential.
 	armFreeDuringPour := s.cfg.HasSeparateBrewButtons
 	cupApproached := false
 
-	// A delivery drink headed for the cart needs its slot found while the
-	// gripper is still empty, since the observe poses tilt the camera down at
-	// the cart. A hot drink does it during the pour instead of lining up over the
-	// cup; everything else does it just before the drink is grabbed.
 	toCart := o.Fulfillment == order.FulfillmentDelivery && s.deliverySlotsVision != nil
 	var cartSlot deliverySlot
 	cartSlotFound, cartLocated := false, false
@@ -144,11 +115,11 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		hotPrep = locateCart
 	}
 
-	brewProgress := fmt.Sprintf("step 6/9: brewing %s", drink)
+	brewDetail := "brewing " + drink
 	brewPhase := func(ctx, cancelCtx context.Context) error { return s.brew(ctx, cancelCtx, drink) }
 	if armFreeDuringPour {
 		if order.IsIced(drink) {
-			brewProgress += " while prepping the iced glass"
+			brewDetail += " while prepping the iced glass"
 		}
 		brewPhase = func(ctx, cancelCtx context.Context) error {
 			if err := s.brewAndPrep(ctx, cancelCtx, drink, hotPrep); err != nil {
@@ -158,18 +129,14 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 			return nil
 		}
 	}
-	// Placing the cup through the brew is one chunk. The cup is found by vision,
-	// so its pickup runs before anything is recorded; setting it under the
-	// machine and pressing the button are planned together.
-	placeStep, placeSpan, placeProgress, placeVessel := stepPlacingCup, "placing_cup", "step 5/9: placing cup", s.setCupForCoffee
+	placeStep, placeSpan, placeDetail, placeVessel := stepPlacingCup, "placing_cup", "placing cup", s.setCupForCoffee
 	if order.IsMug(drink) {
-		placeStep, placeSpan, placeProgress, placeVessel = stepPlacingMug, "placing_mug", "step 5/9: placing mug", s.setMugForCoffee
+		placeStep, placeSpan, placeDetail, placeVessel = stepPlacingMug, "placing_mug", "placing mug", s.setMugForCoffee
 	}
 	if err := s.inChunk("load cup and brew", func() error {
-		if err := runPhase(placeStep, placeSpan, placeProgress, placeVessel); err != nil {
+		if err := runPhase(placeStep, placeSpan, placeDetail, placeVessel); err != nil {
 			return err
 		}
-		// A vessel was pulled off the shelf; count it now so a later fault still credits real use.
 		cupLabel, cupKey := cupCounter(drink)
 		s.countUsage(ctx, cupLabel, cupKey, 1)
 		s.handOffEffect(func() {
@@ -177,7 +144,7 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 				logger.Warnf("failed to say almost-ready: %v", err)
 			}
 		})
-		if err := runPhase(stepBrewing, "brewing", brewProgress, brewPhase); err != nil {
+		if err := runPhase(stepBrewing, "brewing", brewDetail, brewPhase); err != nil {
 			return err
 		}
 		s.countUsage(ctx, "water", "water_used", waterDelta(drink))
@@ -189,8 +156,6 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 
 	var servedSlot int
 	inCart := false
-	// placeDrink grabs the filled drink and sets it down: in the docked cart for
-	// a delivery order when cart placement is configured, else on the shelf.
 	placeDrink := func(ctx, cancelCtx context.Context, grab grabDrink) (int, error) {
 		if toCart && !cartLocated {
 			if err := locateCart(ctx, cancelCtx); err != nil {
@@ -201,13 +166,9 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 			if err := grab(ctx, cancelCtx); err != nil {
 				return -1, err
 			}
-			// The cart learns the drink is in once the gripper has really let go of
-			// it, even if the retreat after fails.
 			tagID := cartSlot.tagID
 			placed, err := s.placeHeldInCart(ctx, cancelCtx, cartSlot, func() { s.delivery.markHandedOver(o.ID, tagID) })
 			if placed {
-				// Recorded before err is looked at: a fault after the release must
-				// not fail a drink that is already in the cart.
 				inCart = true
 				return cartSlot.tagID, err
 			}
@@ -221,33 +182,26 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 	serve := func(ctx, cancelCtx context.Context) (err error) {
 		switch {
 		case order.IsIced(drink) && armFreeDuringPour:
-			// Glass already iced and staged during the brew; finish the rest.
 			servedSlot, err = s.finishIced(ctx, cancelCtx, o.Milk, o.Spice, placeDrink)
 		case order.IsIced(drink):
 			servedSlot, err = s.serveIced(ctx, cancelCtx, o.Milk, o.Spice, placeDrink)
 		case order.IsMug(drink):
-			// Americano: top the lungo up at the hot water spout, then serve.
 			servedSlot, err = s.serveAmericano(ctx, cancelCtx, cupApproached, placeDrink, runPhase)
 		case cupApproached:
-			// Hot drink, gripper already poised over the cup: grasp it and serve it.
 			servedSlot, err = placeDrink(ctx, cancelCtx, s.graspBrewedCup)
 		default:
 			servedSlot, err = placeDrink(ctx, cancelCtx, s.grabBrewedCupFromMachine)
 		}
 		return err
 	}
-	serveProgress := "step 6b/9: serving cup"
+	serveDetail := "serving cup"
 	if order.IsMug(drink) {
-		serveProgress = "step 6b/9: serving mug"
+		serveDetail = "serving mug"
 	}
-	if err := runPhase(stepServing, "serving", serveProgress, serve); err != nil {
+	if err := runPhase(stepServing, "serving", serveDetail, serve); err != nil {
 		return err
 	}
-	// Record where the drink physically landed so a delivery order can report it
-	// as the pickup_position: a shelf slot, or the cart slot's tag id.
 	o.PickupPosition = servedSlot
-	// The serve is planned ahead of the arm, so the drink is only ready once the
-	// arm has set it down and backed off: handed off, not announced from here.
 	served, servedInCart := o, inCart
 	s.handOffEffect(func() {
 		if !servedInCart {
@@ -265,21 +219,19 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		}
 	})
 
-	// Retrieving the portafilter through the move home is one chunk, so the
-	// unlock pivot is planned to leave the arm room for the cleaning moves.
 	if err := s.inChunk("retrieve and clean portafilter", func() error {
-		if err := runPhase(stepGrabbingFilter, "grabbing_filter", "step 7/9: grabbing filter", s.grabFilter); err != nil {
+		if err := runPhase(stepGrabbingFilter, "grabbing_filter", "grabbing filter", s.grabFilter); err != nil {
 			return err
 		}
-		if err := runPhase(stepUnlockingPortafilter, "unlocking_portafilter", "step 8/9: unlocking portafilter", s.unlockPortaFilter); err != nil {
+		if err := runPhase(stepUnlockingPortafilter, "unlocking_portafilter", "unlocking portafilter", s.unlockPortaFilter); err != nil {
 			return err
 		}
-		if err := runPhase(stepCleaning, "cleaning", "post: cleaning portafilter", s.cleanPortafilter); err != nil {
+		if err := runPhase(stepCleaning, "cleaning", "cleaning portafilter", s.cleanPortafilter); err != nil {
 			return err
 		}
 		s.countUsage(ctx, "cleaner", "cleaner_pucks", 1)
 		s.setStep(stepFinishingUp)
-		logger.Infof("step 9/9: moving to home pose")
+		logger.Info(drinkPhases.progress(stepFinishingUp, "moving to home pose"))
 		return s.executeStep(ctx, cancelCtx, Step{PoseName: filterPoseHome, PoseSwitch: s.filterSw})
 	}); err != nil {
 		return err
@@ -289,13 +241,6 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 	return nil
 }
 
-// pauseOnFault pauses the queue after a genuine fault, so the next order waits
-// for the same by-hand recovery and proceed a cancel gets. The recorded state
-// cannot be trusted to show everything a fault left behind — a cup knocked over
-// or a half-finished pour is never modeled — so the operator looks before any
-// further order runs. The log names whatever mid-cycle state is recorded, since
-// that is what the operator has to put right. Must be called while holding the arm, like
-// strandedState.
 func (s *beanjaminCoffee) pauseOnFault(logger logging.Logger, fault error) {
 	s.lease.pause()
 	left := "no mid-cycle state recorded"
@@ -305,12 +250,6 @@ func (s *beanjaminCoffee) pauseOnFault(logger logging.Logger, fault error) {
 	logger.Errorf("order faulted (%v), %s — queue paused; %s", fault, left, recoverByHand)
 }
 
-// strandedState names the mid-cycle state still recorded for the machine: a
-// portafilter left in the group head or holding grounds, a filter frame locked
-// to world, an item modeled in the gripper, a glass staged as an obstacle, or a
-// fridge door modeled open. Empty means the recorded world is the one a brew
-// cycle starts from. The scene is owned by the arm holder, so the caller must
-// hold it.
 func (s *beanjaminCoffee) strandedState() []string {
 	var stranded []string
 	sc := s.scene()

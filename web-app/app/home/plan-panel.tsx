@@ -14,7 +14,6 @@ type PlanState =
   | { kind: "error"; message: string }
   | { kind: "ready"; files: PlanRequestFile[] };
 
-// Plans issued outside any brew step carry no step_ tag.
 const NO_STEP_LABEL = "Outside a step";
 
 const CHIP_BASE = "px-2.5 py-1 text-xs rounded-full border transition-colors";
@@ -26,7 +25,6 @@ function blockClass(file: PlanRequestFile, selected: boolean): string {
     : "bg-red-700 border-red-800 text-white hover:bg-red-800";
 }
 
-/** Groups plans into their step, in the order the steps first ran. */
 function lanesOf(files: PlanRequestFile[]): { step: string; plans: PlanRequestFile[] }[] {
   const lanes: { step: string; plans: PlanRequestFile[] }[] = [];
   for (const f of files) {
@@ -222,8 +220,6 @@ export function PlanPanel({
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
 
-  // Fetched when the section is first opened, not with the row: an order's
-  // plans are a separate query and most rows are opened to watch a clip.
   const toggle = () => {
     setOpen((o) => !o);
     if (open || state.kind !== "idle" || !viamClient) return;
@@ -257,8 +253,6 @@ export function PlanPanel({
     return true;
   });
 
-  // Picking a block narrows to its step and drops every other filter, so the
-  // row it points at is always one that is actually rendered.
   const pick = (file: PlanRequestFile) => {
     setStepFilter(file.step || NO_STEP_LABEL);
     setFailuresOnly(false);

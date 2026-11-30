@@ -2,7 +2,6 @@ package coffee
 
 import "testing"
 
-// A move runs at the speed it names: nothing is slowed by its shape alone.
 func TestBuildMoveOptions(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	if got := buildMoveOptions(nil); got != nil {
@@ -14,8 +13,6 @@ func TestBuildMoveOptions(t *testing.T) {
 	}
 }
 
-// Only the empty cup leaves its shelf at the arm default; the glass retreats
-// at the slow tier.
 func TestPickupRetreatSpeed(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	if got := s.cupPickupTarget().retreatSpeed; got != nil {
@@ -27,8 +24,6 @@ func TestPickupRetreatSpeed(t *testing.T) {
 	}
 }
 
-// The contact moves of the grind and the purge press something, so each names
-// the slow tier.
 func TestContactStepsAreSlow(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	for label, seq := range map[string][]Step{
@@ -43,8 +38,6 @@ func TestContactStepsAreSlow(t *testing.T) {
 	}
 }
 
-// The spillage-prevention tier follows the slow tier until it is configured on
-// its own, so the slow tier can be sped up without touching the carries.
 func TestSpillagePreventionMoveOptions(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -72,9 +65,6 @@ func TestSpillagePreventionMoveOptions(t *testing.T) {
 	}
 }
 
-// Once the grinder has dispensed, the filter holds loose grounds: the circle
-// under the chute and the retreat from it run at the spillage-prevention tier,
-// while the empty filter's moves in stay at the slow tier.
 func TestGrindStepsSpeeds(t *testing.T) {
 	s, _ := newTestCoffee(t, &Config{SlowMovementAccDegsPerSec2: 150, SpillagePreventionAccDegsPerSec2: 25})
 	slow, spill := *s.slowMoveOptions(), *s.spillagePreventionMoveOptions()

@@ -21,7 +21,6 @@ import (
 	"beanjamin/coffee/report"
 )
 
-// Model is the full model triplet for this service.
 var Model = resource.NewModel("viam", "beanjamin", "crm")
 
 func init() {
@@ -32,7 +31,6 @@ func init() {
 	)
 }
 
-// Config is the attribute set of the viam:beanjamin:crm service.
 type Config struct {
 	// DataDir holds the ledger file. It must survive module upgrades, since it
 	// is the only record of everyone's points.
@@ -48,7 +46,6 @@ type Config struct {
 	RewardsRecapHeader string `json:"rewards_recap_header,omitempty"`
 }
 
-// defaultRewardsRecapHeader heads the recap when rewards_recap_header is unset.
 const defaultRewardsRecapHeader = "Rewards status"
 
 func (cfg *Config) rewardsRecapHeader() string {
@@ -74,20 +71,17 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	return nil, optDeps, nil
 }
 
-// notifySlackTimeout caps one Slack send, which runs detached from the command.
 const notifySlackTimeout = 10 * time.Second
 
 type crm struct {
 	resource.AlwaysRebuild
 	resource.TriviallyCloseable
 
-	name   resource.Name
-	logger logging.Logger
-	store  *Store
-	slack  *report.Notifier // nil when slack_notifier_name is unset
-	// rewardsURL is the ordering app's rewards page, linked from the recap.
-	rewardsURL string
-	// recapHeader heads the rewards recap.
+	name        resource.Name
+	logger      logging.Logger
+	store       *Store
+	slack       *report.Notifier
+	rewardsURL  string
 	recapHeader string
 }
 
@@ -105,9 +99,6 @@ func newCRM(ctx context.Context, deps resource.Dependencies, rawConf resource.Co
 		return nil, err
 	}
 
-	// A missing notifier costs only the announcement, so it must not take the
-	// ledger down with it. It is an optional dependency, so the service is
-	// rebuilt with it once it comes up.
 	var slack *report.Notifier
 	if conf.SlackNotifierName != "" {
 		if svc, err := generic.FromProvider(deps, conf.SlackNotifierName); err != nil {
@@ -165,8 +156,6 @@ func (c *crm) DoCommand(ctx context.Context, cmd map[string]any) (map[string]any
 	return res, err
 }
 
-// getRewards answers get_rewards: every reward's progress, plus the account of
-// the email passed as {"email": ...}. true alone returns just the rewards.
 func (c *crm) getRewards(raw any) (map[string]any, error) {
 	out := map[string]any{"rewards": rewardMaps(c.store.Rewards())}
 	switch v := raw.(type) {
@@ -224,17 +213,11 @@ func (c *crm) contributePoints(raw any) (map[string]any, error) {
 	}, nil
 }
 
-// creditRequest is one decoded credit_points entry.
 type creditRequest struct {
 	email, reason, orderID string
 	points                 int
 }
 
-// creditPoints answers credit_points. It takes {"email", "points", "reason"?,
-// "order_id"?} or a list of them: the coffee service sends one per completed
-// drink, and operators send lists to backfill past orders. Every entry is
-// checked before any is applied, so a typo in a backfill doesn't leave it half
-// done; entries naming an order that was already credited are skipped.
 func (c *crm) creditPoints(raw any) (map[string]any, error) {
 	var entries []any
 	single := false
@@ -303,8 +286,6 @@ func (c *crm) creditPoints(raw any) (map[string]any, error) {
 	}, nil
 }
 
-// listAccounts answers list_accounts: true, with every account by balance,
-// largest first.
 func (c *crm) listAccounts(raw any) (map[string]any, error) {
 	if v, ok := raw.(bool); !ok || !v {
 		return nil, fmt.Errorf("list_accounts must be true, got %v", raw)
@@ -317,8 +298,6 @@ func (c *crm) listAccounts(raw any) (map[string]any, error) {
 	return map[string]any{"accounts": out}, nil
 }
 
-// notifyRewardFunded posts the unlocked reward to Slack, detached from the
-// command so a slow Slack call can't hold up the contributor's page.
 func (c *crm) notifyRewardFunded(r RewardStatus) {
 	c.logger.Infof("reward %q is fully funded", r.ID)
 	if c.slack == nil {
@@ -334,14 +313,11 @@ func (c *crm) notifyRewardFunded(r RewardStatus) {
 	}()
 }
 
-// rewardFundedText is the plain-text fallback Slack shows in notifications.
 func rewardFundedText(r RewardStatus) string {
 	return fmt.Sprintf("Reward unlocked: %s (%d points from %d contributor%s)",
 		r.Name, r.Contributed, len(r.Contributors), plural(len(r.Contributors)))
 }
 
-// rewardFundedBlocks is the Slack layout: a heading, the reward's description
-// when it has one, and every contributor with their points.
 func rewardFundedBlocks(r RewardStatus) []any {
 	section := func(text string) map[string]any {
 		return map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}}
@@ -412,7 +388,6 @@ func rewardMaps(rs []RewardStatus) []any {
 	return out
 }
 
-// stringArg reads a string field of a command argument.
 func stringArg(args map[string]any, cmd, key string, required bool) (string, error) {
 	v, ok := args[key]
 	if !ok {

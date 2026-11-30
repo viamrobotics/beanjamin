@@ -77,9 +77,6 @@ function Bar({
   );
 }
 
-// One bar per incident, its height the drinks served since the previous one,
-// then a green bar for the streak still running. Taller bars over time is the
-// trend the metric is meant to show.
 function IncidentBars({ r }: { r: MachineReliability }) {
   const max = Math.max(
     1,
@@ -89,7 +86,6 @@ function IncidentBars({ r }: { r: MachineReliability }) {
   const first = r.incidents[0];
   return (
     <div>
-      {/* Room above the tallest bar for its label. */}
       <div
         className="flex items-end gap-1 border-b border-neutral-300"
         style={{ height: BAR_AREA_HEIGHT + 24 }}

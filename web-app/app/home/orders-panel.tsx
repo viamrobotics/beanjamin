@@ -17,8 +17,6 @@ import { OrderIdCell } from "./order-id-cell";
 import { PlanPanel } from "./plan-panel";
 import { beansLabel, drinkLabel, orderParts } from "../order/drinks";
 
-// Display order, which is not sort order: the identity columns (when, which
-// order, which machine) lead, then the drink, then how it went.
 const ORDER_COLUMNS = [
   { key: "time", label: "Time", sort: "time", defaultDir: "desc" },
   { key: "orderId", label: "Order ID" },
@@ -68,10 +66,6 @@ function StatusCell({ order }: { order: OrderRecord }) {
   );
 }
 
-/**
- * The whole row toggles the clips, so a control inside it that does the same
- * thing has to stop the click or the two fire and cancel out.
- */
 function stopAnd(fn: () => void) {
   return (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -88,7 +82,6 @@ function VideoCell({
 }: {
   order: OrderRecord;
   count: number | undefined;
-  /** When the clip count was taken — the reference point for "still syncing". */
   countedAt: number;
   isExpanded: boolean;
   onToggle: () => void;
@@ -145,12 +138,9 @@ function VideoExpansion({
   expectedCount,
 }: {
   entry: VideoEntry | undefined;
-  /** Known before the URLs are fetched, so the skeleton is the right size. */
   expectedCount: number;
 }) {
   if (!entry || entry.state === "loading") {
-    // Sized to the clips that are coming: the row opens at its final height
-    // instead of starting one line tall and jumping when they resolve.
     return (
       <div className="flex flex-wrap gap-3">
         {Array.from({ length: Math.max(1, expectedCount) }, (_, i) => (
@@ -175,8 +165,6 @@ function VideoExpansion({
           key={item.id}
           controls
           src={item.url}
-          // One camera per clip: side by side is how you compare them. The
-          // aspect box holds its place before metadata loads.
           className="flex-1 basis-64 min-w-0 aspect-video rounded-md border border-neutral-200 bg-neutral-900"
         />
       ))}
@@ -208,9 +196,6 @@ function OrderTable({
 
   const sorted = [...orders].sort((a, b) => compareOrders(a, b, sort));
 
-  // Now that the page scrolls rather than the table, a row opened near the
-  // fold would put its clips below it. "nearest" is deliberate: a row already
-  // fully visible doesn't move.
   const expandedRowRef = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
     if (!expandedOrder) return;
@@ -254,10 +239,6 @@ function OrderTable({
 
   return (
     <>
-      {/* The page scrolls, not this box: an expanded row carries three clips
-          and a plan panel, and nesting that inside its own scroller meant the
-          row and the list fought over the same few hundred pixels. The header
-          still sticks, now to the viewport. */}
       <div className="rounded-md border border-neutral-200 bg-white">
         <table className="w-full border-collapse text-sm">
           <thead>
@@ -392,7 +373,6 @@ function OrderTable({
   );
 }
 
-/** One line of context above the table: totals, and what went wrong. */
 function summarize(orders: OrderRecord[]): string {
   const failed = orders.filter((o) => !o.ok && !o.cancelled).length;
   const cancelled = orders.filter((o) => o.cancelled).length;
@@ -418,9 +398,6 @@ export function OrdersPanel({
   machineNameById: Map<string, string>;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
-  // `at` is captured with the counts so a row can tell a clip that has not
-  // synced yet from one that will never arrive, without reading the clock
-  // during render.
   const [videoCounts, setVideoCounts] = useState<{
     counts: Map<string, number>;
     at: number;
@@ -449,10 +426,6 @@ export function OrdersPanel({
     };
   }, [orders, viamClient]);
 
-  // Scrolls once on mount (loading indicator visible) and once more when
-  // content fully loads. `[ready]` fires on initial mount + ready flip.
-  // The today panel is open before the user asks for anything, so scrolling
-  // to it would drag the page down on every load.
   const autoScroll = panel.kind !== "today";
   useEffect(() => {
     if (!autoScroll) return;

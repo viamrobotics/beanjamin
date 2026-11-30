@@ -15,8 +15,6 @@ import (
 	"beanjamin/coffee/report"
 )
 
-// newSlackTestCoffee wires a coffee service to a fake Slack service that hands
-// every DoCommand payload to the returned channel.
 func newSlackTestCoffee(t *testing.T) (*beanjaminCoffee, <-chan map[string]any) {
 	t.Helper()
 	sent := make(chan map[string]any, 1)
@@ -46,7 +44,6 @@ func awaitSlack(t *testing.T, sent <-chan map[string]any) map[string]any {
 	}
 }
 
-// The failure alert's DoCommand payload is exactly command, text, and blocks.
 func TestNotifyOrderFailureSlackPayload(t *testing.T) {
 	s, sent := newSlackTestCoffee(t)
 	started := time.Date(2026, 6, 4, 12, 0, 0, 0, time.UTC)
@@ -71,7 +68,6 @@ func TestNotifyOrderFailureSlackPayload(t *testing.T) {
 	}
 }
 
-// The keep-alive notice is plain text: the payload carries no blocks key.
 func TestNotifyKeepAliveFailureSlackPayload(t *testing.T) {
 	s, sent := newSlackTestCoffee(t)
 

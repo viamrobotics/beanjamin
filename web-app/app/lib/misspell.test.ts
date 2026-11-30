@@ -89,9 +89,6 @@ test("preserves the input's capitalization style", () => {
   }
 });
 
-// Guards the runtime harvest in misspell.ts: if an obscenity upgrade changes
-// the phrase-metadata shape, the substring layer would silently empty out
-// instead of failing.
 test("harvests a usable wordlist from the obscenity dataset", () => {
   assert.ok(
     profanityWords.length > 20,
@@ -101,7 +98,6 @@ test("harvests a usable wordlist from the obscenity dataset", () => {
 });
 
 test("does not introduce profanity that wasn't in the name", () => {
-  // Names chosen to sit one mutation away from something unfortunate.
   const risky = [
     ...NAMES,
     "Fiona",

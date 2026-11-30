@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import {
   formatCapture,
   manifestAge,
+  selectManifest,
   type FrameGroup,
   type MachineManifest,
   type PoseValue,
@@ -56,16 +57,8 @@ function CopyButton({
   );
 }
 
-// --- live frame readout ---
-
 type LiveFrames = Record<string, PoseValue | undefined>;
 
-/**
- * Polls where the machine currently believes each frame is. This is the number
- * an operator is actually after: jog the arm, read the frame, paste it into one
- * of the poses listed below — the loop that otherwise runs through
- * `viam robot part motion get-pose` and a manual transcription.
- */
 function useLiveFrames(
   partId: string,
   frames: string[],
@@ -79,8 +72,6 @@ function useLiveFrames(
     let cancelled = false;
 
     const read = async () => {
-      // Each read is one RPC per frame against a real robot. An operator page
-      // left open in a background tab would otherwise poll it forever.
       if (document.hidden) return;
 
       const results = await Promise.all(
@@ -88,7 +79,6 @@ function useLiveFrames(
           try {
             return { frame, pose: await getFramePose(conn, frame) };
           } catch (e) {
-            // One unresolvable frame shouldn't blank the others.
             return { frame, err: e instanceof Error ? e.message : String(e) };
           }
         }),
@@ -96,15 +86,12 @@ function useLiveFrames(
       if (cancelled) return;
 
       setPoses(Object.fromEntries(results.map((r) => [r.frame, r.pose])));
-      // First failure in frame order, so the message doesn't depend on which
-      // request happened to settle last.
       const failed = results.find((r) => r.err);
       setError(failed ? `${failed.frame}: ${failed.err}` : null);
     };
 
     read();
     const timer = setInterval(read, LIVE_POLL_MS);
-    // Refresh on return rather than making the operator wait out a tick.
     const onVisible = () => {
       if (!document.hidden) read();
     };
@@ -115,7 +102,6 @@ function useLiveFrames(
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-    // frames must be referentially stable — MachineView memoizes it.
   }, [conn, frames]);
 
   return { poses, error: connError ?? error };
@@ -141,13 +127,9 @@ function LiveFrameBar({
           <span className="ml-auto text-[11px] text-red-300">{error}</span>
         )}
       </header>
-      {/* Side by side: the full JSON is tall, and pushing the pose lists off
-          screen would separate the reading from the names it pastes into. */}
       <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
         {frames.map((frame) => {
           const pose = poses[frame];
-          // One string for both the preview and the clipboard, so what you read
-          // is exactly what you paste.
           const json = pose && JSON.stringify(pose, null, 2);
           return (
             <div key={frame}>
@@ -180,17 +162,12 @@ function LiveFrameBar({
   );
 }
 
-// --- staleness ---
-
 const AGE_STYLE = {
   warn: "border-amber-300 bg-amber-50 text-amber-900",
   stale: "border-red-300 bg-red-50 text-red-800",
 } as const;
 
 function StalenessBanner({ generatedAt }: { generatedAt: string }) {
-  // Safe to read the clock during render: this view sits behind the
-  // useSearchParams Suspense boundary in page.tsx, so the static export never
-  // prerenders it and there is no server output to mismatch against.
   const age = manifestAge(generatedAt);
 
   return (
@@ -210,8 +187,6 @@ function StalenessBanner({ generatedAt }: { generatedAt: string }) {
     </div>
   );
 }
-
-// --- pose lists ---
 
 function FrameCard({ group }: { group: FrameGroup }) {
   return (
@@ -264,7 +239,6 @@ function FrameCard({ group }: { group: FrameGroup }) {
 }
 
 function MachineView({ manifest }: { manifest: MachineManifest }) {
-  // One readout per distinct frame the machine's switches move.
   const frames = useMemo(
     () => [...new Set(manifest.frames.map((f) => f.frame))],
     [manifest],
@@ -283,15 +257,8 @@ function MachineView({ manifest }: { manifest: MachineManifest }) {
 }
 
 export function Calibrate() {
-  // Keyed on partId, not name: it's what the fleet dashboard already has for
-  // each row, and it can't collide the way a machine name can.
   const requested = useSearchParams().get("partId");
-  // Only fall back to the first machine when no machine was asked for. A
-  // requested-but-missing partId must say so: quietly showing another
-  // machine's poses is how someone calibrates the wrong robot.
-  const manifest = requested
-    ? MANIFEST.find((m) => m.partId === requested)
-    : MANIFEST[0];
+  const manifest = selectManifest(MANIFEST, requested);
 
   if (!manifest) {
     return (

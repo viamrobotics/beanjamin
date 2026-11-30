@@ -18,10 +18,6 @@ func almostEqual(a, b, tol float64) bool {
 	return math.Abs(a-b) <= tol
 }
 
-// newTestService builds a dialControlMotion with the maps initialized and a
-// test logger, but no arm — enough to exercise every routine that doesn't call
-// the hardware (handleDialMove, accelMultiplier, advanceSmoothedCounts, the
-// axis-mode commands).
 func newTestService(t *testing.T, cfg *Config) *dialControlMotion {
 	t.Helper()
 	if cfg == nil {
@@ -70,9 +66,6 @@ func TestConfigMaxPositionAndDrainInterval(t *testing.T) {
 	}
 }
 
-// TestConfigAccelResolution covers the three-way resolution shared by
-// accelThresholdCount/MaxMultiplier/Exponent: rotation axes prefer their
-// rotation override, else the translation value, else the default.
 func TestConfigAccelResolution(t *testing.T) {
 	tests := []struct {
 		name             string
@@ -124,8 +117,6 @@ func TestConfigAccelResolution(t *testing.T) {
 	}
 }
 
-// TestConfigAccelSmoothingAlpha covers the (0,1] range guard: out-of-range
-// values fall through to the next source rather than being used.
 func TestConfigAccelSmoothingAlpha(t *testing.T) {
 	tests := []struct {
 		name string
@@ -167,7 +158,6 @@ func TestConfigMoveMMAndDeg(t *testing.T) {
 			t.Errorf("moveDeg(%q) = %v, want %v", axis, got, want)
 		}
 	}
-	// Unset fields fall back to the defaults.
 	if got := (&Config{}).moveMM("x"); got != defaultMoveMM {
 		t.Errorf("default moveMM(x) = %v, want %v", got, defaultMoveMM)
 	}
@@ -211,21 +201,19 @@ func TestToFloat64(t *testing.T) {
 	}
 }
 
-// TestAccelMultiplier exercises the clamp((smoothed/threshold)^exp, 1, max)
-// curve with the default translation config (thr=1, exp=1.5, max=10).
 func TestAccelMultiplier(t *testing.T) {
 	s := newTestService(t, &Config{})
 	tests := []struct {
 		smoothed float64
 		want     float64
 	}{
-		{0, 1},                // below threshold pins to 1
-		{0.5, 1},              // still below
-		{1, 1},                // exactly at threshold
-		{2, math.Pow(2, 1.5)}, // ~2.828
-		{4, 8},                // 4^1.5 = 8
-		{9, 10},               // 27 capped at max
-		{1000, 10},            // far past, capped
+		{0, 1},
+		{0.5, 1},
+		{1, 1},
+		{2, math.Pow(2, 1.5)},
+		{4, 8},
+		{9, 10},
+		{1000, 10},
 	}
 	for _, tt := range tests {
 		if got := s.accelMultiplier(tt.smoothed, "x"); !almostEqual(got, tt.want, 1e-6) {
@@ -233,7 +221,6 @@ func TestAccelMultiplier(t *testing.T) {
 		}
 	}
 
-	// A rotation override caps rotation axes independently.
 	sr := newTestService(t, &Config{AccelRotationMaxMultiplier: 3})
 	if got := sr.accelMultiplier(1000, "rx"); got != 3 {
 		t.Errorf("rotation accelMultiplier cap = %v, want 3", got)
@@ -243,30 +230,24 @@ func TestAccelMultiplier(t *testing.T) {
 	}
 }
 
-// TestAdvanceSmoothedCounts covers the EWMA ramp on active axes, decay on
-// quiet axes, and pruning of tiny residuals. Alpha defaults to 0.4.
 func TestAdvanceSmoothedCounts(t *testing.T) {
 	s := newTestService(t, &Config{})
 
-	// Ramp: first window with count 5 -> 0.4*5 + 0.6*0 = 2.0.
 	s.advanceSmoothedCounts(map[string]int{"x": 5})
 	if got := s.smoothedCounts["x"]; !almostEqual(got, 2.0, floatTol) {
 		t.Fatalf("after 1 window smoothed[x] = %v, want 2.0", got)
 	}
-	// Second window, still count 5 -> 0.4*5 + 0.6*2.0 = 3.2 (ramps toward 5).
 	s.advanceSmoothedCounts(map[string]int{"x": 5})
 	if got := s.smoothedCounts["x"]; !almostEqual(got, 3.2, floatTol) {
 		t.Fatalf("after 2 windows smoothed[x] = %v, want 3.2", got)
 	}
-	// Quiet window: x decays by (1-alpha) -> 0.6*3.2 = 1.92.
 	s.advanceSmoothedCounts(map[string]int{})
 	if got := s.smoothedCounts["x"]; !almostEqual(got, 1.92, floatTol) {
 		t.Fatalf("after decay smoothed[x] = %v, want 1.92", got)
 	}
 
-	// Pruning: a residual that decays below 0.05 is deleted entirely.
-	s.smoothedCounts["y"] = 0.08 // -> 0.6*0.08 = 0.048 < 0.05
-	s.smoothedCounts["z"] = 0.1  // -> 0.6*0.1  = 0.06  >= 0.05, kept
+	s.smoothedCounts["y"] = 0.08
+	s.smoothedCounts["z"] = 0.1
 	s.advanceSmoothedCounts(map[string]int{})
 	if _, ok := s.smoothedCounts["y"]; ok {
 		t.Errorf("smoothed[y] = %v, want pruned (absent)", s.smoothedCounts["y"])
@@ -292,7 +273,7 @@ func TestHandleDialMove_InitializesOnFirstReading(t *testing.T) {
 
 func TestHandleDialMove_IncrementAndDecrement(t *testing.T) {
 	s := newTestService(t, &Config{})
-	if _, err := s.handleDialMove("x", 50.0); err != nil { // init
+	if _, err := s.handleDialMove("x", 50.0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -307,7 +288,6 @@ func TestHandleDialMove_IncrementAndDecrement(t *testing.T) {
 		t.Errorf("pending after +1 = %v, want %v", got, defaultMoveMM)
 	}
 
-	// A second detent in the same direction accumulates.
 	if _, err := s.handleDialMove("x", 52.0); err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +295,6 @@ func TestHandleDialMove_IncrementAndDecrement(t *testing.T) {
 		t.Errorf("pending after +2 = %v, want %v", got, 2*defaultMoveMM)
 	}
 
-	// Reverse direction yields a negative step.
 	res, err = s.handleDialMove("x", 51.0)
 	if err != nil {
 		t.Fatal(err)
@@ -327,10 +306,10 @@ func TestHandleDialMove_IncrementAndDecrement(t *testing.T) {
 
 func TestHandleDialMove_NoChangeAwayFromBoundary(t *testing.T) {
 	s := newTestService(t, &Config{})
-	if _, err := s.handleDialMove("x", 50.0); err != nil { // init
+	if _, err := s.handleDialMove("x", 50.0); err != nil {
 		t.Fatal(err)
 	}
-	res, err := s.handleDialMove("x", 50.0) // same value, no prior direction
+	res, err := s.handleDialMove("x", 50.0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,11 +321,7 @@ func TestHandleDialMove_NoChangeAwayFromBoundary(t *testing.T) {
 	}
 }
 
-// TestHandleDialMove_Rollover verifies the wrap correction: a raw jump larger
-// than half the range is reinterpreted as a short move across the 0/max seam.
 func TestHandleDialMove_Rollover(t *testing.T) {
-	// maxPos=100. 98 -> 1 is a raw delta of -97; corrected to +4 (wrapped up
-	// past the max), so direction is positive and the detent count is 4.
 	s := newTestService(t, &Config{})
 	if _, err := s.handleDialMove("x", 98.0); err != nil {
 		t.Fatal(err)
@@ -362,7 +337,6 @@ func TestHandleDialMove_Rollover(t *testing.T) {
 		t.Errorf("rollover detent count = %v, want 4", got)
 	}
 
-	// The mirror case: 2 -> 99 is raw +97, corrected to -4 (wrapped down).
 	s2 := newTestService(t, &Config{})
 	if _, err := s2.handleDialMove("x", 2.0); err != nil {
 		t.Fatal(err)
@@ -376,18 +350,15 @@ func TestHandleDialMove_Rollover(t *testing.T) {
 	}
 }
 
-// TestHandleDialMove_SaturationAtMax verifies that holding the dial against the
-// upper limit (Stream Deck retransmits maxPos) keeps synthesizing detents in
-// the last direction instead of stalling.
 func TestHandleDialMove_SaturationAtMax(t *testing.T) {
 	s := newTestService(t, &Config{})
-	if _, err := s.handleDialMove("x", 99.0); err != nil { // init
+	if _, err := s.handleDialMove("x", 99.0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handleDialMove("x", 100.0); err != nil { // move to max, direction +1
+	if _, err := s.handleDialMove("x", 100.0); err != nil {
 		t.Fatal(err)
 	}
-	res, err := s.handleDialMove("x", 100.0) // held at max, same value
+	res, err := s.handleDialMove("x", 100.0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +370,7 @@ func TestHandleDialMove_SaturationAtMax(t *testing.T) {
 func TestHandleDialMove_RotationModeRoutesAxis(t *testing.T) {
 	s := newTestService(t, &Config{})
 	s.axisMode = axisModeRotation
-	res, err := s.handleDialMove("x", 50.0) // should be routed to rx
+	res, err := s.handleDialMove("x", 50.0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,18 +386,15 @@ func TestHandleDialMove_InvalidValue(t *testing.T) {
 	}
 }
 
-// TestHandleDialMove_ZeroBoundaryBounce covers the case where the dial sits at
-// the lower limit and Stream Deck reports it bouncing back up: motion continues
-// in the last (downward) direction rather than reversing.
 func TestHandleDialMove_ZeroBoundaryBounce(t *testing.T) {
 	s := newTestService(t, &Config{})
-	if _, err := s.handleDialMove("x", 1.0); err != nil { // init at 1
+	if _, err := s.handleDialMove("x", 1.0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handleDialMove("x", 0.0); err != nil { // down to 0, direction -1
+	if _, err := s.handleDialMove("x", 0.0); err != nil {
 		t.Fatal(err)
 	}
-	res, err := s.handleDialMove("x", 1.0) // bounces back to 1 while pinned at floor
+	res, err := s.handleDialMove("x", 1.0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +429,6 @@ func TestRotatePose_NinetyDegreesAboutX(t *testing.T) {
 	if !almostEqual(aa.Theta, math.Pi/2, 1e-6) {
 		t.Errorf("rotation angle = %.6f rad, want %.6f (90°)", aa.Theta, math.Pi/2)
 	}
-	// Axis should be +X.
 	if !almostEqual(aa.RX, 1, 1e-6) || !almostEqual(aa.RY, 0, 1e-6) || !almostEqual(aa.RZ, 0, 1e-6) {
 		t.Errorf("rotation axis = (%.4f, %.4f, %.4f), want (1, 0, 0)", aa.RX, aa.RY, aa.RZ)
 	}
@@ -481,7 +448,6 @@ func TestRotatePose_ZeroDegreesIsIdentity(t *testing.T) {
 func TestAxisModeCommands(t *testing.T) {
 	s := newTestService(t, &Config{})
 
-	// toggle flips translation -> rotation -> translation.
 	res, _ := s.toggleAxisMode()
 	if res["axis_mode"] != axisModeRotation {
 		t.Errorf("after 1st toggle = %v, want rotation", res["axis_mode"])
@@ -491,7 +457,6 @@ func TestAxisModeCommands(t *testing.T) {
 		t.Errorf("after 2nd toggle = %v, want translation", res["axis_mode"])
 	}
 
-	// set accepts the two valid modes and rejects anything else.
 	if _, err := s.setAxisMode(axisModeRotation); err != nil {
 		t.Errorf("setAxisMode(rotation) unexpected error: %v", err)
 	}
@@ -506,9 +471,6 @@ func TestAxisModeCommands(t *testing.T) {
 	}
 }
 
-// TestDoCommand covers the command dispatch: the removed-flag error, the three
-// axis-mode commands, a dial move, and the unknown-command fallthrough. None of
-// these paths touch the arm.
 func TestDoCommand(t *testing.T) {
 	ctx := context.Background()
 
@@ -542,10 +504,6 @@ func TestDoCommand(t *testing.T) {
 	}
 }
 
-// TestFlushMoves_Translation checks that accumulated translation deltas are
-// scaled by their per-axis multiplier and applied to the arm's current point.
-// The "orientation" axis moves along the current orientation vector (+Z for an
-// identity pose).
 func TestFlushMoves_Translation(t *testing.T) {
 	s := newTestService(t, &Config{})
 	start := spatialmath.NewPose(r3.Vector{X: 10, Y: 20, Z: 30}, &spatialmath.R4AA{Theta: 0, RX: 1})
@@ -561,7 +519,6 @@ func TestFlushMoves_Translation(t *testing.T) {
 		},
 	}
 
-	// x: +2 × 3 = +6; orientation: +5 along +Z; y untouched.
 	err := s.flushMoves(
 		map[string]float64{"x": 2, "orientation": 5},
 		map[string]float64{"x": 3},
@@ -584,8 +541,6 @@ func TestFlushMoves_Translation(t *testing.T) {
 	}
 }
 
-// TestFlushMoves_Rotation checks that a rotation-axis delta is composed onto the
-// orientation while the position pivots in place.
 func TestFlushMoves_Rotation(t *testing.T) {
 	s := newTestService(t, &Config{})
 	start := spatialmath.NewPose(r3.Vector{X: 1, Y: 2, Z: 3}, &spatialmath.R4AA{Theta: 0, RX: 1})
@@ -627,9 +582,6 @@ func TestFlushMoves_EndPositionError(t *testing.T) {
 	}
 }
 
-// TestLifecycle covers the resource-contract methods: Name returns the stored
-// name, Status is an empty map, and Close cancels the context the drain loop
-// selects on.
 func TestLifecycle(t *testing.T) {
 	s := newTestService(t, &Config{})
 	ctx, cancel := context.WithCancel(context.Background())

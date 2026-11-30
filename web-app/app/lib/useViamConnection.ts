@@ -7,8 +7,6 @@ import {
 } from "./connectionManager";
 
 const HEARTBEAT_INTERVAL_MS = 3000;
-// Shorter than the interval so a stuck ping on a zombie channel can't block
-// the next one and is treated as a heartbeat failure.
 const HEARTBEAT_TIMEOUT_MS = 2500;
 
 export function useViamConnection(partId: string) {
@@ -22,9 +20,6 @@ export function useViamConnection(partId: string) {
     let dialInFlight = false;
     let pingInFlight = false;
 
-    // Only path to a fresh client. Idempotent via dialInFlight: concurrent
-    // callers don't stack dials. setError fires only on the first-ever attempt
-    // (no previous client) so transient reconnect failures don't stomp the UI.
     async function dial(reason: string) {
       if (cancelled || dialInFlight) return;
       dialInFlight = true;
@@ -42,7 +37,6 @@ export function useViamConnection(partId: string) {
         setConnected(true);
         setError(null);
         console.log("[app] connected to Viam");
-        // Tear down the old zombie client now that the fresh one is live.
         if (previous) disconnectQuietly(previous);
       } catch (err) {
         if (cancelled) return;
@@ -61,7 +55,6 @@ export function useViamConnection(partId: string) {
       if (cancelled || dialInFlight || pingInFlight) return;
       const current = connRef.current;
       if (!current) return;
-      // Dev-mode mock returns `{} as RobotClient` which has no real methods.
       if (current.isDev) return;
       pingInFlight = true;
       try {
@@ -76,8 +69,6 @@ export function useViamConnection(partId: string) {
         if (cancelled) return;
         console.log("[app] heartbeat failed:", err);
         setConnected(false);
-        // Re-dial gets a fresh client; the old zombie is torn down once the
-        // new one is live (see dial()).
         if (navigator.onLine) void dial("heartbeat failed");
       } finally {
         pingInFlight = false;

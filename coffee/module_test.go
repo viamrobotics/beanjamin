@@ -9,10 +9,6 @@ import (
 	"go.viam.com/rdk/services/vision"
 )
 
-// validBaseConfig returns a Config with every always-required field populated to
-// a valid (zero-value) entry. Cup pickup is always vision-driven, so the
-// cup-vision fields are part of the baseline; success-path tests can flip a
-// single field to exercise that branch alone.
 func validBaseConfig() *Config {
 	return &Config{
 		PoseSwitcherName:                  "filter-switch",
@@ -32,10 +28,6 @@ func validBaseConfig() *Config {
 	}
 }
 
-// validCanServeIcedConfig returns a Config with every field required by Validate
-// when CanServeIced=true populated to a valid entry. Iced coffee also fetches a
-// glass via vision, so it adds the ice + glass-vision fields on top of the base
-// config.
 func validCanServeIcedConfig() *Config {
 	cfg := validBaseConfig()
 	cfg.CanServeIced = true
@@ -51,10 +43,6 @@ func validCanServeIcedConfig() *Config {
 	return cfg
 }
 
-// validCanServeIcedLatteConfig returns a Config with every field required by
-// Validate when CanServeIcedLatte=true populated to a valid entry. The milk path
-// is the iced flow plus a fridge trip, so it builds on the iced config and adds
-// the milk-vision fields and the door grasp offset.
 func validCanServeIcedLatteConfig() *Config {
 	cfg := validCanServeIcedConfig()
 	cfg.CanServeIcedLatte = true
@@ -98,8 +86,6 @@ func TestValidate_BeanOptions(t *testing.T) {
 	}
 }
 
-// The deprecated can_serve_decaf still validates and stands for a decaf entry
-// in bean_options, so the fleet fragment can move over after the module ships.
 func TestCanServeDecafReadsAsDecafBeans(t *testing.T) {
 	cfg := validBaseConfig()
 	cfg.CanServeDecaf = true
@@ -109,7 +95,6 @@ func TestCanServeDecafReadsAsDecafBeans(t *testing.T) {
 	if got := cfg.beanNames(); !slices.Equal(got, []string{"decaf"}) {
 		t.Errorf("beanNames = %v, want [decaf]", got)
 	}
-	// Alongside bean_options it adds decaf once, after the listed beans.
 	cfg.BeanOptions = []BeanOption{{Name: "light_roast"}}
 	if got := cfg.beanNames(); !slices.Equal(got, []string{"light_roast", "decaf"}) {
 		t.Errorf("beanNames = %v, want [light_roast decaf]", got)
@@ -118,7 +103,6 @@ func TestCanServeDecafReadsAsDecafBeans(t *testing.T) {
 	if got := cfg.beanNames(); !slices.Equal(got, []string{"decaf"}) {
 		t.Errorf("beanNames = %v, want decaf once", got)
 	}
-	// And the machine serves decaf orders and requires the decaf grinder poses.
 	s := &beanjaminCoffee{cfg: &Config{CanServeDecaf: true}}
 	if _, err := s.menu().ResolveBeans("decaf"); err != nil {
 		t.Errorf("decaf should be orderable under can_serve_decaf: %v", err)
@@ -245,8 +229,6 @@ func TestValidate_RejectsNonPositiveCupHeight(t *testing.T) {
 	}
 }
 
-// Glass dimensions are only required — and only checked — when the machine can
-// serve iced drinks, since that is the only flow that picks up a glass.
 func TestValidate_IgnoresGlassDimensionsWhenNotServingIced(t *testing.T) {
 	cfg := validBaseConfig()
 	cfg.GlassDimensions = nil
@@ -280,8 +262,6 @@ func TestValidate_CanServeIcedLatte_Valid(t *testing.T) {
 	}
 }
 
-// The latte is served in the iced glass over ice, so it cannot be enabled on a
-// machine that can't serve iced drinks at all.
 func TestValidate_CanServeIcedLatte_RequiresCanServeIced(t *testing.T) {
 	cfg := validCanServeIcedLatteConfig()
 	cfg.CanServeIced = false
@@ -291,8 +271,6 @@ func TestValidate_CanServeIcedLatte_RequiresCanServeIced(t *testing.T) {
 	}
 }
 
-// The milk lives behind the fridge door, so the handle grasp offset open_door
-// resolves against is as required as the milk fields themselves.
 func TestValidate_CanServeIcedLatte_RequiresDoorApproachRelativePose(t *testing.T) {
 	cfg := validCanServeIcedLatteConfig()
 	cfg.DoorApproachRelativePose = nil
@@ -325,8 +303,6 @@ func TestValidate_CanServeIcedLatte_RequiresMilkFields(t *testing.T) {
 	}
 }
 
-// Milk config is only checked when the machine can serve the latte, so an iced
-// machine with no fridge still validates.
 func TestValidate_IgnoresMilkFieldsWhenNotServingLatte(t *testing.T) {
 	cfg := validCanServeIcedConfig()
 	cfg.MilkBottleDimensions = nil
@@ -473,12 +449,8 @@ func TestParseCupFlowCount(t *testing.T) {
 	}
 }
 
-// testMilks is a two-milk fridge: whole on the left, oat on the right.
 var testMilks = []MilkOption{{Name: "whole", Spot: "left"}, {Name: "oat", Spot: "right"}}
 
-// A milk's spot is spliced into its pose names and its name is sent by clients,
-// so a malformed name or spot is rejected, as is an empty list, a name listed
-// twice, two milks at one spot, and a spot whose pose would be the pour pose.
 func TestValidate_CanServeIcedLatte_RejectsBadMilkOptions(t *testing.T) {
 	for _, milks := range [][]MilkOption{
 		{},
@@ -488,7 +460,7 @@ func TestValidate_CanServeIcedLatte_RejectsBadMilkOptions(t *testing.T) {
 		{{Name: "oat", Spot: ""}},
 		{{Name: "oat", Spot: "left"}, {Name: "oat", Spot: "right"}},
 		{{Name: "whole", Spot: "left"}, {Name: "oat", Spot: "left"}},
-		{{Name: "oat", Spot: "pour"}}, // milk_pour_approach is the pour pose
+		{{Name: "oat", Spot: "pour"}},
 	} {
 		cfg := validCanServeIcedLatteConfig()
 		cfg.MilkOptions = milks

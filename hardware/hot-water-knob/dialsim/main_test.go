@@ -33,10 +33,10 @@ func TestStepsPlanOffline(t *testing.T) {
 	// DIALSIM_OFFSET overrides how far out from the real lever the moves run;
 	// 0 plans the real grab and turn, with the claws allowed to touch the lever.
 	if v, err := strconv.ParseFloat(os.Getenv("DIALSIM_OFFSET"), 64); err == nil {
-		l.Offset = v
+		l.DryRunOffsetYMM = v
 	}
 	if v, err := strconv.ParseFloat(os.Getenv("DIALSIM_ROLL"), 64); err == nil {
-		l.Roll = v
+		l.ClawRollDeg = v
 	}
 	var start referenceframe.FrameSystemInputs
 	for _, s := range l.steps(5) {
@@ -48,8 +48,7 @@ func TestStepsPlanOffline(t *testing.T) {
 			"grip-point": referenceframe.NewPoseInFrame(referenceframe.World, s.Pose),
 		}, nil)}
 		r.Constraints = constraints(s.Linear)
-		if l.Offset == 0 {
-			// On the real lever: the claws close on it, so let them touch it.
+		if l.DryRunOffsetYMM == 0 {
 			for _, claws := range []string{"coffee-claws-middle", "gripper:claws"} {
 				r.Constraints.CollisionSpecification[0].Allows = append(r.Constraints.CollisionSpecification[0].Allows,
 					motionplan.CollisionSpecificationAllowedFrameCollisions{Frame1: claws, Frame2: "hot-water-lever"})

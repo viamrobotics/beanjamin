@@ -12,7 +12,6 @@ import (
 	"go.viam.com/rdk/testutils/inject"
 )
 
-// runCoffee returns a service with a plan-ahead run started, as during an order.
 func runCoffee(t *testing.T) (*beanjaminCoffee, func() error) {
 	t.Helper()
 	s, _ := newTestCoffee(t, nil)
@@ -21,14 +20,12 @@ func runCoffee(t *testing.T) (*beanjaminCoffee, func() error) {
 	return s, end
 }
 
-// failingGripper is a gripper whose Open fails with err.
 func failingGripper(err error) *inject.Gripper {
 	g := inject.NewGripper("g")
 	g.OpenFunc = func(context.Context, map[string]any) error { return err }
 	return g
 }
 
-// recorder records the moves that ran, by name.
 type recorder struct {
 	mu  sync.Mutex
 	ran []string
@@ -48,12 +45,10 @@ func (r *recorder) got() []string {
 	return slices.Clone(r.ran)
 }
 
-// blocking returns a move that runs until release is closed.
 func blocking(release chan struct{}) move {
 	return move{bookkeep: func() { <-release }}
 }
 
-// Outside any run (a test calling a step directly) moves run immediately.
 func TestHandOffRunsNowWithoutARun(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	var r recorder
@@ -74,7 +69,6 @@ func TestHandOffDoesNotWaitAndRunsInOrder(t *testing.T) {
 	if err := s.handOff(ctx, blocking(release)); err != nil {
 		t.Fatal(err)
 	}
-	// The planning thread is free while the blocking move runs.
 	for _, name := range []string{"a", "b"} {
 		if err := s.handOff(ctx, r.move(name)); err != nil {
 			t.Fatal(err)
@@ -107,7 +101,6 @@ func TestFailureSkipsTheRest(t *testing.T) {
 	if got := r.got(); len(got) != 0 {
 		t.Errorf("ran %v after the failure", got)
 	}
-	// The error is sticky: nothing more is handed off.
 	if err := s.handOff(ctx, r.move("c")); !errors.Is(err, boom) {
 		t.Errorf("handOff after a failure = %v, want the failure", err)
 	}

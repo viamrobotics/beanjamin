@@ -1,9 +1,5 @@
 package coffee
 
-// Coffee service configuration: the Config struct and its validation, the typed
-// values it carries (relative poses, container dimensions), and orDefault, which
-// the feature files' getters use to resolve configured values to their defaults.
-
 import (
 	"fmt"
 	"math"
@@ -365,8 +361,6 @@ type Config struct {
 	AmericanoHotWaterPourSec float64 `json:"americano_hot_water_pour_sec,omitempty"`
 }
 
-// orDefault returns v when it is positive, otherwise def. It backs the
-// "configured tunable or default constant" pattern used by the numeric getters.
 func orDefault[T ~int | ~float64](v, def T) T {
 	if v > 0 {
 		return v
@@ -392,13 +386,8 @@ type RelativePose struct {
 	Theta float64 `json:"theta"`
 }
 
-// mugRelativePoseZToleranceMm is how far mug_approach_relative_pose.z may be
-// from mug_grab_relative_pose.z: the move between them must stay level.
 const mugRelativePoseZToleranceMm = 0.5
 
-// relativePoseToSpatial converts a Config RelativePose into a spatialmath.Pose
-// suitable for geom.PoseRelativeTo. Translation is millimeters; orientation is
-// OrientationVectorDegrees.
 func relativePoseToSpatial(r *RelativePose) spatialmath.Pose {
 	return spatialmath.NewPose(
 		r3.Vector{X: r.X, Y: r.Y, Z: r.Z},
@@ -421,9 +410,6 @@ type ContainerDimensions struct {
 	HeightMm   float64 `json:"height_mm"`
 }
 
-// boxDims converts a diameter/height override into axis-aligned box extents:
-// width and depth both equal the diameter (a square footprint approximating the
-// round container), height equals the height.
 func (d *ContainerDimensions) boxDims() r3.Vector {
 	return r3.Vector{X: d.DiameterMm, Y: d.DiameterMm, Z: d.HeightMm}
 }
@@ -435,8 +421,6 @@ type HandleDimensions struct {
 	WidthMm float64 `json:"width_mm"`
 }
 
-// validate checks a required HandleDimensions: present, with a positive depth
-// and width. field is the JSON config key for error messages.
 func (h *HandleDimensions) validate(path, field string) error {
 	if h == nil {
 		return resource.NewConfigValidationFieldRequiredError(path, field)
@@ -450,8 +434,6 @@ func (h *HandleDimensions) validate(path, field string) error {
 	return nil
 }
 
-// validate checks a required ContainerDimensions: it must be present, with a
-// positive diameter and height. field is the JSON config key for error messages.
 func (d *ContainerDimensions) validate(path, field string) error {
 	if d == nil {
 		return resource.NewConfigValidationFieldRequiredError(path, field)
@@ -485,7 +467,6 @@ type MilkOption = SpotOption
 // SpiceOption is one spice shaker on the rack (an entry in spice_options).
 type SpiceOption = SpotOption
 
-// spotOptionNames returns the names in opts, in config order.
 func spotOptionNames(opts []SpotOption) []string {
 	names := make([]string, len(opts))
 	for i, o := range opts {
@@ -494,14 +475,10 @@ func spotOptionNames(opts []SpotOption) []string {
 	return names
 }
 
-// milkNames returns the names in milk_options, the default first.
 func (c *Config) milkNames() []string { return spotOptionNames(c.MilkOptions) }
 
-// spiceNames returns the names in spice_options, in config order.
 func (c *Config) spiceNames() []string { return spotOptionNames(c.SpiceOptions) }
 
-// validateMilkOptions checks milk_options: at least one milk, each a valid
-// spot option (validateSpotOptions).
 func validateMilkOptions(path string, milks []MilkOption) error {
 	if len(milks) == 0 {
 		return resource.NewConfigValidationFieldRequiredError(path, "milk_options")
@@ -509,12 +486,6 @@ func validateMilkOptions(path string, milks []MilkOption) error {
 	return validateSpotOptions(path, "milk_options", milks, milkApproachPose, clawPoseMilkPourApproach, clawPoseMilkPour)
 }
 
-// validateSpotOptions checks a list of spot options: every name and spot given
-// once, in lowercase letters, digits and underscores — the spot is spliced
-// into pose names (approachPose) and the name is sent by clients. Two
-// containers can't share a spot, and no spot may name its approach pose after
-// one of the reserved glass-relative poses (e.g. a milk spot "pour" would send
-// the fetch to milk_pour_approach, over the glass, instead of the fridge).
 func validateSpotOptions(path, field string, opts []SpotOption, approachPose func(spot string) string, reserved ...string) error {
 	names := make(map[string]bool, len(opts))
 	spots := make(map[string]bool, len(opts))
@@ -550,8 +521,6 @@ type BeanOption struct {
 	Name string `json:"name"`
 }
 
-// validateBeanOptions checks bean_options: every name a usable id, none twice,
-// and none the regular beans, which every machine grinds without being listed.
 func validateBeanOptions(path string, beans []BeanOption) error {
 	seen := make(map[string]bool, len(beans))
 	for _, b := range beans {
@@ -569,8 +538,6 @@ func validateBeanOptions(path string, beans []BeanOption) error {
 	return nil
 }
 
-// beanNames returns the bean_options names, in config order, plus decaf when
-// only the deprecated can_serve_decaf asks for it.
 func (cfg *Config) beanNames() []string {
 	names := make([]string, 0, len(cfg.BeanOptions)+1)
 	for _, b := range cfg.BeanOptions {
@@ -582,21 +549,13 @@ func (cfg *Config) beanNames() []string {
 	return names
 }
 
-// beansDecaf is the bean_options name the deprecated can_serve_decaf stands for.
 const beansDecaf = "decaf"
 
-// validatePourPair checks a required staged-glass-relative pour pair
-// (<name>_approach_relative_pose / <name>_relative_pose): both must be present.
-// They may sit at different offsets — the tilt between them translates as it
-// rotates (executePivot).
 func validatePourPair(path, name string, approach, pour *RelativePose) error {
 	approachField, pourField := name+"_approach_relative_pose", name+"_relative_pose"
 	return requireFields(path, approachField, approach, pourField, pour)
 }
 
-// requireFields returns a field-required error for the first empty value in
-// pairs, which alternate config key and value. It keeps Validate's long runs of
-// presence checks readable as the lists of field names they really are.
 func requireFields(path string, pairs ...any) error {
 	for i := 0; i < len(pairs); i += 2 {
 		field := pairs[i].(string)
@@ -625,7 +584,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		"claws_pose_switcher_name", cfg.ClawsPoseSwitcherName,
 		"arm_name", cfg.ArmName,
 		"gripper_name", cfg.GripperName,
-		// Cup pickup is always vision-driven, so its pipeline is required too.
 		"cup_vision_service_name", cfg.CupVisionServiceName,
 		"src_camera_name", cfg.SrcCameraName,
 		"camera_observe_pose_switcher_name", cfg.CameraObservePoseSwitcherName,
@@ -650,8 +608,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	if err := validateDeliverySlots(cfg, path); err != nil {
 		return nil, nil, err
 	}
-	// The picked-up cup is always tracked as a held item, and its geometry is
-	// modeled from these dimensions, so they must be configured.
 	if err := cfg.CupDimensions.validate(path, "cup_dimensions"); err != nil {
 		return nil, nil, err
 	}
@@ -695,15 +651,11 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		)
 	}
 
-	// Not gated on can_serve_iced: pulse_ice_pin is an execute_action on every
-	// machine, so ice_vision_enabled is reachable — and a band that scans nothing
-	// would then ride every dispense to its ceiling with nothing in the logs.
 	if err := validateIceVision(cfg, path); err != nil {
 		return nil, nil, err
 	}
 
 	if cfg.CanServeIced {
-		// The glass is fetched by its own vision pipeline, reusing the cup camera.
 		if err := requireFields(path,
 			"ice_board_name", cfg.IceDispenseBoardName,
 			"ice_pin_name", cfg.IceDispensePinName,
@@ -727,25 +679,19 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	}
 
 	if cfg.CanServeMugDrinks {
-		// The mug is fetched by its own vision pipeline, reusing the cup camera.
 		if err := requireFields(path,
 			"mug_vision_service_name", cfg.MugVisionServiceName,
 			"mug_observe_pose_switcher_name", cfg.MugObservePoseSwitcherName,
 			"mug_approach_relative_pose", cfg.MugApproachRelativePose,
 			"mug_grab_relative_pose", cfg.MugGrabRelativePose,
-			// The arm adds the hot water by turning the valve's lever.
 			"hot_water_lever_grip_relative_pose", cfg.HotWaterLeverGripRelativePose,
 		); err != nil {
 			return nil, nil, err
 		}
-		// The approach and the grab must be level with each other: the jaws move
-		// between them open, and any rise or fall could catch the mug's handle.
 		if d := math.Abs(cfg.MugApproachRelativePose.Z - cfg.MugGrabRelativePose.Z); d > mugRelativePoseZToleranceMm {
 			return nil, nil, fmt.Errorf("%s: mug_approach_relative_pose.z (%.1f) must equal mug_grab_relative_pose.z (%.1f) within %.1f mm: the open jaws move straight between them and must not catch the mug's handle",
 				path, cfg.MugApproachRelativePose.Z, cfg.MugGrabRelativePose.Z, mugRelativePoseZToleranceMm)
 		}
-		// The shelf retreat leaves the released mug with the jaws open, so it
-		// must be level with the drop for the same reason.
 		if grab, retreat := cfg.ServingGrabRelativePose, cfg.ServingRetreatRelativePose; retreat == nil {
 			if d := math.Abs(cfg.ServingApproachRelativePose.Z - grab.Z); d > mugRelativePoseZToleranceMm {
 				return nil, nil, fmt.Errorf("%s: a mug's shelf retreat must stay level with its drop: set serving_retreat_relative_pose with z equal to serving_grab_relative_pose.z (%.1f)",
@@ -768,9 +714,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	}
 
 	if cfg.CanServeIcedLatte {
-		// The milk path is the iced flow plus a fridge trip, so it inherits every
-		// iced requirement rather than restating them, and additionally needs the
-		// handle offset open_door resolves the fridge grasp against.
 		if !cfg.CanServeIced {
 			return nil, nil, fmt.Errorf("%s: can_serve_iced_latte requires can_serve_iced (the latte is served in the iced glass, over ice)", path)
 		}
@@ -789,8 +732,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	}
 
 	if len(cfg.SpiceOptions) > 0 {
-		// The dash is shaken over the iced latte's staged glass, the only drink
-		// that takes one.
 		if !cfg.CanServeIcedLatte {
 			return nil, nil, fmt.Errorf("%s: spice_options requires can_serve_iced_latte (a dash of spice is only offered on the iced latte)", path)
 		}
@@ -832,9 +773,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	return reqDeps, optDeps, nil
 }
 
-// validateDeliverySlots checks the direct-to-cart placement settings: the
-// switch and detector come as a pair, and once set, the approach and release
-// poses are required with the release below the approach.
 func validateDeliverySlots(cfg *Config, path string) error {
 	if (cfg.DeliveryCartObservePoseSwitcherName == "") != (cfg.DeliverySlotsVisionServiceName == "") {
 		return fmt.Errorf("%s: delivery_cart_observe_pose_switcher_name and delivery_slots_vision_service_name must be set together", path)
@@ -859,8 +797,6 @@ func validateDeliverySlots(cfg *Config, path string) error {
 	); err != nil {
 		return err
 	}
-	// Both offsets are in world axes from the slot, so the descent goes down
-	// only if the release sits lower.
 	if cfg.DeliverySlotReleaseRelativePose.Z >= cfg.DeliverySlotApproachRelativePose.Z {
 		return fmt.Errorf("%s: delivery_slot_release_relative_pose.z (%.0f) must be below delivery_slot_approach_relative_pose.z (%.0f)",
 			path, cfg.DeliverySlotReleaseRelativePose.Z, cfg.DeliverySlotApproachRelativePose.Z)

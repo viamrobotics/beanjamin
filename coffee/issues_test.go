@@ -55,8 +55,6 @@ func TestReportIssue_NoSensor(t *testing.T) {
 	}
 }
 
-// issueSinkFromDeps only accepts a dependency that satisfies issueSink, and
-// that check happens at runtime, so pin it here.
 func TestOrderIssueSensorModelSatisfiesSink(t *testing.T) {
 	reg, ok := resource.LookupRegistration(sensor.API, orderissuesensor.Model)
 	if !ok {

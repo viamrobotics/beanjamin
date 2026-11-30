@@ -17,23 +17,6 @@ import {
 import { orderLabel } from "./drinks";
 import { DrinkName } from "./drink-name";
 
-// --- Step display rules -------------------------------------------------
-//
-// The Go module records the raw espresso step label per order and owns
-// the full lifecycle: pending → being made → cleanup → completed_at set →
-// pruned after ~15s. The frontend just renders Status().orders in order.
-//
-// Render rules per order:
-//   - completed_at non-empty       → green "Ready!" card
-//   - raw_step in cleanup set      → green "Ready to pick up" card
-//   - first pending, raw_step set  → amber dot + raw_step label
-//   - first pending, no raw_step   → amber dot + "Making..."
-//   - other pending                → "In queue · #N"
-//
-// Orders the backend marks `cancellable` can be swiped left to reveal a
-// Cancel action; the machine decides which those are (never the one it is
-// already making), so the card is only the messenger.
-
 const READY_RAW_STEPS = new Set<string>([
   "Grabbing filter",
   "Unlocking portafilter",
@@ -50,18 +33,11 @@ const GREEN_CARD_CLASSES =
 const NORMAL_CARD_CLASSES =
   "anim-slide-in rounded-2xl bg-white border border-neutral-200 px-5 py-4";
 
-// How far a card slides left, in px, to fully reveal the Cancel action.
 const CANCEL_PANE_WIDTH = 104;
-// Past this much travel the row snaps open on release instead of closing.
 const SNAP_THRESHOLD = CANCEL_PANE_WIDTH / 2;
-// Below this much horizontal movement the gesture is still ambiguous, so the
-// row neither moves nor claims the pointer — a near-vertical drag stays a
-// scroll of the list.
 const DRAG_SLOP = 6;
 
 const ERROR_DISMISS_MS = 4000;
-// How long a cancelled order stays hidden before its entry is forgotten —
-// long enough to outlive any poll that was already in flight.
 const CANCEL_HIDE_MS = 3000;
 
 function isCompleted(order: QueueOrder): boolean {
@@ -72,12 +48,6 @@ function isReadyDuringCleanup(order: QueueOrder): boolean {
   return READY_RAW_STEPS.has(order.raw_step);
 }
 
-/**
- * Whether this card offers the swipe-to-cancel action. The backend's
- * `cancellable` flag is authoritative; the fallback covers machines running a
- * module version that predates it, where "not completed and not the front
- * pending order" is the same rule the tracker already renders by.
- */
 function isCancellable(
   order: QueueOrder,
   index: number,
@@ -87,8 +57,6 @@ function isCancellable(
   return !isCompleted(order) && index !== firstPendingIdx;
 }
 
-// The backend's refusals are operator-facing ("use 'cancel' to stop the
-// machine"); the kiosk says the same thing to a customer.
 function cancelErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   if (raw.includes("already being made")) {
@@ -115,18 +83,9 @@ interface OrderTrackerProps {
 
 export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTrackerProps) {
   const [orders, setOrders] = useState<QueueOrder[]>([]);
-  // ID → when its cancel was sent. Hidden from the list straight away so the
-  // card doesn't linger for up to a poll interval after the tap. Entries age
-  // out rather than clearing as soon as the backend stops reporting the
-  // order: a poll already in flight when the cancel landed answers with the
-  // order still queued, and would flash the card back.
   const [cancelling, setCancelling] = useState<Map<string, number>>(new Map());
-  // At most one row shows its Cancel action at a time.
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Don't fire onEmpty until we've seen at least one order — otherwise the
-  // tracker dismisses itself immediately after mount because prepareOrder is
-  // fired asynchronously from placeOrder and hasn't enqueued yet.
   const hasSeenOrders = useRef(false);
 
   const poll = useCallback(async () => {
@@ -148,7 +107,6 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
     }
   }, [viamConn]);
 
-  // Poll every second
   useEffect(() => {
     if (!viamConn) return;
     // poll() is async: setOrders runs after `await getQueue`, so it is not the
@@ -173,8 +131,6 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
       try {
         await cancelOrder(viamConn, order.id);
         setError(null);
-        // Refresh now rather than waiting out the poll interval, so the queue
-        // positions behind the cancelled order renumber immediately.
         await poll();
       } catch (err) {
         console.error("[order-tracker] cancel failed:", err);
@@ -189,12 +145,8 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
     [viamConn, poll],
   );
 
-  // Orders with a cancel in flight are already gone as far as the list is
-  // concerned, including for the "is the queue empty?" question below.
   const visible = orders.filter((o) => !cancelling.has(o.id));
 
-  // Notify parent when the backend has nothing left to show — persistent
-  // trackers stay mounted and own their own dismiss via onClose.
   useEffect(() => {
     if (persistent) return;
     if (hasSeenOrders.current && visible.length === 0) {
@@ -204,10 +156,7 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
 
   if (visible.length === 0 && !persistent) return null;
 
-  // Pending count for the header chip — orders that haven't completed yet.
   const pendingCount = visible.filter((o) => !isCompleted(o)).length;
-  // Index of the first pending order, used to decide which card gets the
-  // amber "currently being made" treatment vs. "in queue".
   const firstPendingIdx = visible.findIndex((o) => !isCompleted(o));
 
   return (
@@ -305,7 +254,6 @@ function renderCard(
       />
     );
   }
-  // Other pending orders: position relative to the front pending order.
   return (
     <OrderCard
       order={order}
@@ -320,17 +268,10 @@ interface SwipeToCancelProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCancel: () => void;
-  /** Accessible name for the revealed button. */
   label: string;
   children: ReactNode;
 }
 
-/**
- * Slide-to-reveal wrapper: dragging the card left uncovers a Cancel button
- * sitting behind it. The row is vertically transparent — `touch-action: pan-y`
- * leaves scrolling the order list to the browser, and a gesture is only
- * claimed once it has travelled DRAG_SLOP horizontally.
- */
 function SwipeToCancel({
   open,
   onOpenChange,
@@ -338,15 +279,8 @@ function SwipeToCancel({
   label,
   children,
 }: SwipeToCancelProps) {
-  // Non-null only while a swipe is in progress. The rest of the time the row
-  // sits wherever the parent's `open` says it should, so its position is never
-  // a second copy of that state waiting to drift out of sync.
   const [dragOffset, setDragOffset] = useState<number | null>(null);
-  // Null while no pointer is down. `claimed` flips once the drag has passed
-  // the slop and the row started following the finger.
   const drag = useRef<{ x: number; from: number; claimed: boolean } | null>(null);
-  // A drag ends with a click event on the card. Without this the click would
-  // immediately shut the row the swipe just opened.
   const swallowClick = useRef(false);
 
   const offset = dragOffset ?? (open ? CANCEL_PANE_WIDTH : 0);
@@ -376,8 +310,6 @@ function SwipeToCancel({
     onOpenChange(offset > SNAP_THRESHOLD);
   };
 
-  // A tap (no drag) on an open row puts it back, so a customer who swiped by
-  // accident isn't left staring at a red button.
   const handleClick = () => {
     if (swallowClick.current) {
       swallowClick.current = false;
@@ -404,8 +336,6 @@ function SwipeToCancel({
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onClick={handleClick}
-        // Positioned so the card paints over the absolutely-placed Cancel
-        // button behind it rather than under it.
         className="relative"
         style={{
           transform: `translateX(-${offset}px)`,
