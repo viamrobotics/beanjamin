@@ -206,7 +206,7 @@ export function FaceRegister({
     return () => {
       cancelled.current = true;
     };
-  }, [viamConn, status, email, captureOne]);
+  }, [viamConn, status, email, captureOne, countdownDelay]);
 
   useEffect(() => {
     if (status !== "retaking" || retakeIdx === null || !viamConn) return;
