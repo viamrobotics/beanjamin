@@ -44,6 +44,7 @@ func TestExpectedWaitSumsOrdersAhead(t *testing.T) {
 		{ID: "done", Drink: "iced_latte", CompletedAt: now.Add(-time.Second)},
 		{ID: "cur", Drink: "espresso", StartedAt: now.Add(-20 * time.Second)},
 		{ID: "p1", Drink: "iced_latte"},
+		// No lungo made yet: falls back to the overall average, 180s.
 		{ID: "p2", Drink: "lungo"},
 	}
 	wait, ok := d.expectedWait(orders, "cur", now)

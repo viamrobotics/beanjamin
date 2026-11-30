@@ -280,7 +280,7 @@ func TestDoorApproachFromBall(t *testing.T) {
 	}
 
 	approach := geom.PoseRelativeTo(ballPoint, relSpatial)
-	wantApproach := r3.Vector{X: 200, Y: -70, Z: 400}
+	wantApproach := r3.Vector{X: 200, Y: -70, Z: 400} // ball + (0,-120,0)
 	if approach.Point().Sub(wantApproach).Norm() > 0.01 {
 		t.Errorf("approach point = %v, want %v", approach.Point(), wantApproach)
 	}

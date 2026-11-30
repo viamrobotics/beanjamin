@@ -140,7 +140,7 @@ func TestStateOf(t *testing.T) {
 		{22, false, true, stateNear},
 		{25, true, true, stateDue},
 		{30, true, false, stateDue},
-		{0, true, false, stateDue},
+		{0, true, false, stateDue}, // the monitor's rule is the authority
 		{0, false, true, stateFresh},
 	}
 	for _, c := range cases {
@@ -227,15 +227,15 @@ func TestIsNear(t *testing.T) {
 		value, threshold, pct float64
 		want                  bool
 	}{
-		{20, 25, 20, true},
-		{19, 25, 20, false},
+		{20, 25, 20, true},  // exactly on the line
+		{19, 25, 20, false}, // just short of it
 		{24, 25, 20, true},
 		{16, 20, 20, true},
 		{15, 20, 20, false},
-		{5, 6, 20, true},
+		{5, 6, 20, true}, // 4.8 and up
 		{4, 6, 20, false},
-		{1, 25, 0, false},
-		{25, 25, 20, true},
+		{1, 25, 0, false},  // 0 turns the warning off
+		{25, 25, 20, true}, // at the threshold; the monitor decides "due"
 		{87.5, 100, 12.5, true},
 	}
 	for _, c := range cases {
@@ -457,7 +457,7 @@ func TestSyncRetriesWhenDeckIsDown(t *testing.T) {
 }
 
 func TestSyncMonitorErrorAndMissingReading(t *testing.T) {
-	mon := newFakeMonitor(map[string]any{"water_used": 3.0})
+	mon := newFakeMonitor(map[string]any{"water_used": 3.0}) // regular_grinds is missing
 	deck := newFakeDeck()
 	r, _ := newTestDisplay(t, mon, deck, "Refill")
 	ctx := context.Background()

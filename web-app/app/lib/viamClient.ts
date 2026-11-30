@@ -51,7 +51,7 @@ const DEV_STEPS = [
   "Locking portafilter",
   "Brewing",
   "Serving",
-  "Cleaning",
+  "Cleaning", // exercises the "Ready to pick up" green card in dev mode
 ];
 
 interface DevOrder {
@@ -419,10 +419,13 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
       is_paused: false,
       is_busy: devQueue.length > 0,
       current_step: devStep,
+      // Cappuccina's grinders, so the bean picker shows in dev mode.
       bean_options: ["regular", "light_roast", "decaf"],
       milk_options: ["whole", "oat"],
+      // A flat two minutes per queued drink, so the wait label renders.
       expected_wait_sec: devQueue.length * 120,
       iced_available: true,
+      // So the mug drinks render orderable in dev mode.
       mug_drinks_available: true,
       spice_options: ["cinnamon", "nutmeg"],
       issue_reports_available: true,

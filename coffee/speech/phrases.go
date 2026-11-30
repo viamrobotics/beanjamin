@@ -79,12 +79,16 @@ var drinkReadyBatchNamed = []string{
 }
 
 var unsupportedDrink = []string{
+	// polite
 	"I'm sorry, I cannot make a %s at the moment. May I offer you an espresso or a lungo instead?",
 	"Unfortunately, %s isn't on the menu yet. How about a nice espresso or lungo?",
+	// cheeky
 	"A %s? Bold request. I do espresso and lungo, and I do them well.",
 	"Look, I'm a focused machine. Espresso or lungo. %s is not in my repertoire.",
+	// sassy
 	"Oh, you wanted a %s? That's cute. Espresso or lungo. Pick one.",
 	"%s? Do I look like a vending machine? Espresso or lungo. That's the deal.",
+	// unhinged
 	"A %s?! In THIS economy?! You're getting an espresso or a lungo and you'll like it.",
 	"Did you just ask me for a %s? I have one arm and zero patience. Espresso, lungo, or nothing.",
 }

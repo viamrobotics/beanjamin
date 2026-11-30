@@ -138,11 +138,11 @@ func TestMenuResolveSpice(t *testing.T) {
 		drink, spice, want string
 		wantErr            bool
 	}{
-		{drink: "iced_latte", spice: "", want: ""},
+		{drink: "iced_latte", spice: "", want: ""}, // no spice is the default
 		{drink: "iced_latte", spice: "nutmeg", want: "nutmeg"},
 		{drink: "iced_latte", spice: "paprika", wantErr: true},
 		{drink: "espresso", spice: "", want: ""},
-		{drink: "iced_coffee", spice: "cinnamon", wantErr: true},
+		{drink: "iced_coffee", spice: "cinnamon", wantErr: true}, // only the latte takes spice
 	} {
 		got, err := menu.ResolveSpice(tt.drink, tt.spice)
 		if got != tt.want || (err != nil) != tt.wantErr {
@@ -160,11 +160,11 @@ func TestMenuResolveMilk(t *testing.T) {
 		drink, milk, want string
 		wantErr           bool
 	}{
-		{drink: "iced_latte", milk: "", want: "whole"},
+		{drink: "iced_latte", milk: "", want: "whole"}, // the first milk is the default
 		{drink: "iced_latte", milk: "oat", want: "oat"},
 		{drink: "iced_latte", milk: "soy", wantErr: true},
 		{drink: "espresso", milk: "", want: ""},
-		{drink: "espresso", milk: "oat", wantErr: true},
+		{drink: "espresso", milk: "oat", wantErr: true}, // milk on a drink without milk
 	}
 	for _, tt := range tests {
 		got, err := menu.ResolveMilk(tt.drink, tt.milk)

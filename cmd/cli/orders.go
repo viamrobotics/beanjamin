@@ -106,6 +106,7 @@ func buildOrdersQuery(partID string, limit int) (string, error) {
 	}
 	pipeline := []map[string]any{
 		{"$match": match},
+		// Sorting before limiting is what makes this the *last* N orders.
 		{"$sort": map[string]any{"time_received": -1}},
 		{"$limit": limit},
 		{"$project": map[string]any{

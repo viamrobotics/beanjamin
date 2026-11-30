@@ -169,7 +169,7 @@ func TestIncrementSensorReading_PreservesOtherKeys(t *testing.T) {
 	s.incrementSensorReading(context.Background(), sen, "grinder", "regular_grinds", 1)
 	set := sen.lastSetMap(t)
 	want := map[string]float64{
-		"regular_grinds":                3,
+		"regular_grinds":                3, // the only key that changed
 		"decaf_grinds":                  5,
 		"water_used":                    10,
 		"cleaner_pucks":                 1,
@@ -197,7 +197,7 @@ func TestSetSensorReading_PreservesOtherKeys(t *testing.T) {
 	want := map[string]float64{
 		"regular_grinds":                2,
 		"cleaner_pucks":                 4,
-		"successful_consecutive_orders": 0,
+		"successful_consecutive_orders": 0, // the only key that changed
 	}
 	if len(set) != len(want) {
 		t.Fatalf("set has %d keys, want %d: %#v", len(set), len(want), set)

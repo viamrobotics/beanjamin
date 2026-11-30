@@ -11,9 +11,9 @@ import (
 
 func TestSurfaceTopZUnder(t *testing.T) {
 	boxes := []SurfaceBox{
-		{minX: -100, maxX: 100, minY: -100, maxY: 100, topZ: 700},
-		{minX: -50, maxX: 50, minY: -50, maxY: 50, topZ: 900},
-		{minX: 500, maxX: 700, minY: 500, maxY: 700, topZ: 800},
+		{minX: -100, maxX: 100, minY: -100, maxY: 100, topZ: 700}, // table under origin
+		{minX: -50, maxX: 50, minY: -50, maxY: 50, topZ: 900},     // ledge under origin
+		{minX: 500, maxX: 700, minY: 500, maxY: 700, topZ: 800},   // shelf elsewhere
 	}
 
 	tests := []struct {

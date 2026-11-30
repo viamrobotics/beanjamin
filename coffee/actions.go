@@ -16,48 +16,48 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 		"brew_coffee":          s.brewCoffee,
 		"set_cup_for_coffee":   s.setCupForCoffee,
 		"clean_portafilter":    s.cleanPortafilter,
-		"fetch_glass":          s.fetchGlass,
-		"pulse_ice_pin":        s.pulseIcePin,
-		"dispense_ice":         s.dispenseIce,
-		"move_to_ice_dispense": s.moveToIceDispense,
-		"stage_glass":          s.stageGlass,
-		"grab_brewed_cup":      s.grabBrewedCupFromMachine,
-		"pour_espresso":        s.pourEspresso,
-		"grab_staged_glass":    s.grabStagedGlass,
+		"fetch_glass":          s.fetchGlass,               // vision-grab a glass off the shelf
+		"pulse_ice_pin":        s.pulseIcePin,              // hardware only, no arm motion
+		"dispense_ice":         s.dispenseIce,              // arm to chute + pulse + retreat
+		"move_to_ice_dispense": s.moveToIceDispense,        // dispense_ice's move half, no pin
+		"stage_glass":          s.stageGlass,               // set held glass down, release
+		"grab_brewed_cup":      s.grabBrewedCupFromMachine, // retrieve cup from under machine
+		"pour_espresso":        s.pourEspresso,             // pour held cup over staged glass
+		"grab_staged_glass":    s.grabStagedGlass,          // re-grab the staged glass
 		"give_full_cup_to_customer": func(ctx, cancelCtx context.Context) error {
 			_, err := s.placeFullCupOnShelf(ctx, cancelCtx)
 			return err
 		},
-		"place_held": func(ctx, cancelCtx context.Context) error {
+		"place_held": func(ctx, cancelCtx context.Context) error { // place held vessel in serving area
 			_, err := s.placeHeldInServingArea(ctx, cancelCtx, nil, heldFilled)
 			return err
 		},
-		"serve_iced_coffee": func(ctx, cancelCtx context.Context) error {
+		"serve_iced_coffee": func(ctx, cancelCtx context.Context) error { // full sequence end-to-end
 			_, err := s.serveIcedCoffee(ctx, cancelCtx)
 			return err
 		},
-		"fetch_milk": func(ctx, cancelCtx context.Context) error {
+		"fetch_milk": func(ctx, cancelCtx context.Context) error { // take the bottle off its spot in the open fridge
 			return s.fetchMilkBottle(ctx, cancelCtx, s.firstMilk())
 		},
-		"pour_milk":   s.pourMilk,
-		"return_milk": s.returnMilkBottle,
-		"add_milk": func(ctx, cancelCtx context.Context) error {
+		"pour_milk":   s.pourMilk,         // pour held bottle into the staged glass
+		"return_milk": s.returnMilkBottle, // set the bottle back on its spot
+		"add_milk": func(ctx, cancelCtx context.Context) error { // open fridge + fetch + pour + return + close
 			return s.addMilk(ctx, cancelCtx, s.firstMilk())
 		},
-		"serve_iced_latte": func(ctx, cancelCtx context.Context) error {
+		"serve_iced_latte": func(ctx, cancelCtx context.Context) error { // iced coffee + milk, end-to-end
 			_, err := s.serveIcedLatte(ctx, cancelCtx)
 			return err
 		},
-		"fetch_spice": func(ctx, cancelCtx context.Context) error {
+		"fetch_spice": func(ctx, cancelCtx context.Context) error { // take the shaker off its rack spot
 			return s.fetchSpiceShaker(ctx, cancelCtx, s.firstSpice())
 		},
-		"shake_spice":  s.shakeSpice,
-		"return_spice": s.returnSpiceShaker,
-		"add_spice": func(ctx, cancelCtx context.Context) error {
+		"shake_spice":  s.shakeSpice,        // shake the held shaker over the staged glass
+		"return_spice": s.returnSpiceShaker, // set the shaker back on its rack spot
+		"add_spice": func(ctx, cancelCtx context.Context) error { // fetch + shake + return
 			return s.addSpice(ctx, cancelCtx, s.firstSpice())
 		},
-		"open_door":  s.openDoor,
-		"close_door": s.closeDoor,
+		"open_door":  s.openDoor,  // grip the fridge handle and swing it open
+		"close_door": s.closeDoor, // grip the open door's handle and swing it shut
 	}
 
 	if s.cfg.HotWaterLeverGripRelativePose != nil {

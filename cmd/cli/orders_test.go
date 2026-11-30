@@ -34,6 +34,7 @@ func TestOutcome(t *testing.T) {
 		{name: "success", ok: true, want: outcomeOK},
 		{name: "fault", want: outcomeFailed},
 		{name: "operator stopped it", cancelled: true, want: outcomeCancelled},
+		// order_ok wins: a cancel that still produced a drink is a success.
 		{name: "ok beats cancelled", ok: true, cancelled: true, want: outcomeOK},
 	}
 	for _, c := range cases {
@@ -145,10 +146,12 @@ func TestFormatDuration(t *testing.T) {
 		ms   float64
 		want string
 	}{
+		// The instant failures are the interesting ones; "0s" would hide them.
 		{ms: 126, want: "126ms"},
 		{ms: 160, want: "160ms"},
 		{ms: 999, want: "999ms"},
 		{ms: 1200, want: "1.2s"},
+		// 2050ms is a real cancelled-grind duration; 2.05 rounds down in float64.
 		{ms: 2050, want: "2.0s"},
 		{ms: 11839, want: "12s"},
 		{ms: 201683, want: "202s"},

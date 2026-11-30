@@ -37,6 +37,7 @@ func TestIceSurfaceRowFixtures(t *testing.T) {
 		found   bool
 		row     int
 	}{
+		// Seating A (rim row 277): hand-poured levels.
 		{"empty", "fill_0.jpg", false, 0},
 		{"30 percent, under the ledge", "fill_30.jpg", false, 0},
 		{"40 percent, below the stop row", "fill_40.jpg", true, 595},

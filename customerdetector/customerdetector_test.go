@@ -295,7 +295,7 @@ func TestFrequentOrdersDistinguishesBeansAndFulfillment(t *testing.T) {
 	got := frequentOrders([]orderHistoryEntry{
 		{Drink: "lungo", Beans: "light_roast", Fulfillment: "pickup", At: at(0)},
 		{Drink: "lungo", Beans: "regular", Fulfillment: "pickup", At: at(1)},
-		{Drink: "espresso", At: at(2)},
+		{Drink: "espresso", At: at(2)}, // legacy regular espresso, legacy pickup
 		{Drink: "espresso", Beans: "regular", Fulfillment: "pickup", At: at(3)},
 	})
 	want := []frequentOrder{

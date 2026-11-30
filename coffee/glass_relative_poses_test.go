@@ -35,6 +35,7 @@ func newPourTestCoffee(t *testing.T) *beanjaminCoffee {
 			PourApproachRelativePose: &RelativePose{X: 20, Z: 50, OZ: 1},
 			PourRelativePose:         &RelativePose{X: 20, Z: 50, OX: 1, OZ: 1},
 		},
+		// The switch has no DoFunc: resolving a pour pose must never read it.
 		clawsSw:      inject.NewSwitch("claws"),
 		settledScene: &sceneState{fs: clawsStaticFS(t, spatialmath.NewZeroPose())},
 		logger:       logging.NewTestLogger(t),

@@ -10,14 +10,14 @@ import (
 )
 
 func TestClassifyGripper(t *testing.T) {
-	s := &beanjaminCoffee{cfg: &Config{}}
+	s := &beanjaminCoffee{cfg: &Config{}} // zero cfg → default thresholds 430/685
 	cases := []struct {
 		pos  float64
 		want gripperState
 	}{
-		{pos: 0, want: gripperClosed},
-		{pos: 510, want: gripperHolding},
-		{pos: 850, want: gripperOpen},
+		{pos: 0, want: gripperClosed},    // below band
+		{pos: 510, want: gripperHolding}, // object in band
+		{pos: 850, want: gripperOpen},    // above band
 	}
 	for _, tc := range cases {
 		if got := s.classifyGripper(tc.pos); got != tc.want {
@@ -39,6 +39,7 @@ func TestGrabAndVerifyHolding(t *testing.T) {
 	}{
 		{name: "holding", successiveReads: []float64{520}},
 		{name: "miss reopens", successiveReads: []float64{357, 850}, wantErr: true, wantErrGripMissed: true, wantOpenCalled: true},
+		// Order 66936cfa: the jaws snagged at 755 with the cup still between them.
 		{name: "snagged open reopens", successiveReads: []float64{755, 850}, wantErr: true, wantErrGripMissed: true, wantOpenCalled: true},
 		{name: "reopen fails not miss", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantOpenCalled: true},
 		{name: "read error not miss", doErr: errors.New("boom"), wantErr: true},
@@ -132,7 +133,7 @@ func TestOpenAndVerifyOpenHonorsCancel(t *testing.T) {
 	g := inject.NewGripper("g")
 	g.OpenFunc = func(context.Context, map[string]any) error { return nil }
 	g.DoFunc = func(context.Context, map[string]any) (map[string]any, error) {
-		return map[string]any{"pos": 357.0}, nil
+		return map[string]any{"pos": 357.0}, nil // never opens
 	}
 	s := &beanjaminCoffee{
 		cfg:     &Config{GripperOpenTimeoutSec: 60},

@@ -95,15 +95,20 @@ type requiredPose struct {
 
 func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 	poses := []requiredPose{
+		// step 1: grind (regular)
 		{s.filterSw, filterPoseGrinderApproach},
 		{s.filterSw, filterPoseGrinderActivate},
 		{s.filterSw, filterPoseGrinderCollect},
+		// step 2: tamp
 		{s.filterSw, filterPoseTamperApproach},
 		{s.filterSw, filterPoseTamperActivate},
+		// step 3: lock portafilter
 		{s.filterSw, filterPoseCoffeeApproach},
 		{s.filterSw, filterPoseCoffeeIn},
 		{s.filterSw, filterPoseCoffeeLockedFinal},
+		// step 9: home
 		{s.filterSw, filterPoseHome},
+		// cleaning (post-brew)
 		{s.filterSw, filterPoseCloseToCleaning},
 		{s.filterSw, filterPoseApproachToCleaningScrapper},
 		{s.filterSw, filterPoseCleaningScrapperActive},

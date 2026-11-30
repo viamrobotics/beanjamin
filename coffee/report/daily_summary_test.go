@@ -13,6 +13,7 @@ func TestSummarizeOrders(t *testing.T) {
 		{Drink: "espresso", OrderOK: true, DurationMs: 120000},
 		{Drink: "espresso", OrderOK: true, Beans: "decaf", DurationMs: 140000},
 		{Drink: "iced_latte", OrderOK: true, DurationMs: 220000},
+		// A genuine fault, and an operator cancel that must not be counted as one.
 		{Drink: "espresso", FailedStep: "Locking portafilter", DurationMs: 30000},
 		{Drink: "lungo", OperatorCancelled: true, FailedStep: "Grinding", DurationMs: 5000},
 	}
@@ -29,6 +30,7 @@ func TestSummarizeOrders(t *testing.T) {
 		{"cancelled", sum.cancelled, 1},
 		{"beans[decaf]", sum.beans["decaf"], 1},
 		{"len(beans)", len(sum.beans), 1},
+		// espresso was ordered 3 times but only 2 of them succeeded.
 		{"drinks[espresso].ordered", sum.drinks["espresso"].attempts, 3},
 		{"drinks[espresso].succeeded", sum.drinks["espresso"].succeeded, 2},
 	} {
@@ -108,8 +110,11 @@ func TestRankedLists_EscapeKeys(t *testing.T) {
 
 func TestRankedDrinks(t *testing.T) {
 	got := rankedDrinks(map[string]drinkStats{
-		"espresso":  {attempts: 5, succeeded: 4, successfulBrewTotal: 8 * time.Minute},
-		"lungo":     {attempts: 2, succeeded: 2, successfulBrewTotal: 5 * time.Minute},
+		// Ordered most, so it ranks first despite being the quickest.
+		"espresso": {attempts: 5, succeeded: 4, successfulBrewTotal: 8 * time.Minute},
+		// Ties with americano on count, so the name breaks it.
+		"lungo": {attempts: 2, succeeded: 2, successfulBrewTotal: 5 * time.Minute},
+		// Every attempt failed: a count, but no invented timing.
 		"americano": {attempts: 2},
 	})
 	want := strings.Join([]string{
@@ -150,7 +155,9 @@ func TestDecodeOrderRows(t *testing.T) {
 	logger := logging.NewTestLogger(t)
 	raw := []map[string]any{
 		{"drink": "espresso", "order_ok": true, "duration_ms": float64(60000)},
+		// duration_ms arriving as an integer from BSON must still decode.
 		{"drink": "lungo", "order_ok": true, "duration_ms": int64(30000)},
+		// A structurally wrong reading is dropped rather than failing the digest.
 		{"drink": "espresso", "order_ok": "yes please"},
 	}
 	rows := DecodeOrderRows(raw, logger)

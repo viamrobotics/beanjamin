@@ -64,7 +64,7 @@ func TestValidate_SpiceOptions_RejectsBadOptions(t *testing.T) {
 		{{Name: "cinnamon", Spot: ""}},
 		{{Name: "cinnamon", Spot: "a"}, {Name: "cinnamon", Spot: "b"}},
 		{{Name: "cinnamon", Spot: "a"}, {Name: "nutmeg", Spot: "a"}},
-		{{Name: "cinnamon", Spot: "shake"}},
+		{{Name: "cinnamon", Spot: "shake"}}, // spice_shake_approach is the shake pose
 	} {
 		cfg := validSpiceConfig()
 		cfg.SpiceOptions = spices

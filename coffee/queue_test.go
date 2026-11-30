@@ -134,8 +134,9 @@ func TestEnqueueOrder_Fulfillment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := newTestCoffee(t, nil)
 			payload := map[string]any{
-				"drink":          "espresso",
-				"customer_name":  "Alice",
+				"drink":         "espresso",
+				"customer_name": "Alice",
+				// Required for the delivery case; harmless for the others.
 				"customer_email": "alice@example.com",
 			}
 			if tc.v != nil {
@@ -316,7 +317,7 @@ func TestEnqueueOrder_LegacyDecafDrinks(t *testing.T) {
 			for _, req := range []map[string]any{
 				{"drink": "decaf"},
 				{"drink": "decaf_lungo"},
-				{"drink": "decaf", "beans": "decaf"},
+				{"drink": "decaf", "beans": "decaf"}, // redundant but consistent
 			} {
 				if _, err := c.enqueueOrder(context.Background(), req); err != nil {
 					t.Fatalf("%v: %v", req, err)

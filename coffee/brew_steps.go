@@ -100,6 +100,7 @@ func (s *beanjaminCoffee) unlockPortaFilter(ctx, cancelCtx context.Context) erro
 			steps = append(steps,
 				Step{PoseName: shakePose, PoseSwitch: s.filterSw,
 					AllowedCollisions: coffeeBrewingCollisions, LinearConstraint: defaultApproachConstraint, MoveOptions: slow},
+				// Shake the filter laterally to dislodge the puck.
 				Step{PoseName: shakePose, PoseSwitch: s.filterSw,
 					CircularRadiusMm: 1, CircularDurationSec: s.cfg.PortafilterShakeSec, CircularPointsPerRev: 8,
 					LinearConstraint: defaultApproachConstraint, AllowedCollisions: coffeeBrewingCollisions, MoveOptions: slow},

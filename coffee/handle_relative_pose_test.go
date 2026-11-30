@@ -37,7 +37,8 @@ func TestResolvePoseHandleRelativeGrip(t *testing.T) {
 			FilterReleasedGripRelativePose:    &RelativePose{X: 10, Z: -40, OZ: 1},
 			CoffeeLockedFinalGripRelativePose: &RelativePose{X: 10, Z: -5, OZ: 1},
 		},
-		filterSw:     filterSw,
+		filterSw: filterSw,
+		// The claws switch has no DoFunc: the handoff must never read it.
 		clawsSw:      inject.NewSwitch("claws"),
 		settledScene: &sceneState{fs: filterOnArmFS(t)},
 		logger:       logging.NewTestLogger(t),

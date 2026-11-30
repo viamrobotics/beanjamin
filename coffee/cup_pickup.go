@@ -83,7 +83,7 @@ func (s *beanjaminCoffee) cupPickupTarget() *pickupTarget {
 		noItemSpeak:      "I don't see a cup yet — please place one on the shelf. Trying again in 15 seconds.",
 		unreachableSpeak: "I can see a cup but I'm having trouble grabbing it — could you nudge it a little? Trying again in 15 seconds.",
 		shieldFrame:      cleanCupAreaShieldFrameName,
-		retreatSpeed:     nil,
+		retreatSpeed:     nil, // the cup is empty, so the arm's default speed
 	}
 }
 
@@ -121,7 +121,7 @@ func (s *beanjaminCoffee) mugPickupTarget() *pickupTarget {
 		noItemSpeak:      "I don't see a mug yet — please place one on the mug shelf. Trying again in 15 seconds.",
 		unreachableSpeak: "I can see a mug but I'm having trouble grabbing it — could you nudge it a little? Trying again in 15 seconds.",
 		shieldFrame:      cleanMugAreaShieldFrameName,
-		retreatSpeed:     nil,
+		retreatSpeed:     nil, // the mug is empty, so the arm's default speed
 	}
 }
 

@@ -56,17 +56,20 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 		// to depth. Returned as float64 so in-process callers see the
 		// same type as gRPC callers (structpb forces all numbers to
 		// double on the wire).
-		"count":                   float64(s.queue.Len()),
-		"orders":                  orderMaps,
-		"is_paused":               s.lease.isPaused(),
-		"is_busy":                 s.lease.busy(),
-		"arm_holder":              s.lease.holderName(),
-		"current_step":            step,
-		"bean_options":            stringsToAny(s.menu().BeanOptions()),
-		"can_serve_decaf":         slices.Contains(s.menu().Beans, "decaf"),
-		"fault_active":            s.faultAlarm.Active(),
-		"accept_delivery":         s.deliveryAccepting(),
-		"mug_drinks_available":    s.cfg.CanServeMugDrinks,
+		"count":        float64(s.queue.Len()),
+		"orders":       orderMaps,
+		"is_paused":    s.lease.isPaused(),
+		"is_busy":      s.lease.busy(),
+		"arm_holder":   s.lease.holderName(),
+		"current_step": step,
+		// The beans an order may name, regular first, for a client to offer.
+		"bean_options": stringsToAny(s.menu().BeanOptions()),
+		// Kept for clients that predate bean_options.
+		"can_serve_decaf":      slices.Contains(s.menu().Beans, "decaf"),
+		"fault_active":         s.faultAlarm.Active(),
+		"accept_delivery":      s.deliveryAccepting(),
+		"mug_drinks_available": s.cfg.CanServeMugDrinks,
+		// Whether report_issue is wired to a sensor, for the kiosk to offer it.
 		"issue_reports_available": s.issueSink != nil,
 	}
 	if s.cfg.CanServeIced {
@@ -211,6 +214,7 @@ var coffeeCommands = []commandDef{
 		}
 		return s.runCupFlow(ctx, count)
 	}},
+	// Stream deck key commands.
 	{key: "action", needsStr: true,
 		spanName: func(cmd map[string]any) string { return "action[" + cmd["action"].(string) + "]" },
 		run: func(s *beanjaminCoffee, ctx context.Context, cmd map[string]any) (map[string]any, error) {

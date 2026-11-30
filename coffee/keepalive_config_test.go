@@ -108,6 +108,7 @@ func TestKeepAliveWindowContains(t *testing.T) {
 		t    time.Time
 		want bool
 	}{
+		// 2026-01-15 is a Thursday, 2026-01-17 a Saturday.
 		{"just before open", time.Date(2026, 1, 15, 7, 44, 59, 0, ny), false},
 		{"exactly at open", time.Date(2026, 1, 15, 7, 45, 0, 0, ny), true},
 		{"midday", time.Date(2026, 1, 15, 12, 0, 0, 0, ny), true},
@@ -137,8 +138,10 @@ func TestKeepAliveWindowContainsAcrossDST(t *testing.T) {
 		utc  time.Time
 		want bool
 	}{
+		// 2026-01-15 is a Thursday (EST, UTC-5).
 		{"january 12:30 UTC is 07:30 EST", time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC), false},
 		{"january 13:00 UTC is 08:00 EST", time.Date(2026, 1, 15, 13, 0, 0, 0, time.UTC), true},
+		// 2026-07-15 is a Wednesday (EDT, UTC-4).
 		{"july 12:30 UTC is 08:30 EDT", time.Date(2026, 7, 15, 12, 30, 0, 0, time.UTC), true},
 		{"july 11:30 UTC is 07:30 EDT", time.Date(2026, 7, 15, 11, 30, 0, 0, time.UTC), false},
 	}
@@ -209,6 +212,7 @@ func TestValidateKeepAlive(t *testing.T) {
 			name: "margin exactly at the limit is rejected",
 			cfg: &Config{HasSeparateBrewButtons: true, KeepAlive: &KeepAlive{
 				AutoStart: "07:45", End: "17:00", Timezone: "UTC",
+				// 45 + 2*5 = 55, which is the limit and therefore too tight.
 				AfterMin: 45, CheckIntervalMin: 5,
 			}},
 			wantErr: true,

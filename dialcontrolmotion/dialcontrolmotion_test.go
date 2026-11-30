@@ -207,13 +207,13 @@ func TestAccelMultiplier(t *testing.T) {
 		smoothed float64
 		want     float64
 	}{
-		{0, 1},
-		{0.5, 1},
-		{1, 1},
+		{0, 1},   // below threshold pins to 1
+		{0.5, 1}, // still below
+		{1, 1},   // exactly at threshold
 		{2, math.Pow(2, 1.5)},
-		{4, 8},
-		{9, 10},
-		{1000, 10},
+		{4, 8},     // 4^1.5 = 8
+		{9, 10},    // 27 capped at max
+		{1000, 10}, // far past, capped
 	}
 	for _, tt := range tests {
 		if got := s.accelMultiplier(tt.smoothed, "x"); !almostEqual(got, tt.want, 1e-6) {

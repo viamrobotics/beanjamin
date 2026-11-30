@@ -26,9 +26,9 @@ func TestRankCentroidsByProximity_Single(t *testing.T) {
 
 func TestRankCentroidsByProximity_SortsClosestFirst(t *testing.T) {
 	c := []r3.Vector{
-		{X: 200, Y: 0, Z: 0},
-		{X: 110, Y: 0, Z: 0},
-		{X: 150, Y: 0, Z: 0},
+		{X: 200, Y: 0, Z: 0}, // 100mm from gripper
+		{X: 110, Y: 0, Z: 0}, // 10mm
+		{X: 150, Y: 0, Z: 0}, // 50mm
 	}
 	gripper := r3.Vector{X: 100, Y: 0, Z: 0}
 	got := RankCentroidsByProximity(c, gripper)
@@ -59,8 +59,8 @@ func TestRankCentroidsByProximity_KeepsAllNoCutoff(t *testing.T) {
 
 func TestRankCentroidsByProximity_TiesStable(t *testing.T) {
 	c := []r3.Vector{
-		{X: 110, Y: 0, Z: 0},
-		{X: 90, Y: 0, Z: 0},
+		{X: 110, Y: 0, Z: 0}, // 10mm
+		{X: 90, Y: 0, Z: 0},  // 10mm — tie
 	}
 	gripper := r3.Vector{X: 100, Y: 0, Z: 0}
 	got := RankCentroidsByProximity(c, gripper)
@@ -105,9 +105,9 @@ func TestMergeNearbyCentroids_NoNearDuplicates(t *testing.T) {
 func TestMergeNearbyCentroids_AveragesWithinRadius(t *testing.T) {
 	in := []r3.Vector{
 		{X: 0, Y: 0, Z: 0},
-		{X: 30, Y: 0, Z: 0},
+		{X: 30, Y: 0, Z: 0}, // within 40 of cluster 0 -> merged
 		{X: 100, Y: 0, Z: 0},
-		{X: 110, Y: 0, Z: 0},
+		{X: 110, Y: 0, Z: 0}, // within 40 of cluster 1 -> merged
 	}
 	got := MergeNearbyCentroids(in, 40)
 	want := []r3.Vector{{X: 15}, {X: 105}}

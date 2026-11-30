@@ -61,6 +61,7 @@ func defaultLever() lever {
 	return lever{
 		DialAxisWorldX: 872.5, DialAxisWorldZ: 322.8,
 		GripRadiusMM: 72, TiltFromWallDeg: 33,
+		// The taught pose's Y, moved out along the lever to the 72 mm grip.
 		GripWorldY:      -17.3 + (72-63.7)*0.5446,
 		DryRunOffsetYMM: 85,
 		// The valve pours fully by about 35 degrees of turn.
@@ -73,7 +74,7 @@ func defaultLever() lever {
 func (l lever) pose(deg, back float64) spatialmath.Pose {
 	t := l.TiltFromWallDeg * math.Pi / 180
 	dir := r3.Vector{X: math.Cos(t), Y: -math.Sin(t)}
-	grip := r3.Vector{X: -l.GripRadiusMM * math.Cos(t)}
+	grip := r3.Vector{X: -l.GripRadiusMM * math.Cos(t)} // relative to the axis, at GripWorldY
 	rot := spatialmath.NewPoseFromOrientation(&spatialmath.R4AA{Theta: deg * math.Pi / 180, RY: 1})
 	rel := spatialmath.Compose(rot, spatialmath.NewPose(
 		grip.Sub(dir.Mul(back)),
@@ -342,7 +343,7 @@ func jogConstraints() *motionplan.Constraints {
 
 func jogLoop(ctx context.Context, machine *client.RobotClient, mot motion.Service, l lever) error {
 	t := l.TiltFromWallDeg * math.Pi / 180
-	in := r3.Vector{X: math.Cos(t), Y: -math.Sin(t)}
+	in := r3.Vector{X: math.Cos(t), Y: -math.Sin(t)} // along the lever, toward the dial
 	wall := r3.Vector{X: -math.Sin(t), Y: -math.Cos(t)}
 	up := r3.Vector{Z: 1}
 	dirs := map[string]r3.Vector{"i": in, "o": in.Mul(-1), "w": wall, "a": wall.Mul(-1), "u": up, "d": up.Mul(-1)}

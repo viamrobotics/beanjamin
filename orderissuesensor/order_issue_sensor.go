@@ -92,7 +92,9 @@ func (s *orderIssueSensor) PushIssueReport(r order.IssueReport) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending = append(s.pending, map[string]any{
-		"order_id":    r.OrderID,
+		// The order-events reading with the same order_id describes the order.
+		"order_id": r.OrderID,
+		// A catalog key, or "other" for a freeform report.
 		"issue":       r.Issue,
 		"description": r.Description,
 		"severity":    r.Severity,
