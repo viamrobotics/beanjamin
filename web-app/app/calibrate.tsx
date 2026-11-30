@@ -167,6 +167,8 @@ const AGE_STYLE = {
 } as const;
 
 function StalenessBanner({ generatedAt }: { generatedAt: string }) {
+  // Reads the clock during render: prerendering this view (moving it out of
+  // page.tsx's useSearchParams Suspense boundary) would cause a hydration mismatch.
   const age = manifestAge(generatedAt);
 
   return (

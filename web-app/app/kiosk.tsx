@@ -142,6 +142,7 @@ export function Kiosk() {
   const [misspelled, setMisspelled] = useState("");
   const [loading, setLoading] = useState(false);
   const [welcomeBack, setWelcomeBack] = useState<string | null>(null);
+  const [faceStepEmail, setFaceStepEmail] = useState<string | null>(null);
   const [usuals, setUsuals] = useState<Usual[]>([]);
   const orderableUsuals = usuals.filter(
     (u) =>
@@ -308,7 +309,7 @@ export function Kiosk() {
     setAppError(null);
 
     const rewindToNameAfterFailure = () => {
-      if (step === "face-register") setWelcomeBack(name);
+      if (step === "face-register") setFaceStepEmail(email.trim());
       setStep("name");
     };
 
@@ -379,13 +380,15 @@ export function Kiosk() {
       setMisspelled(misspelledName);
 
       const fromLink = !!prefillEmail.trim();
+      const faceStepDone = faceStepEmail === email.trim();
       console.log("[app] handleSubmit:", {
         email: email.trim(),
         welcomeBack,
+        faceStepDone,
         fromLink,
         name,
       });
-      if (email.trim() && !welcomeBack && !fromLink) {
+      if (email.trim() && !welcomeBack && !faceStepDone && !fromLink) {
         console.log("[app] routing to face-register");
         setStep("face-register");
       } else {
@@ -395,7 +398,9 @@ export function Kiosk() {
             ? "no email"
             : fromLink
               ? "personal link"
-              : "returning customer",
+              : faceStepDone
+                ? "face step already done"
+                : "returning customer",
         );
         await placeOrder(misspelledName);
       }
@@ -412,12 +417,15 @@ export function Kiosk() {
     setName(prefillName);
     setEmail(prefillEmail);
     setWelcomeBack(null);
+    setFaceStepEmail(null);
     setUsuals([]);
   }
 
-  const leaveReport = useCallback(() => setStep("welcome"), []);
+  function leaveReport() {
+    setStep("welcome");
+  }
 
-  const handleConfirmationDismiss = useCallback(() => {
+  function handleConfirmationDismiss() {
     setStep("welcome");
     setName(prefillName);
     setEmail(prefillEmail);
@@ -427,13 +435,14 @@ export function Kiosk() {
     setMilk("");
     setSpice("");
     setWelcomeBack(null);
+    setFaceStepEmail(null);
     setUsuals([]);
     setAppError(null);
-  }, [prefillName, prefillEmail]);
+  }
 
-  const handleTrackerEmpty = useCallback(() => {
+  function handleTrackerEmpty() {
     setTrackerMode("hidden");
-  }, []);
+  }
 
   const handleTrackerClose = useCallback(async () => {
     if (!viamConn) {

@@ -12,7 +12,46 @@ import {
   unslugStep,
   VIDEO_MIME,
   PLAN_MIME,
+  fetchAllBinaryPages,
 } from "./data";
+
+function fakeItems(ids: string[]): VIAM.dataApi.BinaryData[] {
+  return ids.map(
+    (id) =>
+      new VIAM.dataApi.BinaryData({
+        metadata: new VIAM.dataApi.BinaryMetadata({ binaryDataId: id }),
+      })
+  );
+}
+
+test("binary queries follow the cursor past a full page", async () => {
+  const pages: Record<string, { data: string[]; last: string }> = {
+    "": { data: ["a", "b"], last: "b" },
+    b: { data: ["c", "d"], last: "d" },
+    d: { data: ["e"], last: "e" },
+  };
+  const asked: (string | undefined)[] = [];
+  const all = await fetchAllBinaryPages(async (last) => {
+    asked.push(last);
+    const page = pages[last ?? ""];
+    return { data: fakeItems(page.data), last: page.last };
+  }, 2);
+  assert.deepEqual(
+    all.map((d) => d.metadata?.binaryDataId),
+    ["a", "b", "c", "d", "e"]
+  );
+  assert.deepEqual(asked, [undefined, "b", "d"]);
+});
+
+test("binary queries stop on an empty cursor", async () => {
+  let calls = 0;
+  const all = await fetchAllBinaryPages(async () => {
+    calls++;
+    return { data: fakeItems(["a", "b"]), last: "" };
+  }, 2);
+  assert.equal(all.length, 2);
+  assert.equal(calls, 1);
+});
 
 test("the mime type is what separates clips from plan files", () => {
   assert.deepEqual(buildOrderFileFilter(["order-1"], [VIDEO_MIME]).mimeType, [

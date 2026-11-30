@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useEffectEvent,
   useState,
   useRef,
   useCallback,
@@ -147,12 +148,13 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
 
   const visible = orders.filter((o) => !cancelling.has(o.id));
 
+  const notifyEmpty = useEffectEvent(() => onEmpty());
   useEffect(() => {
     if (persistent) return;
     if (hasSeenOrders.current && visible.length === 0) {
-      onEmpty();
+      notifyEmpty();
     }
-  }, [visible.length, onEmpty, persistent]);
+  }, [visible.length, persistent]);
 
   if (visible.length === 0 && !persistent) return null;
 

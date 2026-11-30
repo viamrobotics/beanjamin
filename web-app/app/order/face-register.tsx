@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
-import { StreamClient } from "@viamrobotics/sdk";
+import { useEffect, useEffectEvent, useRef, useState, useCallback } from "react";
+import { useCameraStream } from "../lib/useCameraStream";
 import {
   registerCustomerFace,
   finishRegistration,
@@ -60,12 +60,10 @@ export function FaceRegister({
   );
   const [error, setError] = useState<string | null>(null);
   const [cameraName, setCameraName] = useState<string | null>(null);
-  const [streamReady, setStreamReady] = useState(false);
   const [snapshots, setSnapshots] = useState<(string | null)[]>([]);
   const [retakeIdx, setRetakeIdx] = useState<number | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamClientRef = useRef<StreamClient | null>(null);
   const cancelled = useRef(false);
 
   const [discarder] = useState(() =>
@@ -91,10 +89,7 @@ export function FaceRegister({
     discardCaptures();
     onSkip();
   }
-  const handleSkipRef = useRef(handleSkip);
-  useEffect(() => {
-    handleSkipRef.current = handleSkip;
-  });
+  const skipFromEffect = useEffectEvent(handleSkip);
 
   useEffect(() => {
     if (status !== "prompt") return;
@@ -103,7 +98,7 @@ export function FaceRegister({
       const left = Math.ceil((deadline - Date.now()) / 1000);
       if (left <= 0) {
         clearInterval(tick);
-        handleSkipRef.current();
+        skipFromEffect();
       } else {
         setOptInSecondsLeft(left);
       }
@@ -124,56 +119,16 @@ export function FaceRegister({
           "[face-register] failed to get camera name, skipping face registration:",
           err
         );
-        handleSkipRef.current();
+        skipFromEffect();
       });
   }, [viamConn]);
 
-  useEffect(() => {
-    if (!viamConn || !cameraName || (status !== "running" && status !== "retaking")) {
-      console.log("[face-register] stream skipped:", {
-        viamConn: !!viamConn,
-        cameraName,
-        status,
-      });
-      return;
-    }
-
-    let stopped = false;
-
-    async function startStream() {
-      try {
-        console.log("[face-register] starting stream for:", cameraName);
-        const sc = new StreamClient(viamConn!.robotClient);
-        streamClientRef.current = sc;
-
-        const mediaStream = await sc.getStream(cameraName!);
-        if (stopped) return;
-
-        if (videoRef.current) {
-          videoRef.current.srcObject = mediaStream;
-          await videoRef.current.play();
-          setStreamReady(true);
-          console.log("[face-register] stream playing");
-        }
-      } catch (err) {
-        console.error("[face-register] stream error:", err);
-      }
-    }
-
-    startStream();
-
-    return () => {
-      stopped = true;
-      if (streamClientRef.current && cameraName) {
-        streamClientRef.current.remove(cameraName).catch(() => {});
-        streamClientRef.current = null;
-      }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
-      setStreamReady(false);
-    };
-  }, [viamConn, cameraName, status]);
+  const { ready: streamReady } = useCameraStream(
+    viamConn,
+    cameraName,
+    status === "running" || status === "retaking",
+    videoRef
+  );
 
   const captureOne = useCallback(
     async (idx: number) => {

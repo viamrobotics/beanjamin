@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { StreamClient } from "@viamrobotics/sdk";
+import { useRef } from "react";
 import type { ViamConnection } from "../lib/viamClient";
+import { useCameraStream } from "../lib/useCameraStream";
 
 const DEFAULT_CAM_NAME = "cam";
 
@@ -19,51 +19,13 @@ export function CamFeed({
 }) {
   const name = cameraName || DEFAULT_CAM_NAME;
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamClientRef = useRef<StreamClient | null>(null);
-  const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
-
   const unavailable = !viamConn || viamConn.machineId === "dev-machine";
-
-  useEffect(() => {
-    if (unavailable) return;
-
-    let stopped = false;
-    const video = videoRef.current;
-
-    async function startStream() {
-      try {
-        const sc = new StreamClient(viamConn!.robotClient);
-        await sc.remove(name).catch(() => {});
-        if (stopped) return;
-        streamClientRef.current = sc;
-        const mediaStream = await sc.getStream(name);
-        if (stopped) return;
-        if (video) {
-          video.srcObject = mediaStream;
-          await video.play();
-          setReady(true);
-        }
-      } catch (err) {
-        console.error("[cam-feed] stream error:", err);
-        setFailed(true);
-      }
-    }
-
-    startStream();
-
-    return () => {
-      stopped = true;
-      if (streamClientRef.current) {
-        streamClientRef.current.remove(name).catch(() => {});
-        streamClientRef.current = null;
-      }
-      if (video) {
-        video.srcObject = null;
-      }
-      setReady(false);
-    };
-  }, [viamConn, unavailable, name]);
+  const { ready, failed } = useCameraStream(
+    viamConn,
+    name,
+    !unavailable,
+    videoRef
+  );
 
   if (unavailable || failed) return null;
 

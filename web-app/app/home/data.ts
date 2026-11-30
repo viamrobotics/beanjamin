@@ -510,20 +510,55 @@ export function buildOrderFileFilter(
   });
 }
 
+const BINARY_PAGE_SIZE = 500;
+
+type BinaryPageFetcher = (
+  last: string | undefined
+) => Promise<{ data: VIAM.dataApi.BinaryData[]; last: string }>;
+
+/** Every match of a binary-data query, following `last` until a short page. */
+export async function fetchAllBinaryPages(
+  fetchPage: BinaryPageFetcher,
+  pageSize: number
+): Promise<VIAM.dataApi.BinaryData[]> {
+  const all: VIAM.dataApi.BinaryData[] = [];
+  let last: string | undefined;
+  for (;;) {
+    const page = await fetchPage(last);
+    all.push(...page.data);
+    if (page.data.length < pageSize || !page.last) return all;
+    last = page.last;
+  }
+}
+
+async function binaryMetadataByFilter(
+  client: VIAM.ViamClient,
+  filter: VIAM.dataApi.Filter
+): Promise<VIAM.dataApi.BinaryData[]> {
+  return fetchAllBinaryPages(
+    (last) =>
+      client.dataClient.binaryDataByFilter(
+        filter,
+        BINARY_PAGE_SIZE,
+        undefined,
+        last,
+        false,
+        false,
+        false
+      ),
+    BINARY_PAGE_SIZE
+  );
+}
+
 export async function loadVideosForOrder(
   client: VIAM.ViamClient,
   orderId: string
 ): Promise<OrderVideo[]> {
-  const result = await client.dataClient.binaryDataByFilter(
-    buildOrderFileFilter([orderId], [VIDEO_MIME]),
-    100,
-    undefined,
-    undefined,
-    false,
-    false,
-    false
+  const data = await binaryMetadataByFilter(
+    client,
+    buildOrderFileFilter([orderId], [VIDEO_MIME])
   );
-  return result.data
+  return data
     .filter((d) => d.metadata?.binaryDataId)
     .map((d) => ({
       binaryDataId: d.metadata!.binaryDataId,
@@ -539,8 +574,6 @@ export async function getBinarySignedUrl(
   return client.dataClient.createBinaryDataSignedURL(binaryDataId);
 }
 
-const VIDEO_COUNT_PAGE_SIZE = 500;
-
 export async function countVideosForOrders(
   client: VIAM.ViamClient,
   orderIds: string[]
@@ -549,16 +582,11 @@ export async function countVideosForOrders(
   for (const id of orderIds) counts.set(id, 0);
   if (orderIds.length === 0) return counts;
 
-  const result = await client.dataClient.binaryDataByFilter(
-    buildOrderFileFilter(orderIds, [VIDEO_MIME]),
-    VIDEO_COUNT_PAGE_SIZE,
-    undefined,
-    undefined,
-    false,
-    false,
-    false
+  const data = await binaryMetadataByFilter(
+    client,
+    buildOrderFileFilter(orderIds, [VIDEO_MIME])
   );
-  for (const item of result.data) {
+  for (const item of data) {
     const itemTags = item.metadata?.captureMetadata?.tags ?? [];
     for (const t of itemTags) {
       if (counts.has(t)) counts.set(t, (counts.get(t) ?? 0) + 1);
@@ -658,8 +686,6 @@ export const STEP_TAG_PREFIX = "step_";
 export const MOTION_TAG_PREFIX = "motion_";
 export const PLANNING_SUCCESS_TAG = "planning_success";
 
-const PLAN_PAGE_SIZE = 1000;
-
 const PLAN_STAMP = /^\d{8}_(\d{2})(\d{2})(\d{2})\.(\d{3})_/;
 
 export function planTimeLabel(fileName: string): string {
@@ -677,17 +703,12 @@ export async function loadPlanRequestsForOrder(
   client: VIAM.ViamClient,
   orderId: string
 ): Promise<PlanRequestFile[]> {
-  const result = await client.dataClient.binaryDataByFilter(
-    buildOrderFileFilter([orderId], [PLAN_MIME]),
-    PLAN_PAGE_SIZE,
-    undefined,
-    undefined,
-    false,
-    false,
-    false
+  const data = await binaryMetadataByFilter(
+    client,
+    buildOrderFileFilter([orderId], [PLAN_MIME])
   );
 
-  const files = result.data
+  const files = data
     .filter((d) => d.metadata?.binaryDataId)
     .map((d) => {
       const tags = d.metadata?.captureMetadata?.tags ?? [];

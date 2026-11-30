@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useEffectEvent } from "react";
 import { DrinkName } from "./drink-name";
 
 const HEARTS = [
@@ -34,14 +34,11 @@ export function OrderConfirmation({
   onDismiss,
   showBack = true,
 }: OrderConfirmationProps) {
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const dismiss = useEffectEvent(() => onDismiss());
   useEffect(() => {
-    timerRef.current = setTimeout(onDismiss, 4000);
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [onDismiss]);
+    const t = setTimeout(dismiss, 4000);
+    return () => clearTimeout(t);
+  }, []);
 
   const maxVw = 90;
   const charsPerLine = misspelled.length;

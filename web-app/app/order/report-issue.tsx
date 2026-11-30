@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
   RECENT_ORDERS_DAYS,
   getQueue,
@@ -187,11 +187,12 @@ export function ReportIssue({
     };
   }, [viamConn]);
 
+  const leaveAfterThanks = useEffectEvent(() => onBack());
   useEffect(() => {
     if (!done) return;
-    const t = setTimeout(onBack, THANKS_DISMISS_MS);
+    const t = setTimeout(leaveAfterThanks, THANKS_DISMISS_MS);
     return () => clearTimeout(t);
-  }, [done, onBack]);
+  }, [done]);
 
   const synced = new Set((history ?? []).map((o) => o.id));
   const orders: RecentOrder[] = [
