@@ -8,10 +8,12 @@ import (
 
 	"github.com/golang/geo/r3"
 	toggleswitch "go.viam.com/rdk/components/switch"
+	"go.viam.com/rdk/logging"
 	"go.viam.com/rdk/module/trace"
 	"go.viam.com/rdk/referenceframe"
 	"go.viam.com/rdk/services/vision"
 	"go.viam.com/rdk/spatialmath"
+	viz "go.viam.com/rdk/vision"
 
 	"beanjamin/coffee/geom"
 )
@@ -33,6 +35,11 @@ const (
 var errNoItemsDetected = errors.New("no items detected")
 
 const noItemRetryDelay = 15 * time.Second
+
+const (
+	detectAttempts   = 3
+	detectRetryDelay = 300 * time.Millisecond
+)
 
 const observeDedupMm = 40.0
 
@@ -133,13 +140,37 @@ func (t *pickupTarget) heldGeometries(cand geom.Candidate) ([]spatialmath.Geomet
 	return geom.MugGeometries(center, t.dims.boxDims(), t.handle.DepthMm, t.handle.WidthMm, containerYaw(t.grabRel), t.label)
 }
 
+// detectObjects retries a failed detection because the RealSense intermittently refuses to build a
+// point cloud from a color frame older than ~1 s ("no recent color frame"), while the next frame is
+// usually fresh.
+func detectObjects(ctx context.Context, svc vision.Service, logger logging.Logger) ([]*viz.Object, error) {
+	var err error
+	for attempt := 1; attempt <= detectAttempts; attempt++ {
+		var objects []*viz.Object
+		objects, err = svc.GetObjectPointClouds(ctx, "", nil)
+		if err == nil {
+			return objects, nil
+		}
+		if attempt == detectAttempts {
+			break
+		}
+		logger.Warnf("detection attempt %d/%d failed, retrying in %s: %v", attempt, detectAttempts, detectRetryDelay, err)
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(err, ctx.Err())
+		case <-time.After(detectRetryDelay):
+		}
+	}
+	return nil, fmt.Errorf("after %d attempts: %w", detectAttempts, err)
+}
+
 func (s *beanjaminCoffee) observeVantage(ctx context.Context, t *pickupTarget) ([]geom.Candidate, error) {
 	logger := s.activeOrderLogger()
 
 	// Pass an empty camera name so the vision service falls back to its own
 	// configured default camera. t.cameraName is still used below to transform
 	// detection centroids from the camera frame into world coords.
-	objects, err := t.vision.GetObjectPointClouds(ctx, "", nil)
+	objects, err := detectObjects(ctx, t.vision, logger)
 	if err != nil {
 		return nil, fmt.Errorf("detect: %w", err)
 	}
