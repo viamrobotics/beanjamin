@@ -97,6 +97,9 @@ type beanjaminCoffee struct {
 	mugObserveSw          toggleswitch.Switch
 	servingSlot           *servingSlotStore
 	dirtyContainerSlot    *servingSlotStore
+	recorder              *orderRecorder
+	replay                *replayInputs
+	skipWaits             bool
 	slotDisplays          *slotDisplays
 }
 
@@ -368,6 +371,10 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		}
 		s.machineActivity = newMachineActivityStore(logger)
 		go s.keepAliveLoop(window)
+	}
+
+	if conf.SaveMotionRequestsDir != "" {
+		s.installRecorder()
 	}
 
 	if conf.CanServeIced {

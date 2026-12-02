@@ -103,7 +103,7 @@ func (s *beanjaminCoffee) brewAndPrep(ctx, cancelCtx context.Context, drink stri
 	if started := brewStarted.Load(); started != 0 {
 		remaining := s.drinkBrewTime(drink) - time.Since(time.Unix(0, started))
 		s.activeOrderLogger().Infof("waiting out the remaining %s of the %s brew (prep error: %v)", remaining, drink, prepErr)
-		if waitErr := waitOutBrew(ctx, cancelCtx, remaining); waitErr != nil {
+		if waitErr := s.waitOutBrew(ctx, cancelCtx, remaining); waitErr != nil {
 			return fmt.Errorf("brew_and_prep: %w", errors.Join(prepErr, waitErr))
 		}
 	} else if settleErr != nil {
@@ -116,7 +116,7 @@ func (s *beanjaminCoffee) handOffBrewWait(ctx, cancelCtx context.Context, drink 
 	return s.handOff(ctx, move{name: "brew wait", run: func(ctx context.Context) error {
 		remaining := s.drinkBrewTime(drink) - time.Since(time.Unix(0, brewStarted.Load()))
 		s.activeOrderLogger().Infof("waiting out the remaining %s of the %s brew", remaining, drink)
-		if err := waitOutBrew(ctx, cancelCtx, remaining); err != nil {
+		if err := s.waitOutBrew(ctx, cancelCtx, remaining); err != nil {
 			return fmt.Errorf("brew_and_prep: %w", err)
 		}
 		s.recordMachineActivity()

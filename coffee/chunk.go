@@ -173,15 +173,22 @@ func (s *beanjaminCoffee) runMotionNow(ctx, cancelCtx context.Context, pause tim
 	if err := s.runMotion(ctx, m); err != nil {
 		return err
 	}
-	return sleepCtx(ctx, pause, m.name)
+	return s.sleepCtx(ctx, pause, m.name)
 }
 
-func sleepCtx(ctx context.Context, d time.Duration, name string) error {
+func (s *beanjaminCoffee) after(d time.Duration) <-chan time.Time {
+	if s.skipWaits {
+		d = 0
+	}
+	return time.After(d)
+}
+
+func (s *beanjaminCoffee) sleepCtx(ctx context.Context, d time.Duration, name string) error {
 	if d <= 0 {
 		return nil
 	}
 	select {
-	case <-time.After(d):
+	case <-s.after(d):
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("cancelled during pause after %q: %w", name, ctx.Err())

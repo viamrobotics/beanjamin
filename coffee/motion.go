@@ -564,6 +564,8 @@ func (s *beanjaminCoffee) savePlanRequestAndResponse(req *armplanning.PlanReques
 
 func (s *beanjaminCoffee) savePlanFile(req *armplanning.PlanRequest, plan motionplan.Plan, label string, planErr error, name string) {
 	logger := s.activeOrderLogger()
+	step, _ := s.currentStep.Load().(string)
+	s.recorder.noteMotion(req, label, step, planErr)
 	dir := s.cfg.SaveMotionRequestsDir
 	if dir == "" {
 		return
@@ -573,7 +575,6 @@ func (s *beanjaminCoffee) savePlanFile(req *armplanning.PlanRequest, plan motion
 		outcome = tagPlanningFailure
 	}
 	orderID := s.queue.CurrentID()
-	step, _ := s.currentStep.Load().(string)
 	tagDir := planRequestTagDir(dir, orderID, step, label, outcome)
 	if err := os.MkdirAll(tagDir, 0o755); err != nil {
 		logger.Warnf("save plan request: create dir: %v", err)

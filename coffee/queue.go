@@ -91,6 +91,7 @@ func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Or
 	var execErr error
 	startedAt := time.Now()
 	s.clips.WritePendingSave(o, videoFrom, logger)
+	s.startOrderRecording(ctx, o)
 
 	defer func() {
 		if r := recover(); r != nil {
@@ -103,6 +104,7 @@ func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Or
 		if execErr != nil {
 			failedStep, _ = s.currentStep.Load().(string)
 		}
+		s.finishOrderRecording(o, execErr, failedStep, time.Since(startedAt))
 		s.notifyOrderReading(order.Reading{
 			Order:             o,
 			ExecErr:           execErr,
