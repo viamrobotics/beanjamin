@@ -110,10 +110,31 @@ func (s *beanjaminCoffee) openAndVerifyOpen(ctx context.Context) error {
 	return s.handOff(ctx, move{name: "open gripper", run: s.openUntilOpen})
 }
 
+// gripperPositionModeOpenPos is the uFactory driver's own fully-open target.
+const gripperPositionModeOpenPos = 840.0
+
 func (s *beanjaminCoffee) openUntilOpen(ctx context.Context) error {
 	if err := s.gripper.Open(ctx, nil); err != nil {
 		return fmt.Errorf("open: %w", err)
 	}
+	err := s.waitUntilOpen(ctx)
+	if !errors.Is(err, errGripperNotOpen) {
+		return err
+	}
+	// The G2's force-control open is sometimes accepted without the jaws moving.
+	// The position-mode move re-enables the gripper first, and that is what has
+	// recovered it on the machine.
+	s.activeOrderLogger().Warnf("%v; retrying the open in position mode", err)
+	if _, setErr := s.gripper.DoCommand(ctx, map[string]any{"set": gripperPositionModeOpenPos}); setErr != nil {
+		return fmt.Errorf("%w; position-mode retry: %w", err, setErr)
+	}
+	if err := s.waitUntilOpen(ctx); err != nil {
+		return fmt.Errorf("after a position-mode retry: %w", err)
+	}
+	return nil
+}
+
+func (s *beanjaminCoffee) waitUntilOpen(ctx context.Context) error {
 	deadline := time.Now().Add(s.gripperOpenTimeout())
 	for {
 		select {

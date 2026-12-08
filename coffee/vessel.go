@@ -42,7 +42,7 @@ func (s *beanjaminCoffee) approachBrewedVessel(ctx, cancelCtx context.Context, v
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if err := s.openGripper(ctx); err != nil {
+	if err := s.openAndVerifyOpen(ctx); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
