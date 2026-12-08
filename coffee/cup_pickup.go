@@ -341,18 +341,18 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 	}
 
 	if err := s.gripper.Open(ctx, nil); err != nil {
-		s.recoverToObserve(ctx, cancelCtx, t, true)
+		s.recoverToObserve(ctx, cancelCtx, t)
 		return fmt.Errorf("open gripper for grab: %w", err)
 	}
 	time.Sleep(gripperPause)
 
 	if err := s.executePlan(ctx, grabPlan, speedSlow); err != nil {
-		s.recoverToObserve(ctx, cancelCtx, t, true)
+		s.retreatAndRecoverToObserve(ctx, cancelCtx, t, approachPD)
 		return fmt.Errorf("grab centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
 	}
 
 	if err := s.grabAndVerifyHolding(ctx, t.label); err != nil {
-		s.recoverToObserve(ctx, cancelCtx, t, !errors.Is(err, errGripMissed))
+		s.retreatAndRecoverToObserve(ctx, cancelCtx, t, approachPD)
 		return fmt.Errorf("grab %s: %w", t.label, err)
 	}
 
@@ -364,20 +364,32 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		s.activeOrderLogger().Warnf("dynamic %s pickup: attach geometry failed, continuing untracked: %v", t.label, err)
 	}
 
-	if err := s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed); err != nil {
+	if err := s.retreatToApproach(ctx, t, approachPD); err != nil {
 		return afterCommit(fmt.Errorf("retreat with %s grabbed (centroid x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err))
 	}
 	return nil
 }
 
-func (s *beanjaminCoffee) recoverToObserve(ctx, cancelCtx context.Context, t *pickupTarget, closeJaws bool) {
-	logger := s.activeOrderLogger()
-	if closeJaws {
-		if _, err := s.gripper.Grab(ctx, nil); err != nil {
-			logger.Warnf("dynamic %s pickup: recover: close gripper: %v", t.label, err)
-		}
-		time.Sleep(gripperPause)
+func (s *beanjaminCoffee) retreatToApproach(ctx context.Context, t *pickupTarget, approachPD *poseData) error {
+	return s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed)
+}
+
+// The retreat runs before the jaws close: closing at the grab pose would catch
+// an item a snagged grab left between them (order 66936cfa).
+func (s *beanjaminCoffee) retreatAndRecoverToObserve(ctx, cancelCtx context.Context, t *pickupTarget, approachPD *poseData) {
+	if err := s.retreatToApproach(ctx, t, approachPD); err != nil {
+		s.activeOrderLogger().Warnf("dynamic %s pickup: recover: retreat to the approach pose: %v", t.label, err)
+		return
 	}
+	s.recoverToObserve(ctx, cancelCtx, t)
+}
+
+func (s *beanjaminCoffee) recoverToObserve(ctx, cancelCtx context.Context, t *pickupTarget) {
+	logger := s.activeOrderLogger()
+	if _, err := s.gripper.Grab(ctx, nil); err != nil {
+		logger.Warnf("dynamic %s pickup: recover: close gripper: %v", t.label, err)
+	}
+	time.Sleep(gripperPause)
 
 	observeStep := Step{PoseName: t.observeHomePose, PoseSwitch: t.observeSw}
 	if err := s.executeStep(ctx, cancelCtx, observeStep); err != nil {
