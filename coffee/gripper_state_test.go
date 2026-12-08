@@ -86,21 +86,30 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 		successiveReads       []float64
 		doErr                 error
 		timeoutSec            float64
+		setErr                error
 		wantErr               bool
 		wantErrGripperNotOpen bool
 		wantReads             int
+		wantSets              int
 	}{
 		{name: "open on first read", successiveReads: []float64{850}, wantReads: 1},
 		{name: "opens slowly", successiveReads: []float64{357, 500, 850}, timeoutSec: 5, wantReads: 3},
-		{name: "never opens", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 1},
+		// Orders 3cd8054b and 260531ab: the force-control open was accepted but the jaws stayed shut.
+		{name: "stuck shut recovers in position mode", successiveReads: []float64{357, 850}, timeoutSec: 0.001, wantReads: 2, wantSets: 1},
+		{name: "never opens", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 2, wantSets: 1},
+		{name: "position-mode retry errors", successiveReads: []float64{357}, timeoutSec: 0.001, setErr: errors.New("bus"), wantErr: true, wantErrGripperNotOpen: true, wantReads: 1, wantSets: 1},
 		{name: "read error not stuck", doErr: errors.New("boom"), wantErr: true, wantErrGripperNotOpen: false, wantReads: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			opened, reads := 0, 0
+			opened, reads, sets := 0, 0, 0
 			g := inject.NewGripper("g")
 			g.OpenFunc = func(context.Context, map[string]any) error { opened++; return nil }
-			g.DoFunc = func(context.Context, map[string]any) (map[string]any, error) {
+			g.DoFunc = func(_ context.Context, cmd map[string]any) (map[string]any, error) {
+				if _, ok := cmd["set"]; ok {
+					sets++
+					return map[string]any{}, tc.setErr
+				}
 				reads++
 				if tc.doErr != nil {
 					return nil, tc.doErr
@@ -120,7 +129,10 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 				t.Errorf("errors.Is(err, errGripperNotOpen) = %v, want %v (err=%v)", got, tc.wantErrGripperNotOpen, err)
 			}
 			if opened != 1 {
-				t.Errorf("Open called %d times, want exactly 1 — the retry polls, it does not re-command", opened)
+				t.Errorf("Open called %d times, want exactly 1", opened)
+			}
+			if sets != tc.wantSets {
+				t.Errorf("position-mode set called %d times, want %d", sets, tc.wantSets)
 			}
 			if reads != tc.wantReads {
 				t.Errorf("position reads = %d, want %d", reads, tc.wantReads)
