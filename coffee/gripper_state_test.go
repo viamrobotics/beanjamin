@@ -86,6 +86,7 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 		successiveReads       []float64
 		doErr                 error
 		timeoutSec            float64
+		openErr               error
 		setErr                error
 		wantErr               bool
 		wantErrGripperNotOpen bool
@@ -98,13 +99,16 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 		{name: "stuck shut recovers in position mode", successiveReads: []float64{357, 850}, timeoutSec: 0.001, wantReads: 2, wantSets: 1},
 		{name: "never opens", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 2, wantSets: 1},
 		{name: "position-mode retry errors", successiveReads: []float64{357}, timeoutSec: 0.001, setErr: errors.New("bus"), wantErr: true, wantErrGripperNotOpen: true, wantReads: 1, wantSets: 1},
+		// Order 44f8c46e: a driver that detects the ignored open fails the Open itself.
+		{name: "open errors recovers in position mode", openErr: errors.New("gripper did not move"), successiveReads: []float64{850}, wantReads: 1, wantSets: 1},
+		{name: "open errors never opens", openErr: errors.New("gripper did not move"), successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 1, wantSets: 1},
 		{name: "read error not stuck", doErr: errors.New("boom"), wantErr: true, wantErrGripperNotOpen: false, wantReads: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			opened, reads, sets := 0, 0, 0
 			g := inject.NewGripper("g")
-			g.OpenFunc = func(context.Context, map[string]any) error { opened++; return nil }
+			g.OpenFunc = func(context.Context, map[string]any) error { opened++; return tc.openErr }
 			g.DoFunc = func(_ context.Context, cmd map[string]any) (map[string]any, error) {
 				if _, ok := cmd["set"]; ok {
 					sets++
