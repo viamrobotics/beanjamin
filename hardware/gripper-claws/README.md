@@ -14,6 +14,7 @@ The coffee service's motion planning models the claws, not this mesh. If a repri
 
 - **`gripper:claws` geometry:** reported by the gripper component.
 - **`coffee-claws-middle` frame:** the claws' obstacle.
+- **Mug seat (`mugSeatInGripPoint`, `coffee/held_geometry.go`):** where the closed claws hold a mug's center, 5 mm back from `grip-point`. Measure it again after a reprint.
 - **`grip-point` frame:** the tool point every claw pose and relative pose is taught against. A longer or shorter claw moves it, and every taught pose with it.
 
 Any other part the claws need to hold should copy the portafilter handle's grip profile and peg dimples, so the claws close on it the same way.
