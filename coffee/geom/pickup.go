@@ -118,18 +118,38 @@ func ContainerBox(centroid, dims r3.Vector, yawRad float64, label string) (spati
 	return box, nil
 }
 
-// MugGeometries models a mug as two upright boxes for collision checks: the
-// body, built by ContainerBox from bodyDims, and the handle, as tall as the
-// body, handleWidthMm along the grab heading and handleDepthMm out to the
-// left. The robot grips a mug with its left jaw through the handle's loop, so
-// the handle sticks out to the arm's left: the grab heading (yawRad, the
-// grab's GraspYaw) turned 90 degrees counter-clockwise seen from above. It sits
-// flush against the body's left side. Returns [body, handle]; the handle's
-// label is label + "-handle".
+// mugBodyBoxes is how many boxes make up a mug's round body. Box-box collision
+// checks are exact, unlike the RDK's Cylinder (v1.18), which misses an
+// obstacle's edge pushed a few millimeters into the middle of one of its faces;
+// replace the boxes with a Cylinder once that is fixed.
+const mugBodyBoxes = 6
+
+// MugGeometries models a mug for collision checks as an upright round body and
+// a handle. The body is mugBodyBoxes boxes, each as long as the mug is wide and
+// diameter × tan(90°/mugBodyBoxes) across, turned evenly about the mug's axis:
+// together they cover the round mug and stick out past it by at most 1.4 mm for
+// an 80 mm mug, where a single box's corners would stick out 17 mm. The handle
+// is a box as tall as the body, handleWidthMm along the grab heading and
+// handleDepthMm out to the left. The robot grips a mug with its left jaw through
+// the handle's loop, so the handle sticks out to the arm's left: the grab
+// heading (yawRad, the grab's GraspYaw) turned 90 degrees counter-clockwise seen
+// from above. It sits flush against the body's left side. Returns the body
+// boxes, labeled label, label + "-body-1" and so on, then the handle, labeled
+// label + "-handle".
 func MugGeometries(centroid, bodyDims r3.Vector, handleDepthMm, handleWidthMm, yawRad float64, label string) ([]spatialmath.Geometry, error) {
-	body, err := ContainerBox(centroid, bodyDims, yawRad, label)
-	if err != nil {
-		return nil, err
+	step := math.Pi / mugBodyBoxes
+	slatDims := r3.Vector{X: bodyDims.X, Y: bodyDims.X * math.Tan(step/2), Z: bodyDims.Z}
+	geoms := make([]spatialmath.Geometry, 0, mugBodyBoxes+1)
+	for i := range mugBodyBoxes {
+		slatLabel := label
+		if i > 0 {
+			slatLabel = fmt.Sprintf("%s-body-%d", label, i)
+		}
+		slat, err := ContainerBox(centroid, slatDims, yawRad+float64(i)*step, slatLabel)
+		if err != nil {
+			return nil, err
+		}
+		geoms = append(geoms, slat)
 	}
 	offset := bodyDims.Y/2 + handleDepthMm/2
 	handleCenter := centroid.Add(r3.Vector{X: -math.Sin(yawRad) * offset, Y: math.Cos(yawRad) * offset})
@@ -138,7 +158,7 @@ func MugGeometries(centroid, bodyDims r3.Vector, handleDepthMm, handleWidthMm, y
 	if err != nil {
 		return nil, err
 	}
-	return []spatialmath.Geometry{body, handle}, nil
+	return append(geoms, handle), nil
 }
 
 const graspHeadingMinHorizontal = 0.1
