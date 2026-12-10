@@ -706,7 +706,7 @@ Returns `{"status": "complete", "action": "open_door"}`.
 
 ### Mug drinks
 
-Setting `can_serve_mug_drinks` adds mug-based drinks (Americano, hot water). The mug is fetched with its own vision pipeline (`mug_vision_service_name` / `mug_observe_pose_switcher_name`) and tracked as a held item made of a body box (`mug_dimensions`) plus a handle box (`mug_handle_dimensions`). The handle sticks out to the arm's left and the left jaw passes through the handle's loop, so the grip is at the mug's middle, where the handle is centered. The mug is set on the serving shelf with the shared `serving_*` offsets, like a cup or glass; see `mug_grab_relative_pose` for the grip-height arithmetic.
+Setting `can_serve_mug_drinks` adds mug-based drinks (Americano, hot water). The mug is fetched with its own vision pipeline (`mug_vision_service_name` / `mug_observe_pose_switcher_name`) and tracked as a held item made of a round body (`mug_dimensions`, modeled as six boxes turned evenly about the mug's axis, which stick out past the round mug by at most 1.4 mm for an 80 mm mug) plus a handle box (`mug_handle_dimensions`). The handle sticks out to the arm's left and the left jaw passes through the handle's loop, so the grip is at the mug's middle, where the handle is centered. The mug is set on the serving shelf with the shared `serving_*` offsets, like a cup or glass; see `mug_grab_relative_pose` for the grip-height arithmetic.
 
 With the flag set, startup requires these poses:
 
