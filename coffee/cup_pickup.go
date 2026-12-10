@@ -132,14 +132,6 @@ func (s *beanjaminCoffee) mugPickupTarget() *pickupTarget {
 	}
 }
 
-func (t *pickupTarget) heldGeometries(cand geom.Candidate) ([]spatialmath.Geometry, error) {
-	if t.handle == nil {
-		return []spatialmath.Geometry{cand.Geom}, nil
-	}
-	center := cand.Geom.Pose().Point().Add(r3.Vector{Y: t.grabRel.Y})
-	return geom.MugGeometries(center, t.dims.boxDims(), t.handle.DepthMm, t.handle.WidthMm, containerYaw(t.grabRel), t.label)
-}
-
 // detectObjects retries a failed detection because the RealSense intermittently refuses to build a
 // point cloud from a color frame older than ~1 s ("no recent color frame"), while the next frame is
 // usually fresh.
@@ -356,9 +348,12 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		return fmt.Errorf("grab %s: %w", t.label, err)
 	}
 
-	geoms, err := t.heldGeometries(cand)
-	if err == nil {
-		err = s.attachDetectedGeometries(ctx, t.label, geoms)
+	// A grasped mug sits in the claw seat whatever the detection said, so it is
+	// modeled from its configured size there; a cup or glass keeps its detected box.
+	if t.handle != nil {
+		err = s.attachConfiguredMugGeometry(ctx)
+	} else {
+		err = s.attachDetectedGeometry(ctx, t.label, cand.Geom)
 	}
 	if err != nil {
 		s.activeOrderLogger().Warnf("dynamic %s pickup: attach geometry failed, continuing untracked: %v", t.label, err)
