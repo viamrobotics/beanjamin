@@ -168,12 +168,35 @@ func (sc *sceneState) configuredMugGeometries(at placement, cfg *Config) ([]spat
 		return nil, fmt.Errorf("mug_dimensions, mug_handle_dimensions and mug_grab_relative_pose must be configured")
 	}
 	grabRel := cfg.MugGrabRelativePose
-	centroid, err := sc.graspCentroid(at, grabRel)
+	centroid, err := sc.mugSeatCentroid(at, grabRel)
 	if err != nil {
 		return nil, err
 	}
 	h := cfg.MugHandleDimensions
 	return geom.MugGeometries(centroid, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, containerYaw(grabRel), pickupLabelMug)
+}
+
+// mugSeatInGripPoint is where the closed claws hold a mug's center, in
+// grip-point coordinates: on the claws' centerline, 5 mm back toward the arm
+// along the tool axis. The jaws center the mug's round body between them, so a
+// grasped mug ends up here however far the claws reached in to grab it.
+// Measured on Cappuccina with the standard 80 mm mug: grip-point is 235 mm out
+// from the arm's flange and the grasped mug's center 230 mm. A reprint of the
+// claws (hardware/gripper-claws) or a different mug means measuring it again.
+var mugSeatInGripPoint = r3.Vector{Z: -5}
+
+// mugSeatCentroid returns the world point a grasped mug's center sits at: the
+// claw seat (mugSeatInGripPoint), at the height the grab placed it below
+// grip-point (mug_grab_relative_pose's z). Unlike graspCentroid, the rest of the
+// grab offset plays no part, since it only sets where the claws reach to.
+func (sc *sceneState) mugSeatCentroid(at placement, grabRel *RelativePose) (r3.Vector, error) {
+	seatPIF := referenceframe.NewPoseInFrame(gripPoint, spatialmath.NewPoseFromPoint(mugSeatInGripPoint))
+	tf, err := at.transform(sc.fs, seatPIF, referenceframe.World)
+	if err != nil {
+		return r3.Vector{}, fmt.Errorf("transform mug seat to world: %w", err)
+	}
+	seatWorld := tf.(*referenceframe.PoseInFrame).Pose().Point()
+	return seatWorld.Sub(r3.Vector{Z: grabRel.Z}), nil
 }
 
 func containerYaw(grabRel *RelativePose) float64 {
