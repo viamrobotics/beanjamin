@@ -2,14 +2,8 @@ package coffee
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
 
 	"github.com/golang/geo/r3"
-	"go.viam.com/rdk/logging"
 	"go.viam.com/rdk/referenceframe"
 	"go.viam.com/rdk/spatialmath"
 
@@ -39,7 +33,7 @@ type placementArea struct {
 	originFrame       string
 	shieldFrame       string
 	surfaceCollisions []AllowedCollision
-	slots             *servingSlotStore
+	slots             *persistedUint
 }
 
 func (s *beanjaminCoffee) servingArea() placementArea {
@@ -68,63 +62,6 @@ func (s *beanjaminCoffee) emptyCupArea() placementArea {
 		return s.dirtyContainerArea()
 	}
 	return s.servingArea()
-}
-
-type servingSlotStore struct {
-	mu    sync.Mutex
-	next  uint64
-	label string
-	path  string
-}
-
-func newServingSlotStore(logger logging.Logger, label, file string) *servingSlotStore {
-	st := &servingSlotStore{label: label}
-
-	dir := os.Getenv("VIAM_MODULE_DATA")
-	if dir == "" {
-		logger.Warnf("%s: VIAM_MODULE_DATA is unset — the slot counter will be kept in "+
-			"memory only and restart at slot 1 after a reconfigure", label)
-		return st
-	}
-	st.path = filepath.Join(dir, file)
-
-	raw, err := os.ReadFile(st.path)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			logger.Warnf("%s: reading %s: %v — starting at slot 1", label, st.path, err)
-		}
-		return st
-	}
-	n, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
-	if err != nil {
-		logger.Warnf("%s: %s holds %q, which is not a slot counter: %v — starting at slot 1",
-			label, st.path, string(raw), err)
-		return st
-	}
-
-	st.next = n
-	logger.Infof("%s: resuming slot counter at %d (loaded from %s)", label, n, st.path)
-	return st
-}
-
-func (st *servingSlotStore) get() uint64 {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.next
-}
-
-func (st *servingSlotStore) set(logger logging.Logger, next uint64) {
-	st.mu.Lock()
-	st.next = next
-	path := st.path
-	st.mu.Unlock()
-
-	if path == "" {
-		return
-	}
-	if err := os.WriteFile(path, []byte(strconv.FormatUint(next, 10)), 0o644); err != nil {
-		logger.Warnf("%s: persisting slot counter to %s: %v", st.label, path, err)
-	}
 }
 
 // areaGeometry returns the world-frame center pose and box dimensions of the

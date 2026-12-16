@@ -81,24 +81,12 @@ func TestValidateMugDrinksRequiresFields(t *testing.T) {
 func TestValidateHotChocolate(t *testing.T) {
 	cfg := validMugDrinksConfig()
 	cfg.CanServeHotChocolate = true
-	cfg.UsageSensorName = "usage"
 	if _, _, err := cfg.Validate("path"); err != nil {
 		t.Fatalf("complete hot chocolate config: %v", err)
 	}
-
-	for want, breakCfg := range map[string]func(*Config){
-		"can_serve_mug_drinks": func(c *Config) { c.CanServeMugDrinks = false },
-		"usage_sensor_name":    func(c *Config) { c.UsageSensorName = "" },
-	} {
-		t.Run(want, func(t *testing.T) {
-			cfg := validMugDrinksConfig()
-			cfg.CanServeHotChocolate = true
-			cfg.UsageSensorName = "usage"
-			breakCfg(cfg)
-			if _, _, err := cfg.Validate("path"); err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("want an error naming %q, got %v", want, err)
-			}
-		})
+	cfg.CanServeMugDrinks = false
+	if _, _, err := cfg.Validate("path"); err == nil || !strings.Contains(err.Error(), "can_serve_mug_drinks") {
+		t.Fatalf("want an error naming can_serve_mug_drinks, got %v", err)
 	}
 }
 

@@ -2,20 +2,17 @@ package coffee
 
 import (
 	"math"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/golang/geo/r3"
-	"go.viam.com/rdk/logging"
 	"go.viam.com/rdk/referenceframe"
 	"go.viam.com/rdk/spatialmath"
 )
 
 func TestEmptyCupAreaPrefersDirtyContainerArea(t *testing.T) {
 	s := sceneCoffee(t)
-	s.servingSlot = &servingSlotStore{}
-	s.dirtyContainerSlot = &servingSlotStore{}
+	s.servingSlot = &persistedUint{}
+	s.dirtyContainerSlot = &persistedUint{}
 
 	if got := s.emptyCupArea(); got.frame != servingAreaFrameName || got.slots != s.servingSlot {
 		t.Fatalf("without a dirty-container area: got %q, want %q with the serving counter", got.frame, servingAreaFrameName)
@@ -24,8 +21,8 @@ func TestEmptyCupAreaPrefersDirtyContainerArea(t *testing.T) {
 	for _, name := range []string{dirtyContainerAreaFrameName, dirtyContainerAreaOriginFrameName} {
 		t.Run(name, func(t *testing.T) {
 			s := sceneCoffee(t)
-			s.servingSlot = &servingSlotStore{}
-			s.dirtyContainerSlot = &servingSlotStore{}
+			s.servingSlot = &persistedUint{}
+			s.dirtyContainerSlot = &persistedUint{}
 			frame, err := referenceframe.NewStaticFrame(name, spatialmath.NewZeroPose())
 			if err != nil {
 				t.Fatal(err)
@@ -56,52 +53,6 @@ func TestServingAreaDropZOffset(t *testing.T) {
 	addHeldItem(t, s, testBox(t, spatialmath.NewZeroPose()))
 	if got := s.servingAreaDropZOffset(); math.Abs(got-40) > 1e-6 {
 		t.Fatalf("height-derived offset = %g, want 40", got)
-	}
-}
-
-func TestServingSlotStoreRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("VIAM_MODULE_DATA", dir)
-	logger := logging.NewTestLogger(t)
-
-	first := newServingSlotStore(logger, servingAreaFrameName, servingSlotFile)
-	if got := first.get(); got != 0 {
-		t.Errorf("get() on an empty store = %d, want 0", got)
-	}
-
-	first.set(logger, 7)
-	if got := first.get(); got != 7 {
-		t.Errorf("get() after set = %d, want 7", got)
-	}
-
-	second := newServingSlotStore(logger, servingAreaFrameName, servingSlotFile)
-	if got := second.get(); got != 7 {
-		t.Errorf("get() on a reloaded store = %d, want 7", got)
-	}
-}
-
-func TestServingSlotStoreWithoutModuleData(t *testing.T) {
-	t.Setenv("VIAM_MODULE_DATA", "")
-	logger := logging.NewTestLogger(t)
-
-	st := newServingSlotStore(logger, servingAreaFrameName, servingSlotFile)
-	st.set(logger, 3)
-	if got := st.get(); got != 3 {
-		t.Errorf("in-memory get() = %d, want 3", got)
-	}
-}
-
-func TestServingSlotStoreCorruptFile(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("VIAM_MODULE_DATA", dir)
-	logger := logging.NewTestLogger(t)
-
-	if err := os.WriteFile(filepath.Join(dir, servingSlotFile), []byte("not a number"), 0o644); err != nil {
-		t.Fatalf("seeding a corrupt file: %v", err)
-	}
-
-	if got := newServingSlotStore(logger, servingAreaFrameName, servingSlotFile).get(); got != 0 {
-		t.Errorf("get() with a corrupt file = %d, want 0", got)
 	}
 }
 

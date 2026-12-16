@@ -191,7 +191,7 @@ func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 		for _, side := range []leverSide{leverLeft, leverRight} {
 			poses = append(poses,
 				requiredPose{s.clawsSw, side.approachPose()},
-				requiredPose{s.clawsSw, side.pushPose()},
+				requiredPose{s.clawsSw, side.leverPose()},
 			)
 		}
 	}
