@@ -52,7 +52,7 @@ func TestCheckChocolateFrames(t *testing.T) {
 	if err := checkChocolateFrames(fs); err == nil {
 		t.Fatal("missing dispenser frames should be an error")
 	}
-	for _, name := range []string{frameChocolateDispenser, frameChocolateLever} {
+	for _, name := range []string{frameChocolateStation, frameChocolateDispenser, frameChocolateLever} {
 		f, err := referenceframe.NewStaticFrame(name, spatialmath.NewZeroPose())
 		if err != nil {
 			t.Fatal(err)

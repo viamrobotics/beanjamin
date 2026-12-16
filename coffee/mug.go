@@ -33,7 +33,7 @@ var (
 	}
 	chocolateStation = mugStation{
 		name: "chocolate", approach: clawPoseMugChocolateApproach, ready: clawPoseMugReadyForChocolate,
-		surface: heldItemTamperCollisions,
+		surface: heldItemChocolateStationCollisions,
 	}
 )
 

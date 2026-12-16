@@ -9,6 +9,8 @@ import (
 )
 
 const (
+	// frameChocolateStation is the plate the mug stands on under the dispenser.
+	frameChocolateStation   = "chocolate-station"
 	frameChocolateDispenser = "chocolate-dispenser"
 	// frameChocolateLever covers the lever's whole swing, both sides, so the
 	// claws may touch it only while they push it. Its origin sits on the
@@ -67,7 +69,7 @@ func storedLeverSide(v uint64) leverSide {
 }
 
 func checkChocolateFrames(fs *referenceframe.FrameSystem) error {
-	for _, name := range []string{frameChocolateDispenser, frameChocolateLever} {
+	for _, name := range []string{frameChocolateStation, frameChocolateDispenser, frameChocolateLever} {
 		if fs.Frame(name) == nil {
 			return fmt.Errorf("can_serve_hot_chocolate: frame %q is not in the frame system; add it as an obstacle", name)
 		}

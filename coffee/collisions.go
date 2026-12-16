@@ -37,8 +37,8 @@ var heldItemMachineCollisions = []AllowedCollision{
 	{Frame1: heldItemFrameName, Frame2: "coffee-machine-base"},
 }
 
-var heldItemTamperCollisions = []AllowedCollision{
-	{Frame1: heldItemFrameName, Frame2: "tamper-top"},
+var heldItemChocolateStationCollisions = []AllowedCollision{
+	{Frame1: heldItemFrameName, Frame2: frameChocolateStation},
 }
 
 var heldItemServingAreaCollisions = []AllowedCollision{

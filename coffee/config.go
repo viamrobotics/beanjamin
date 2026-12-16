@@ -256,7 +256,7 @@ type Config struct {
 	// MugHandleDimensions is the known handle box (see HandleDimensions).
 	MugHandleDimensions *HandleDimensions `json:"mug_handle_dimensions,omitempty"`
 	// CanServeHotChocolate enables the hot_chocolate drink: a mug set down
-	// under the powder dispenser on the tamper, dosed by pushing its lever, then
+	// on the chocolate station under the powder dispenser, dosed by pushing its lever, then
 	// topped up with hot water (coffee/chocolate.go). Requires
 	// can_serve_mug_drinks.
 	CanServeHotChocolate bool `json:"can_serve_hot_chocolate,omitempty"`
