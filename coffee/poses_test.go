@@ -88,8 +88,16 @@ func TestRequiredPosesConditional(t *testing.T) {
 	}
 
 	iced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true}}).requiredPoses()
-	if !hasPose(iced, glassPoseObserve) || !hasPose(iced, clawPoseIceMachineApproach) {
-		t.Error("can_serve_iced should require the glass and ice-machine poses")
+	if !hasPose(iced, glassPoseObserve) {
+		t.Error("can_serve_iced should require the glass observe pose")
+	}
+	for _, name := range []string{clawPoseIceDepositApproach, clawPoseIceDepositPlace, clawPoseIceLeverHover, clawPoseIceLeverEngage, clawPoseIceLeverPulled} {
+		if !hasPose(iced, name) {
+			t.Errorf("can_serve_iced should require the ice maker pose %q", name)
+		}
+	}
+	if hasPose((&beanjaminCoffee{cfg: &Config{}}).requiredPoses(), clawPoseIceLeverPulled) {
+		t.Error("a machine without iced drinks should not require the ice maker poses")
 	}
 	if hasPose(iced, milkApproachPose("left")) {
 		t.Error("can_serve_iced alone should not require the milk poses")

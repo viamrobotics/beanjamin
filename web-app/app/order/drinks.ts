@@ -96,10 +96,10 @@ const ICED_AND_MUG_DRINK_IDS: readonly string[] = [
 ];
 const NO_DRINKS: readonly string[] = [];
 
-// The menu drinks the machine can't make right now: the iced ones while its
-// ice machine is unreachable, and the mug drinks unless it reports
-// mug_drinks_available. A machine that doesn't report iced_available (older
-// module, or no iced drinks) keeps its iced drinks; one that doesn't report
+// The menu drinks the machine can't make: the iced ones when it reports
+// iced_available false (can_serve_iced off), and the mug drinks unless it
+// reports mug_drinks_available. A machine that doesn't report iced_available
+// (an older module) keeps its iced drinks; one that doesn't report
 // mug_drinks_available has no mug drinks. The arrays are shared constants so
 // the queue poll doesn't re-render the drink screen.
 export function unavailableDrinksOf(q: {

@@ -1,12 +1,7 @@
 package coffee
 
 import (
-	"context"
-	"errors"
 	"testing"
-
-	"go.viam.com/rdk/components/board"
-	"go.viam.com/rdk/testutils/inject"
 )
 
 func TestFreePlannedFirstStepsAllowNoCollisions(t *testing.T) {
@@ -25,31 +20,6 @@ func TestFreePlannedFirstStepsAllowNoCollisions(t *testing.T) {
 		if n := len(steps[0].AllowedCollisions); n != 0 {
 			t.Errorf("brewButtonSteps(%q)[0] allows %d collisions, want 0", poses[0], n)
 		}
-	}
-}
-
-func TestHoldIcePinDrivesThePinLowOnPanic(t *testing.T) {
-	s, _ := iceTestService(t, &Config{IceDispenseSec: 0.01})
-	var sets []bool
-	pin := &inject.GPIOPin{}
-	pin.SetFunc = func(_ context.Context, high bool, _ map[string]interface{}) error {
-		sets = append(sets, high)
-		if high {
-			panic(errors.New("driver panicked"))
-		}
-		return nil
-	}
-	brd := inject.NewBoard("ice-board")
-	brd.GPIOPinByNameFunc = func(string) (board.GPIOPin, error) { return pin, nil }
-	s.iceBoard = brd
-
-	func() {
-		defer func() { _ = recover() }()
-		_, _ = s.holdIcePin(context.Background(), context.Background())
-	}()
-
-	if len(sets) != 2 || !sets[0] || sets[1] {
-		t.Errorf("pin sets = %v, want [true false]", sets)
 	}
 }
 

@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"go.viam.com/rdk/components/arm"
-	"go.viam.com/rdk/components/board"
-	"go.viam.com/rdk/components/camera"
 	"go.viam.com/rdk/components/gripper"
 	"go.viam.com/rdk/components/sensor"
 	toggleswitch "go.viam.com/rdk/components/switch"
@@ -23,7 +21,6 @@ import (
 	"go.viam.com/rdk/services/vision"
 
 	"beanjamin/coffee/clips"
-	"beanjamin/coffee/icevision"
 	"beanjamin/coffee/order"
 	"beanjamin/coffee/report"
 	"beanjamin/coffee/speech"
@@ -61,8 +58,6 @@ type beanjaminCoffee struct {
 	speaker               *speech.Speaker
 	gripper               gripper.Gripper
 	clips                 *clips.Saver
-	iceBoard              board.Board
-	iceHealth             iceHealth
 	slackNotifier         *report.Notifier
 	customerDetector      generic.Service
 	delivery              *deliveryCart
@@ -90,7 +85,6 @@ type beanjaminCoffee struct {
 	drinkDurations        *drinkDurationStore
 	cupVision             vision.Service
 	cupCameraName         string
-	iceVision             *icevision.Detector
 	glassVision           vision.Service
 	glassObserveSw        toggleswitch.Switch
 	mugVision             vision.Service
@@ -259,19 +253,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		}
 	}
 
-	srcCamera, err := camera.FromProvider(deps, conf.SrcCameraName)
-	if err != nil {
-		return nil, fmt.Errorf("src_camera_name %q: %w", conf.SrcCameraName, err)
-	}
-
-	var iceBoard board.Board
-	if conf.IceDispenseBoardName != "" {
-		if iceBoard, err = board.FromProvider(deps, conf.IceDispenseBoardName); err != nil {
-			return nil, fmt.Errorf("ice_board_name %q: %w", conf.IceDispenseBoardName, err)
-		}
-		logger.Infof("ice board %q connected (pin %q)", conf.IceDispenseBoardName, conf.IceDispensePinName)
-	}
-
 	var pendingOrderClipsDir string
 	if conf.DataDir != "" {
 		pendingOrderClipsDir = filepath.Join(conf.DataDir, "pending-clips")
@@ -324,7 +305,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		settledScene:       &sceneState{fs: frameSystem},
 		speaker:            speaker,
 		faultAlarm:         speech.NewFaultAlarm(speaker, logger),
-		iceBoard:           iceBoard,
 		slackNotifier:      report.NewNotifier(slackNotifier),
 		customerDetector:   customerDetector,
 		delivery:           newDeliveryCart(),
@@ -345,7 +325,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		usageSensor:        usageSensor,
 		cupVision:          cupVision,
 		cupCameraName:      conf.SrcCameraName,
-		iceVision:          icevision.NewDetector(srcCamera, iceVisionParams(conf)),
 		glassVision:        glassVision,
 		glassObserveSw:     glassObserveSw,
 		mugVision:          mugVision,
@@ -370,9 +349,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		go s.keepAliveLoop(window)
 	}
 
-	if conf.CanServeIced {
-		go s.iceHealthLoop()
-	}
 	s.slotDisplays = newSlotDisplays(deps, conf.ServingSlotDisplays, logger)
 	go s.processQueue()
 	return s, nil
@@ -393,7 +369,6 @@ const closeWaitTimeout = 15 * time.Second
 func (s *beanjaminCoffee) Close(ctx context.Context) error {
 	s.closeOnce.Do(func() { close(s.queueStop) })
 	held := s.lease.shutdown()
-	s.closeIcePin()
 
 	if held && s.arm != nil {
 		stopCtx, stopCancel := context.WithTimeout(ctx, closeStopTimeout)

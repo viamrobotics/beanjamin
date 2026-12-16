@@ -160,6 +160,9 @@ func (s *beanjaminCoffee) recordedMotion(r *armRun, build motionBuilder) (*motio
 }
 
 func (s *beanjaminCoffee) runMotionNow(ctx, cancelCtx context.Context, pause time.Duration, build motionBuilder) error {
+	if s.run != nil && s.run.dry != nil {
+		return errors.New("plan_only: this step moves the arm before the rest can be planned, so it cannot be planned on its own")
+	}
 	ctx, done := mergedCancelContext(ctx, cancelCtx)
 	defer done()
 	_, inputs, err := s.armOnlyInputs(ctx)
@@ -207,6 +210,9 @@ func (s *beanjaminCoffee) flushChunk() error {
 		}
 	}
 	trajectories, err := s.planChunk(c.name, motions)
+	if err == nil {
+		err = s.checkChunkTurns(start[s.cfg.ArmName], motions, trajectories)
+	}
 	if err != nil {
 		r.planned = begin
 		if settleErr := s.settle(); settleErr != nil {
@@ -262,7 +268,26 @@ func (s *beanjaminCoffee) flushChunk() error {
 	return nil
 }
 
+// checkChunkTurns holds each planned motion that carries a turnLimit to it,
+// from where the previous motion ends (from, for the first).
+func (s *beanjaminCoffee) checkChunkTurns(from []referenceframe.Input, motions []*motionRequest, trajectories [][][]referenceframe.Input) error {
+	for i, m := range motions {
+		if m.turnLimit != nil && from != nil {
+			if err := m.turnLimit.check(m.name, from, trajectories[i]); err != nil {
+				return err
+			}
+		}
+		from = trajectories[i][len(trajectories[i])-1]
+	}
+	return nil
+}
+
 func (s *beanjaminCoffee) dispatch(r *armRun, m move) error {
+	if r.dry != nil {
+		r.dry.record(m)
+		r.ran(m)
+		return nil
+	}
 	if s.aheadRun() != nil {
 		r.queue(s, m)
 		return nil

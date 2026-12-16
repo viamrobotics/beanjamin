@@ -160,18 +160,18 @@ func TestDropFilterLeavesLockedFilterAlone(t *testing.T) {
 }
 
 func TestWithGlassAllowlist(t *testing.T) {
-	for _, name := range []string{"move_to_ice_dispense", "dispense_ice", "stage_glass", "pulse_ice_pin", "check_ice_level"} {
+	for _, name := range []string{"ice_place_glass", "dispense_ice", "stage_glass"} {
 		if err := checkWithGlassAllowed(name); err != nil {
 			t.Errorf("checkWithGlassAllowed(%q) = %v, want allowed", name, err)
 		}
 	}
-	for _, name := range []string{"fetch_glass", "grab_staged_glass", "grab_brewed_cup", "fetch_milk", "grind_coffee", "lock_portafilter", "serve_iced_coffee"} {
+	for _, name := range []string{"fetch_glass", "grab_staged_glass", "grab_brewed_cup", "fetch_milk", "grind_coffee", "lock_portafilter", "serve_iced_coffee", "ice_pull_flap", "ice_regrab_glass"} {
 		err := checkWithGlassAllowed(name)
 		if err == nil {
 			t.Errorf("checkWithGlassAllowed(%q) = nil, want refused", name)
 			continue
 		}
-		if !strings.Contains(err.Error(), "move_to_ice_dispense") {
+		if !strings.Contains(err.Error(), "ice_place_glass") {
 			t.Errorf("refusal for %q does not name the permitted actions: %v", name, err)
 		}
 	}

@@ -19,6 +19,9 @@ type motionRequest struct {
 	req       *armplanning.PlanRequest
 	speed     moveSpeed
 	repeatFor time.Duration
+	// turnLimit, when set, refuses a plan that turns a joint further than it
+	// allows from the move's start (checked before the arm moves).
+	turnLimit *jointTurnLimit
 }
 
 func toWorld(
@@ -311,6 +314,11 @@ func (s *beanjaminCoffee) runMotion(ctx context.Context, m *motionRequest) error
 	positions, err := s.planTrajectory(ctx, m.req, m.label)
 	if err != nil {
 		return err
+	}
+	if m.turnLimit != nil {
+		if err := m.turnLimit.check(m.name, m.req.StartState.Configuration()[s.cfg.ArmName], positions); err != nil {
+			return err
+		}
 	}
 	return s.runPositions(ctx, m.name, positions, buildMoveOptions(s.moveOptions(m.speed)), m.repeatFor)
 }

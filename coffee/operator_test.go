@@ -67,7 +67,6 @@ func TestCancelStopsAndNothingElse(t *testing.T) {
 func TestCloseStopsTheArmAndWaitsForTheHolder(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	s.queueStop = make(chan struct{})
-	s.iceBoard = nil
 
 	var stops atomic.Int32
 	a := inject.NewArm("arm")
@@ -105,7 +104,6 @@ func TestCloseStopsTheArmAndWaitsForTheHolder(t *testing.T) {
 func TestCloseIdleLeavesTheArmAlone(t *testing.T) {
 	s, _ := newTestCoffee(t, nil)
 	s.queueStop = make(chan struct{})
-	s.iceBoard = nil
 	a := inject.NewArm("arm")
 	a.StopFunc = func(context.Context, map[string]any) error {
 		t.Error("Close must not stop the arm when nothing holds it")

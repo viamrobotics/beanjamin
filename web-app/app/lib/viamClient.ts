@@ -326,12 +326,10 @@ export interface QueueStatus {
    */
   expected_wait_sec?: number;
   /**
-   * Whether the ice machine answered the coffee service's last probe. Only on
-   * a machine serving iced drinks; absent from older modules.
+   * Whether the machine serves the iced drinks (can_serve_iced). Older
+   * modules report it only while serving them, so absent means unknown.
    */
   iced_available?: boolean;
-  /** Why the ice machine is unavailable, for logs; "" while it is available. */
-  iced_unavailable_reason?: string;
   /**
    * Whether the machine serves the mug drinks (americano, hot_water), its
    * can_serve_mug_drinks; absent from older modules.

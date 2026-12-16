@@ -30,6 +30,10 @@ type sceneState struct {
 	doorOpenDegs float64
 
 	hotWaterOpenDegs float64
+
+	// iceFlapOpen is set while the claws hold the ice maker's flap pulled
+	// open (ice pouring); only proceed and reset_world clear it.
+	iceFlapOpen bool
 }
 
 func (sc *sceneState) clone() (*sceneState, error) {

@@ -184,11 +184,9 @@ func containerYaw(grabRel *RelativePose) float64 {
 }
 
 var withGlassActions = map[string]bool{
-	"move_to_ice_dispense": true,
-	"dispense_ice":         true,
-	"stage_glass":          true,
-	"pulse_ice_pin":        true,
-	"check_ice_level":      true,
+	"ice_place_glass": true,
+	"dispense_ice":    true,
+	"stage_glass":     true,
 }
 
 func checkWithGlassAllowed(name string) error {

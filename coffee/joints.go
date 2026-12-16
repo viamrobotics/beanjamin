@@ -59,3 +59,81 @@ func applyJointLimits(logger logging.Logger, fs *referenceframe.FrameSystem, ove
 	}
 	return nil
 }
+
+func radToDeg(r float64) float64 { return r * 180 / math.Pi }
+
+func degToRad(d float64) float64 { return d * math.Pi / 180 }
+
+// jointWindow narrows an arm's joint limits, in degrees by joint index (0 is
+// the base), for a stretch of moves: planned against a frame system it was
+// applied to, a move can only reach goal solutions inside it.
+type jointWindow map[int]JointLimitDegs
+
+// apply returns a copy of fs whose arm frame keeps only the part of its limits
+// inside w; fs itself is left alone.
+func (w jointWindow) apply(fs *referenceframe.FrameSystem, armName string) (*referenceframe.FrameSystem, error) {
+	out, err := copyFrameSystem(fs)
+	if err != nil {
+		return nil, err
+	}
+	sm, ok := out.Frame(armName).(*referenceframe.SimpleModel)
+	if !ok {
+		return nil, fmt.Errorf("can only window the joints of a SimpleModel, not %T (frame %q)", out.Frame(armName), armName)
+	}
+	names, dof := sm.MoveableFrameNames(), sm.DoF()
+	resolved := make(map[string]referenceframe.Limit, len(w))
+	for j, lim := range w {
+		if j < 0 || j >= len(names) || j >= len(dof) {
+			return nil, fmt.Errorf("frame %q has no joint %d", armName, j)
+		}
+		lo, hi := max(dof[j].Min, degToRad(lim.MinDegs)), min(dof[j].Max, degToRad(lim.MaxDegs))
+		if lo >= hi {
+			return nil, fmt.Errorf("joint %d window %.0f°..%.0f° lies outside its limits %.0f°..%.0f°",
+				j+1, lim.MinDegs, lim.MaxDegs, radToDeg(dof[j].Min), radToDeg(dof[j].Max))
+		}
+		resolved[names[j]] = referenceframe.Limit{Min: lo, Max: hi}
+	}
+	windowed, err := referenceframe.NewModelWithLimitOverrides(sm, resolved)
+	if err != nil {
+		return nil, fmt.Errorf("window the joints of %q: %w", armName, err)
+	}
+	if err := out.ReplaceFrame(windowed); err != nil {
+		return nil, fmt.Errorf("replace frame %q: %w", armName, err)
+	}
+	return out, nil
+}
+
+// jointTurnLimit caps how far a planned move may turn each joint away from
+// where the move starts: baseDegs for the base (joint index 0), jointDegs for
+// every other joint.
+type jointTurnLimit struct {
+	baseDegs, jointDegs float64
+}
+
+// jointTurns is how far each joint gets from start anywhere along positions,
+// in degrees.
+func jointTurns(start []referenceframe.Input, positions [][]referenceframe.Input) []float64 {
+	turns := make([]float64, len(start))
+	for _, p := range positions {
+		for j := range min(len(p), len(start)) {
+			turns[j] = max(turns[j], math.Abs(radToDeg(p[j]-start[j])))
+		}
+	}
+	return turns
+}
+
+// check refuses a planned move that turns a joint further than the limit,
+// wrapped as a planning failure: nothing has moved yet.
+func (l jointTurnLimit) check(name string, start []referenceframe.Input, positions [][]referenceframe.Input) error {
+	for j, turn := range jointTurns(start, positions) {
+		limit := l.jointDegs
+		if j == 0 {
+			limit = l.baseDegs
+		}
+		if turn > limit {
+			return fmt.Errorf("%w: the plan for %q turns joint %d by %.0f° (limit %.0f°); refusing it before moving",
+				errMotionPlanning, name, j+1, turn, limit)
+		}
+	}
+	return nil
+}

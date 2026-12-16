@@ -3,6 +3,7 @@ package coffee
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -198,5 +199,23 @@ func TestArmNear(t *testing.T) {
 	}
 	if armNear([]referenceframe.Input{0, 1}, want) {
 		t.Error("a different joint count should not be near")
+	}
+}
+
+func TestExecutionCauseDropsThePlannersLaterContext(t *testing.T) {
+	s, _ := runCoffee(t)
+	cause := errors.New("close gripper: not connected")
+	ctx := context.Background()
+
+	_ = s.handOff(ctx, move{name: "grab", run: func(context.Context) error { return cause }})
+	err := s.settle()
+	planned := fmt.Errorf("place_in_dirty-container-area: open gripper to release cup: %w", err)
+
+	if got := executionCause(planned); got != cause {
+		t.Errorf("executionCause = %v, want the execution failure alone", got)
+	}
+	planning := errors.New("motion planning failed")
+	if got := executionCause(planning); got != planning {
+		t.Errorf("executionCause changed a planner-side error: %v", got)
 	}
 }
