@@ -817,6 +817,10 @@ export function Kiosk() {
             <div className="fixed bottom-3 left-3 z-50 rounded bg-red-800 px-3 py-1.5 text-xs text-white">
               Camera token rejected: check the ipadcam value in the URL
             </div>
+          ) : ipadCam.status === "yielded" ? (
+            <div className="fixed bottom-3 left-3 z-50 rounded bg-neutral-800 px-3 py-1.5 text-xs text-white">
+              Another device is using the camera
+            </div>
           ) : (
             ipadCam.status !== "running" && (
               <button
@@ -825,11 +829,9 @@ export function Kiosk() {
               >
                 {ipadCam.status === "lost"
                   ? "Camera lost, tap to retry"
-                  : ipadCam.status === "yielded"
-                    ? "Another device is using the camera, tap to take over"
-                    : ipadCam.status === "starting"
-                      ? "Starting camera…"
-                      : "Tap to start camera"}
+                  : ipadCam.status === "starting"
+                    ? "Starting camera…"
+                    : "Tap to start camera"}
               </button>
             )
           )}
