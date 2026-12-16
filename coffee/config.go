@@ -255,6 +255,12 @@ type Config struct {
 	MugDimensions              *ContainerDimensions `json:"mug_dimensions,omitempty"`
 	// MugHandleDimensions is the known handle box (see HandleDimensions).
 	MugHandleDimensions *HandleDimensions `json:"mug_handle_dimensions,omitempty"`
+	// CanServeHotChocolate enables the hot_chocolate drink: a mug set down
+	// under the powder dispenser on the tamper, dosed by pushing its lever, then
+	// topped up with hot water (coffee/chocolate.go). Requires
+	// can_serve_mug_drinks and usage_sensor_name, which remembers the side the
+	// lever was last pushed to.
+	CanServeHotChocolate bool `json:"can_serve_hot_chocolate,omitempty"`
 
 	// Pour offsets from the center of the staged glass's rim, resolved against
 	// the staged glass in the frame system (glass_relative_poses.go). The
@@ -710,6 +716,15 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 			vision.Named(cfg.MugVisionServiceName).String(),
 			cfg.MugObservePoseSwitcherName,
 		)
+	}
+
+	if cfg.CanServeHotChocolate {
+		if !cfg.CanServeMugDrinks {
+			return nil, nil, fmt.Errorf("%s: can_serve_hot_chocolate requires can_serve_mug_drinks (the hot chocolate is served in a mug)", path)
+		}
+		if cfg.UsageSensorName == "" {
+			return nil, nil, fmt.Errorf("%s: can_serve_hot_chocolate requires usage_sensor_name (it records which side the dispenser lever stands on)", path)
+		}
 	}
 
 	if cfg.CanServeIcedLatte {

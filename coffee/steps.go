@@ -126,6 +126,7 @@ const (
 	stepPlacingMug           = "Placing mug"
 	stepAddingHotWater       = "Adding hot water"
 	stepAddingSpice          = "Adding spice"
+	stepAddingChocolate      = "Adding chocolate"
 	stepFinishingUp          = "Finishing up"
 	stepKeepAlive            = "Keep-alive purge"
 )
@@ -160,6 +161,20 @@ var hotWaterPhases = phasePlan{
 		{steps: []string{stepLockingPortafilter}},
 		{steps: []string{stepReleasingFilter}},
 		{steps: []string{stepPlacingMug}},
+		{steps: []string{stepAddingHotWater}},
+		{steps: []string{stepServing}},
+		{steps: []string{stepGrabbingFilter}},
+		{steps: []string{stepUnlockingPortafilter}},
+		{steps: []string{stepFinishingUp}},
+	},
+}
+
+var hotChocolatePhases = phasePlan{
+	slots: []phaseSlot{
+		{steps: []string{stepLockingPortafilter}},
+		{steps: []string{stepReleasingFilter}},
+		{steps: []string{stepPlacingMug}},
+		{steps: []string{stepAddingChocolate}},
 		{steps: []string{stepAddingHotWater}},
 		{steps: []string{stepServing}},
 		{steps: []string{stepGrabbingFilter}},

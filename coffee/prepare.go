@@ -58,7 +58,11 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 	}
 
 	if !order.BrewsCoffee(drink) {
-		return s.prepareHotWater(ctx, cancelCtx, o, phasesOf(hotWaterPhases))
+		plan := hotWaterPhases
+		if drink == order.HotChocolate {
+			plan = hotChocolatePhases
+		}
+		return s.prepareHotWater(ctx, cancelCtx, o, phasesOf(plan))
 	}
 	runPhase := phasesOf(drinkPhases)
 

@@ -21,13 +21,17 @@ func IsLungo(drink string) bool {
 // IsMug reports whether the drink is served in a mug the arm fetches by vision
 // (gated by can_serve_mug_drinks) rather than the espresso cup or the iced glass.
 func IsMug(drink string) bool {
-	return drink == "americano" || drink == "hot_water"
+	return drink == "americano" || drink == "hot_water" || drink == HotChocolate
 }
 
+// HotChocolate is chocolate powder from the dispenser topped up with hot water
+// in a mug (gated by can_serve_hot_chocolate).
+const HotChocolate = "hot_chocolate"
+
 // BrewsCoffee reports whether the drink runs the grind-and-brew cycle. Hot
-// water is the one drink that doesn't: it is dispensed straight into the mug.
+// water and hot chocolate don't: they are dispensed straight into the mug.
 func BrewsCoffee(drink string) bool {
-	return drink != "hot_water"
+	return drink != "hot_water" && drink != HotChocolate
 }
 
 // IsIced reports whether the drink uses the iced serving path
@@ -130,6 +134,9 @@ type Menu struct {
 	Milks []string
 	// MugDrinks gates the drinks served in a mug (the americano and hot water).
 	MugDrinks bool
+	// HotChocolate implies MugDrinks (the coffee config's Validate rejects it
+	// otherwise), so the one flag is the whole gate for a hot chocolate.
+	HotChocolate bool
 	// Spices are the spices on the rack, by the name an order asks for one with.
 	// Empty when the machine offers no spice.
 	Spices []string
@@ -148,6 +155,8 @@ func (m Menu) Supports(drink string) (supported bool, reason string) {
 		return m.IcedLatte, "can_serve_iced_latte=false"
 	case "americano", "hot_water":
 		return m.MugDrinks, "can_serve_mug_drinks=false"
+	case HotChocolate:
+		return m.HotChocolate, "can_serve_hot_chocolate=false"
 	default:
 		return false, "unsupported drink"
 	}

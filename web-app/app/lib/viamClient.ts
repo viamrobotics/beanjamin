@@ -338,6 +338,11 @@ export interface QueueStatus {
    */
   mug_drinks_available?: boolean;
   /**
+   * Whether the machine serves hot_chocolate, its can_serve_hot_chocolate;
+   * absent from older modules.
+   */
+  hot_chocolate_available?: boolean;
+  /**
    * The spices an iced latte can be dashed with (the machine's spice_options).
    * Absent when the machine offers no spice, and from older modules.
    */
@@ -427,6 +432,7 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
       iced_available: true,
       // So the mug drinks render orderable in dev mode.
       mug_drinks_available: true,
+      hot_chocolate_available: true,
       spice_options: ["cinnamon", "nutmeg"],
       issue_reports_available: true,
     };

@@ -193,6 +193,11 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 	if err := checkGrinderShields(frameSystem, conf.beanNames()); err != nil {
 		return nil, err
 	}
+	if conf.CanServeHotChocolate {
+		if err := checkChocolateFrames(frameSystem); err != nil {
+			return nil, err
+		}
+	}
 
 	cupVision, cameraObserveSw, err := visionPickup(deps, logger, "cup",
 		conf.CupVisionServiceName, conf.CameraObservePoseSwitcherName, conf.SrcCameraName)

@@ -10,7 +10,7 @@ import {
 } from "./drinks";
 
 test("iced drinks are unavailable only while the ice machine is reported down", () => {
-  const mug = { mug_drinks_available: true };
+  const mug = { mug_drinks_available: true, hot_chocolate_available: true };
   assert.deepEqual(unavailableDrinksOf({ ...mug, iced_available: false }), [
     "iced_coffee",
     "iced_latte",
@@ -24,16 +24,25 @@ test("iced drinks are unavailable only while the ice machine is reported down", 
 });
 
 test("mug drinks are unavailable unless the machine reports them", () => {
-  assert.deepEqual(unavailableDrinksOf({}), ["americano", "hot_water"]);
+  assert.deepEqual(unavailableDrinksOf({}), [
+    "americano",
+    "hot_water",
+    "hot_chocolate",
+  ]);
   assert.deepEqual(unavailableDrinksOf({ mug_drinks_available: false }), [
     "americano",
     "hot_water",
+    "hot_chocolate",
   ]);
   assert.deepEqual(unavailableDrinksOf({ iced_available: false }), [
     "iced_coffee",
     "iced_latte",
     "americano",
     "hot_water",
+    "hot_chocolate",
+  ]);
+  assert.deepEqual(unavailableDrinksOf({ mug_drinks_available: true }), [
+    "hot_chocolate",
   ]);
   assert.equal(unavailableDrinksOf({}), unavailableDrinksOf({}));
 });
@@ -121,6 +130,8 @@ test("order labels name the spice only for a drink that takes one", () => {
 
 test("hot water is labeled without beans", () => {
   assert.equal(orderLabel("hot_water", "decaf"), "Hot Water");
+  assert.equal(orderLabel("hot_chocolate", "decaf"), "Hot Chocolate");
+  assert.equal(spokenOrder("hot_chocolate"), "hot chocolate");
   assert.equal(spokenOrder("hot_water", "decaf"), "hot water");
   assert.equal(orderLabel("americano", "decaf"), "Americano, decaf");
 });

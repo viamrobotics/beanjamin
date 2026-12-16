@@ -184,6 +184,7 @@ func TestMugDrinkPredicates(t *testing.T) {
 	}{
 		{"americano", true, true, true},
 		{"hot_water", true, false, false},
+		{"hot_chocolate", true, false, false},
 		{"lungo", false, true, true},
 		{"espresso", false, true, false},
 		{"iced_coffee", false, true, true},
@@ -214,5 +215,14 @@ func TestSupportsMugDrinks(t *testing.T) {
 		if ok, _ := (Menu{MugDrinks: true}).Supports(drink); !ok {
 			t.Errorf("Supports(%q) on = false, want true", drink)
 		}
+	}
+}
+
+func TestSupportsHotChocolate(t *testing.T) {
+	if ok, reason := (Menu{MugDrinks: true}).Supports(HotChocolate); ok || reason != "can_serve_hot_chocolate=false" {
+		t.Errorf("Supports(hot_chocolate) off = %v, %q", ok, reason)
+	}
+	if ok, _ := (Menu{MugDrinks: true, HotChocolate: true}).Supports(HotChocolate); !ok {
+		t.Error("Supports(hot_chocolate) on = false, want true")
 	}
 }
