@@ -371,28 +371,28 @@ func TestMugGeometriesHandleOnLeft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("yaw %v: %v", yaw, err)
 		}
-		if len(geos) != 2 {
-			t.Fatalf("yaw %v: got %d geometries, want 2", yaw, len(geos))
+		if len(geos) != mugBodyBoxes+1 {
+			t.Fatalf("yaw %v: got %d geometries, want %d", yaw, len(geos), mugBodyBoxes+1)
 		}
 		if got := geos[0].Pose().Point(); got.Sub(centroid).Norm() > 1e-6 {
 			t.Errorf("yaw %v: body center %v, want %v", yaw, got, centroid)
 		}
 		want := centroid.Add(r3.Vector{X: -math.Sin(yaw), Y: math.Cos(yaw)}.Mul(40 + 19.5))
-		if got := geos[1].Pose().Point(); got.Sub(want).Norm() > 1e-6 {
+		if got := geos[len(geos)-1].Pose().Point(); got.Sub(want).Norm() > 1e-6 {
 			t.Errorf("yaw %v: handle center %v, want %v", yaw, got, want)
 		}
-		if got := geos[1].Pose().Point().Z; math.Abs(got-50) > 1e-6 {
+		if got := geos[len(geos)-1].Pose().Point().Z; math.Abs(got-50) > 1e-6 {
 			t.Errorf("yaw %v: handle Z %v, want 50", yaw, got)
 		}
-		dims := geos[1].ToProtobuf().GetBox().GetDimsMm()
+		dims := geos[len(geos)-1].ToProtobuf().GetBox().GetDimsMm()
 		if dims.X != 15 || dims.Y != 39 || dims.Z != 97 {
 			t.Errorf("yaw %v: handle dims %v, want (15,39,97)", yaw, dims)
 		}
-		if !spatialmath.OrientationAlmostEqual(geos[1].Pose().Orientation(), geos[0].Pose().Orientation()) {
-			t.Errorf("yaw %v: handle orientation %v, want body's %v", yaw, geos[1].Pose().Orientation(), geos[0].Pose().Orientation())
+		if !spatialmath.OrientationAlmostEqual(geos[len(geos)-1].Pose().Orientation(), geos[0].Pose().Orientation()) {
+			t.Errorf("yaw %v: handle orientation %v, want body's %v", yaw, geos[len(geos)-1].Pose().Orientation(), geos[0].Pose().Orientation())
 		}
-		if geos[1].Label() != "mug-handle" {
-			t.Errorf("yaw %v: handle label %q", yaw, geos[1].Label())
+		if geos[len(geos)-1].Label() != "mug-handle" {
+			t.Errorf("yaw %v: handle label %q", yaw, geos[len(geos)-1].Label())
 		}
 	}
 	yaw := GraspYaw(&spatialmath.OrientationVector{OX: 1})
@@ -403,14 +403,51 @@ func TestMugGeometriesHandleOnLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := geos[1].Pose().Point(); got.Y <= 0 || math.Abs(got.X) > 1e-6 {
+	if got := geos[len(geos)-1].Pose().Point(); got.Y <= 0 || math.Abs(got.X) > 1e-6 {
 		t.Errorf("handle at yaw 0 should be at +Y, got %v", got)
 	}
 	geos, err = MugGeometries(r3.Vector{}, body, 39, 15, math.Pi/2, "mug")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := geos[1].Pose().Point(); got.X >= 0 || math.Abs(got.Y) > 1e-6 {
+	if got := geos[len(geos)-1].Pose().Point(); got.X >= 0 || math.Abs(got.Y) > 1e-6 {
 		t.Errorf("handle at yaw pi/2 should be at -X, got %v", got)
+	}
+}
+
+func TestMugGeometriesBodyCoversRoundMug(t *testing.T) {
+	const radius = 40.0
+	for _, yaw := range []float64{0, 0.3, -math.Pi / 4} {
+		geos, err := MugGeometries(r3.Vector{}, r3.Vector{X: 2 * radius, Y: 2 * radius, Z: 97}, 39, 15, yaw, "mug")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := geos[:mugBodyBoxes]
+		// Walk out from the mug's axis in every direction to where the body
+		// ends: never inside the round mug, and never more than 1.5 mm past it,
+		// where a single box reached 16.6 mm.
+		for deg := 0; deg < 360; deg++ {
+			dir := r3.Vector{X: math.Cos(float64(deg) * math.Pi / 180), Y: math.Sin(float64(deg) * math.Pi / 180)}
+			covered := func(d float64) bool {
+				p := spatialmath.NewPoint(dir.Mul(d), "")
+				for _, g := range body {
+					if hit, _, _ := g.CollidesWith(p, 0); hit {
+						return true
+					}
+				}
+				return false
+			}
+			if !covered(radius - 0.01) {
+				t.Fatalf("yaw %v, %d°: body ends inside the round mug", yaw, deg)
+			}
+			if covered(radius + 1.5) {
+				t.Fatalf("yaw %v, %d°: body reaches more than 1.5 mm past the round mug", yaw, deg)
+			}
+		}
+		for i, g := range geos {
+			if g.Pose().Point().Z != 0 {
+				t.Fatalf("geometry %d not centered on the mug's height", i)
+			}
+		}
 	}
 }
