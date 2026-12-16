@@ -1624,6 +1624,7 @@ The service sends only the buttons that changed, and everything again every 30 s
 | ------- | ----------- |
 | `{"refill": "<button name>"}` | Reset that button's counter to 0 on the usage sensor, ask the monitor to re-check, and repaint. Returns `{"refill", "reading", "refreshed"}`; `refreshed` is false if the re-check or repaint failed (the counter is still reset). An unknown button name is an error. |
 | `{"refresh": true}` | Repaint every button now. Returns `{"buttons": {"<name>": {"text", "color", "state"}}}`. |
+| `{"get_counters": true}` | Read the monitor and return every button's counter in config order, without touching the stream deck: `{"counters": [{"name", "label", "value", "threshold", "state"}]}`. `threshold` is 0 when the button has none; `state` is `unknown` (and `value` 0) when the monitor has no reading for the counter. The kiosk's Refills screen (`web-app/app/order/refills.tsx`) shows these and marks a counter refilled with `refill`, so it expects this service to be named `refill-display`. |
 
 `Status` returns the same per-button map for what each button last showed. A button's `state` is `fresh`, `ok`, `near` or `due`.
 
