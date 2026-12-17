@@ -79,6 +79,14 @@ Cappuccina; the station sits at J1 ≈ -150) and the other joints on the near
 side of a full turn, and a planned move that turns a joint too far is refused
 before anything moves.
 
+`home` is a filter-frame pose, so the arm can stand there with its wrist a full
+turn wound (J4 277 / J6 -231.5 instead of -83 / 128.5). The station works in
+either turn of J4 (hover at J4 48 or -312), so `dispense_ice` after the glass
+pickup plans from every wrist state; `ice_pull_flap` run by hand from a wound
+home can't reach the hover within 179° of J4 277 and fails naming the wound
+joints. Unwind by hand-guiding the arm in xArm manual mode with empty claws;
+never spin J4 in place at home (the claws swing down past the arm's base).
+
 ## Teaching the poses: `icejog`
 
 `icejog/` is a guided jog-and-save tool for the five poses. It gates on a prep

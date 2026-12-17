@@ -275,6 +275,13 @@ func (s *beanjaminCoffee) newIceStation(ctx, cancelCtx context.Context, action s
 // The station's moves that follow are recorded in whichever chunk is open —
 // the action's own, or the order's, where they are planned together with
 // stageGlass and the brew wait before any of them runs.
+//
+// An entry that can't be planned from a wrist a full turn wound (J4 or J6
+// outside ±180°, e.g. ice_pull_flap run by hand from a wound home, which
+// needs J4 near 48° at ice_lever_hover but may only turn it within 179° of
+// 277°) fails with errWristWound rather than the planner's bare "rejected
+// solutions". An entry that plans from a wound wrist runs as before: the
+// station's poses work in either turn of J4.
 func (st *iceStation) enter(pose string) error {
 	s := st.s
 	start, err := s.plannedArmJoints(st.ctx)
@@ -285,11 +292,11 @@ func (st *iceStation) enter(pose string) error {
 	if err := s.inChunk(st.action+" entry", func() error {
 		return st.moveIn(entry, iceEntryTurnLimit, Step{PoseName: pose})
 	}); err != nil {
-		return fmt.Errorf("%s: %w", st.action, err)
+		return fmt.Errorf("%s: %w", st.action, explainWoundWrist(start, err))
 	}
 	at, err := s.plannedArmJoints(st.ctx)
 	if err != nil {
-		return fmt.Errorf("%s: %w", st.action, err)
+		return fmt.Errorf("%s: %w", st.action, explainWoundWrist(start, err))
 	}
 	st.window = s.iceJointWindow(at, false)
 	return nil

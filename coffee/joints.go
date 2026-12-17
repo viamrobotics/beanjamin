@@ -1,9 +1,11 @@
 package coffee
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"go.viam.com/rdk/logging"
 	"go.viam.com/rdk/referenceframe"
@@ -101,6 +103,54 @@ func (w jointWindow) apply(fs *referenceframe.FrameSystem, armName string) (*ref
 		return nil, fmt.Errorf("replace frame %q: %w", armName, err)
 	}
 	return out, nil
+}
+
+// unwoundWrist is where home's wrist joints (J4 and J6) sit when they are not
+// a full turn wound. home is a filter-frame pose, not joints, so the arm can
+// stand at home with J4 277° and J6 -231.5° instead of -83° and 128.5°; from
+// there the ice station's entry window (every joint within 179° of its start)
+// rules out the solutions the station's poses need, and the planner fails
+// with no reason given. explainWoundWrist names that cause.
+var unwoundWrist = jointWindow{
+	3: {MinDegs: -180, MaxDegs: 180},
+	5: {MinDegs: -180, MaxDegs: 180},
+}
+
+// outside lists the joints of at that lie outside w, e.g. "J4 277°".
+func (w jointWindow) outside(at []referenceframe.Input) []string {
+	var out []string
+	for j := range at {
+		lim, ok := w[j]
+		if !ok {
+			continue
+		}
+		if d := radToDeg(at[j]); d < lim.MinDegs || d > lim.MaxDegs {
+			out = append(out, fmt.Sprintf("J%d %.0f°", j+1, d))
+		}
+	}
+	return out
+}
+
+// errWristWound marks a planning failure from a start whose wrist is a full
+// turn wound.
+var errWristWound = errors.New("the arm's wrist is a full turn wound")
+
+// explainWoundWrist names the likely cause of a planning failure from a start
+// whose wrist is a full turn wound (outside unwoundWrist), which the planner
+// itself reports only as rejected solutions. Any other error, or a failure
+// from an unwound start, is returned unchanged.
+func explainWoundWrist(start []referenceframe.Input, err error) error {
+	if err == nil || !errors.Is(err, errMotionPlanning) || errors.Is(err, errWristWound) {
+		return err
+	}
+	wound := unwoundWrist.outside(start)
+	if len(wound) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w (%s; at home they sit within ±180°), and this move could not be planned from there: "+
+		"bring the arm home with its wrist unwound (hand-guide it in the xArm's manual mode with empty claws; "+
+		"don't spin the wrist in place at home, the claws swing down past the arm's base) and try again: %w",
+		errWristWound, strings.Join(wound, ", "), err)
 }
 
 // jointTurnLimit caps how far a planned move may turn each joint away from
