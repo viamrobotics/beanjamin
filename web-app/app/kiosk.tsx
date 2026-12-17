@@ -40,10 +40,10 @@ import {
   type UsualOrder,
   identifyCustomer,
   getQueue,
-  getRefillCounters,
   type Fulfillment,
 } from "./lib/viamClient";
 import { useViamConnection } from "./lib/useViamConnection";
+import { useRefillCounters } from "./lib/useRefillCounters";
 import { misspellName } from "./lib/misspell";
 
 type Usual = DrinkChoice & { fulfillment: Fulfillment };
@@ -141,7 +141,6 @@ export function Kiosk() {
   const [spiceOptions, setSpiceOptions] = useState<string[]>([]);
   const [spice, setSpice] = useState("");
   const [issueReportsAvailable, setIssueReportsAvailable] = useState(false);
-  const [refillsAvailable, setRefillsAvailable] = useState(false);
   const chosenSpice = spiceOptions.includes(spice) ? spice : "";
   const [misspelled, setMisspelled] = useState("");
   const [loading, setLoading] = useState(false);
@@ -164,6 +163,11 @@ export function Kiosk() {
     error: connectionError,
   } = useViamConnection(partId);
   const [appError, setAppError] = useState<string | null>(null);
+  const refills = useRefillCounters(viamConn, connected);
+  const refillsDue =
+    refills.counters?.filter((c) => c.state === "due").length ?? 0;
+  const refillsNear =
+    refills.counters?.filter((c) => c.state === "near").length ?? 0;
   const viamError = connectionError ?? appError;
 
   useEffect(() => {
@@ -185,10 +189,6 @@ export function Kiosk() {
       const configuredCam = await getMachineMetadataKey(viamConn, "cam_name");
       if (!cancelled && configuredCam) setCamName(configuredCam);
     })();
-    getRefillCounters(viamConn).then(
-      () => !cancelled && setRefillsAvailable(true),
-      () => !cancelled && setRefillsAvailable(false),
-    );
     return () => {
       cancelled = true;
     };
@@ -481,8 +481,10 @@ export function Kiosk() {
     if (step === "refills") {
       return (
         <Refills
-          viamConn={viamConn}
+          counters={refills.counters}
+          error={refills.error}
           connected={connected}
+          onRefill={refills.refill}
           onBack={() => setStep("welcome")}
         />
       );
@@ -621,11 +623,12 @@ export function Kiosk() {
             </svg>
           </button>
         )}
-        {refillsAvailable && (
+        {refills.counters && (
           <button
             type="button"
             onClick={() => setStep("refills")}
             disabled={!connected}
+            aria-label={`Refills: ${refillsDue} to refill now, ${refillsNear} running low`}
             className="anim-in absolute top-4 right-4 flex items-center gap-2 h-11 px-4 rounded-full border border-neutral-200 bg-white text-sm text-neutral-700 transition-colors hover:bg-neutral-50 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 disabled:text-neutral-300 disabled:hover:bg-white disabled:cursor-not-allowed"
             style={{ animationDelay: "1400ms" }}
           >
@@ -642,6 +645,23 @@ export function Kiosk() {
               <path d="M12 3s-6 6.5-6 11a6 6 0 0 0 12 0c0-4.5-6-11-6-11z" />
             </svg>
             Refills
+            {(refillsDue > 0 || refillsNear > 0) && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-2 -right-2 flex gap-1"
+              >
+                {refillsDue > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-red-500 text-white text-xs font-semibold leading-5 text-center tabular-nums">
+                    {refillsDue}
+                  </span>
+                )}
+                {refillsNear > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-white text-xs font-semibold leading-5 text-center tabular-nums">
+                    {refillsNear}
+                  </span>
+                )}
+              </span>
+            )}
           </button>
         )}
         {issueReportsAvailable && (

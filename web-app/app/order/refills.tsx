@@ -1,15 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  getRefillCounters,
-  markRefilled,
-  type RefillCounter,
-  type RefillState,
-  type ViamConnection,
-} from "../lib/viamClient";
+import { type RefillCounter, type RefillState } from "../lib/viamClient";
 
-const REFRESH_MS = 5_000;
 const CONFIRM_WINDOW_MS = 4_000;
 
 const STATE_STYLE: Record<
@@ -157,46 +150,18 @@ function CounterRow({
 }
 
 export function Refills({
-  viamConn,
+  counters,
+  error,
   connected,
+  onRefill,
   onBack,
 }: {
-  viamConn: ViamConnection | null;
+  counters: RefillCounter[] | null;
+  error: string | null;
   connected: boolean;
+  onRefill: (name: string) => Promise<void>;
   onBack: () => void;
 }) {
-  const [counters, setCounters] = useState<RefillCounter[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!viamConn) return;
-    let cancelled = false;
-    const read = async () => {
-      try {
-        const next = await getRefillCounters(viamConn);
-        if (cancelled) return;
-        setCounters(next);
-        setError(null);
-      } catch (e) {
-        if (!cancelled) setError(errorText(e));
-      }
-    };
-    read();
-    const timer = setInterval(() => {
-      if (!document.hidden) read();
-    }, REFRESH_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [viamConn]);
-
-  const refill = async (name: string) => {
-    if (!viamConn) return;
-    await markRefilled(viamConn, name);
-    setCounters(await getRefillCounters(viamConn));
-  };
-
   return (
     <main className="relative h-full bg-white flex flex-col items-center overflow-y-auto p-4 pt-20 pb-10 font-sans">
       <button
@@ -219,7 +184,7 @@ export function Refills({
         </svg>
       </button>
 
-      <div className="w-full max-w-[640px] flex flex-col gap-6">
+      <div className="w-full max-w-[640px] lg:max-w-[1120px] flex flex-col gap-6">
         <div className="anim-in text-center">
           <h1 className="text-3xl tracking-tight font-semibold text-neutral-900 mb-2">
             Refills
@@ -237,7 +202,7 @@ export function Refills({
 
         {counters && (
           <ul
-            className="anim-in flex flex-col gap-3"
+            className="anim-in grid grid-cols-1 lg:grid-cols-2 gap-3"
             style={{ animationDelay: "80ms" }}
           >
             {counters.map((c) => (
@@ -245,7 +210,7 @@ export function Refills({
                 key={c.name}
                 counter={c}
                 connected={connected}
-                onRefill={() => refill(c.name)}
+                onRefill={() => onRefill(c.name)}
               />
             ))}
           </ul>
