@@ -28,7 +28,7 @@ func (s *beanjaminCoffee) cupVessel() vessel {
 func (s *beanjaminCoffee) mugVessel() vessel {
 	return vessel{
 		label:            pickupLabelMug,
-		pick:             s.pickMugDynamic,
+		pick:             s.pickMugFromRack,
 		underApproach:    clawPoseMugUnderMachineApproach,
 		readyForCoffee:   clawPoseMugReadyForCoffee,
 		attachConfigured: s.attachConfiguredMugGeometry,

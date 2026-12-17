@@ -72,7 +72,7 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 	}
 
 	if s.cfg.CanServeMugDrinks {
-		actions["pick_mug"] = s.pickMugDynamic
+		actions["pick_mug"] = s.pickMugFromRack
 		actions["set_mug_for_coffee"] = s.setMugForCoffee
 		actions["grab_brewed_mug"] = s.grabBrewedMugFromMachine
 		actions["slide_mug_to_water"] = s.slideMugToWater

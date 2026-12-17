@@ -105,7 +105,7 @@ func (s *beanjaminCoffee) carryMugTo(ctx, cancelCtx context.Context, st mugStati
 }
 
 func (s *beanjaminCoffee) placeMugAt(ctx, cancelCtx context.Context, st mugStation) error {
-	if err := s.pickMugDynamic(ctx, cancelCtx); err != nil {
+	if err := s.pickMugFromRack(ctx, cancelCtx); err != nil {
 		return err
 	}
 	return s.carryMugTo(ctx, cancelCtx, st)

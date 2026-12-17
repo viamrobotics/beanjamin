@@ -62,6 +62,8 @@ const (
 	clawPoseMugWaterApproach        = "mug_water_approach"
 	clawPoseMugReadyForWater        = "mug_ready_for_water"
 
+	clawPoseMugRackWait = "mug_rack_wait"
+
 	clawPoseMugChocolateApproach = "mug_chocolate_approach"
 	clawPoseMugReadyForChocolate = "mug_ready_for_chocolate"
 
@@ -80,8 +82,6 @@ const (
 )
 
 const glassPoseObserve = "glass_observe"
-
-const mugPoseObserve = "mug_observe"
 
 func milkApproachPose(spot string) string { return "milk_" + spot + "_approach" }
 
@@ -179,7 +179,7 @@ func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 			requiredPose{s.clawsSw, clawPoseMugReadyForCoffee},
 			requiredPose{s.clawsSw, clawPoseMugWaterApproach},
 			requiredPose{s.clawsSw, clawPoseMugReadyForWater},
-			requiredPose{s.mugObserveSw, mugPoseObserve},
+			requiredPose{s.clawsSw, clawPoseMugRackWait},
 		)
 	}
 

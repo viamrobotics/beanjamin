@@ -61,11 +61,15 @@ func (sc *sceneState) attachHeldItem(
 	if len(gripperLocal) != len(geomsWorld) {
 		return nil, fmt.Errorf("%d %s geometries after transform into gripper frame, want %d", len(gripperLocal), label, len(geomsWorld))
 	}
+	return gripperLocal, sc.attachHeldItemInGripper(label, gripperLocal)
+}
+
+func (sc *sceneState) attachHeldItemInGripper(label string, gripperLocal []spatialmath.Geometry) error {
 	if err := sc.addHeldItemFrame(gripperLocal); err != nil {
-		return nil, err
+		return err
 	}
 	sc.cacheHeldGeometry(label, gripperLocal)
-	return gripperLocal, nil
+	return nil
 }
 
 func (s *beanjaminCoffee) reattachGeometry(label string) error {
@@ -143,26 +147,18 @@ func (sc *sceneState) graspCentroid(at placement, grabRel *RelativePose) (r3.Vec
 	return gripPointWorld.Sub(grabOffset), nil
 }
 
-func (s *beanjaminCoffee) attachConfiguredMugGeometry(ctx context.Context) error {
-	return s.attachMugGeometry(ctx, false)
-}
+// levelGrasp is the claws' orientation, in the frame they reach into, for a
+// level grab along that frame's +X: the grasp in which a held mug stands
+// upright with its handle to the arm's left. A held mug turns with the claws, so
+// it stands upright whenever they are back in this grasp.
+var levelGrasp = &spatialmath.OrientationVectorDegrees{OX: 1}
 
-// attachMugGeometry models the held mug from its configured size at the claw
-// seat: standing upright, or for a mug just taken off a rack hook (hanging)
-// lying on its side with the handle up, as configuredMugGeometries builds it.
-func (s *beanjaminCoffee) attachMugGeometry(ctx context.Context, hanging bool) error {
-	at, err := s.expectedPlacement(ctx)
+func (s *beanjaminCoffee) attachConfiguredMugGeometry(context.Context) error {
+	geoms, err := heldMugGeometries(s.cfg)
 	if err != nil {
 		return err
 	}
-	if err := s.editScene(func(sc *sceneState) error {
-		geoms, err := sc.configuredMugGeometries(at, s.cfg, hanging)
-		if err != nil {
-			return err
-		}
-		_, err = sc.attachHeldItem(at, pickupLabelMug, geoms)
-		return err
-	}); err != nil {
+	if err := s.editScene(func(sc *sceneState) error { return sc.attachHeldItemInGripper(pickupLabelMug, geoms) }); err != nil {
 		return err
 	}
 	s.activeOrderLogger().Infof("modeled the held mug from the configured %.0f×%.0f mm body and handle for held-item tracking",
@@ -170,47 +166,32 @@ func (s *beanjaminCoffee) attachMugGeometry(ctx context.Context, hanging bool) e
 	return nil
 }
 
-// configuredMugGeometries models the held mug at the claw seat. A hanging mug
-// (one grabbed off a rack hook) lies on its side, rolled about the grab heading
-// so the handle points up: geom.HangingMugGeometries.
-func (sc *sceneState) configuredMugGeometries(at placement, cfg *Config, hanging bool) ([]spatialmath.Geometry, error) {
-	if cfg.MugDimensions == nil || cfg.MugHandleDimensions == nil || cfg.MugGrabRelativePose == nil {
-		return nil, fmt.Errorf("mug_dimensions, mug_handle_dimensions and mug_grab_relative_pose must be configured")
+// heldMugGeometries models a held mug in grip-point coordinates, centered on the
+// claw seat (mugSeatInGripPoint) and standing upright when the claws are in
+// levelGrasp, as geom.MugGeometries builds it.
+func heldMugGeometries(cfg *Config) ([]spatialmath.Geometry, error) {
+	if cfg.MugDimensions == nil || cfg.MugHandleDimensions == nil {
+		return nil, fmt.Errorf("mug_dimensions and mug_handle_dimensions must be configured")
 	}
-	grabRel := cfg.MugGrabRelativePose
-	centroid, err := sc.mugSeatCentroid(at, grabRel)
+	level := spatialmath.NewPoseFromOrientation(levelGrasp)
+	seat := spatialmath.Compose(level, spatialmath.NewPoseFromPoint(mugSeatInGripPoint)).Point()
+	h := cfg.MugHandleDimensions
+	upright, err := geom.MugGeometries(seat, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, geom.GraspYaw(levelGrasp), pickupLabelMug)
 	if err != nil {
 		return nil, err
 	}
-	h := cfg.MugHandleDimensions
-	if hanging {
-		return geom.HangingMugGeometries(centroid, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, containerYaw(grabRel), pickupLabelMug)
+	toGripPoint := spatialmath.PoseInverse(level)
+	out := make([]spatialmath.Geometry, len(upright))
+	for i, g := range upright {
+		out[i] = g.Transform(toGripPoint)
 	}
-	return geom.MugGeometries(centroid, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, containerYaw(grabRel), pickupLabelMug)
+	return out, nil
 }
 
 // mugSeatInGripPoint is where the closed claws hold a mug's center, in
 // grip-point coordinates: on the claws' centerline, 5 mm back toward the arm
-// along the tool axis. The jaws center the mug's round body between them, so a
-// grasped mug ends up here however far the claws reached in to grab it.
-// Measured on Cappuccina with the standard 80 mm mug: grip-point is 235 mm out
-// from the arm's flange and the grasped mug's center 230 mm. A reprint of the
-// claws (hardware/gripper-claws) or a different mug means measuring it again.
+// along the tool axis (hardware/gripper-claws/README.md).
 var mugSeatInGripPoint = r3.Vector{Z: -5}
-
-// mugSeatCentroid returns the world point a grasped mug's center sits at: the
-// claw seat (mugSeatInGripPoint), at the height the grab placed it below
-// grip-point (mug_grab_relative_pose's z). Unlike graspCentroid, the rest of the
-// grab offset plays no part, since it only sets where the claws reach to.
-func (sc *sceneState) mugSeatCentroid(at placement, grabRel *RelativePose) (r3.Vector, error) {
-	seatPIF := referenceframe.NewPoseInFrame(gripPoint, spatialmath.NewPoseFromPoint(mugSeatInGripPoint))
-	tf, err := at.transform(sc.fs, seatPIF, referenceframe.World)
-	if err != nil {
-		return r3.Vector{}, fmt.Errorf("transform mug seat to world: %w", err)
-	}
-	seatWorld := tf.(*referenceframe.PoseInFrame).Pose().Point()
-	return seatWorld.Sub(r3.Vector{Z: grabRel.Z}), nil
-}
 
 func containerYaw(grabRel *RelativePose) float64 {
 	if grabRel == nil {
