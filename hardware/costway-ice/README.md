@@ -75,7 +75,7 @@ The arm must stay on the ice maker's side of its base: both base angles a full
 turn apart reach the station, and the other one swings the arm over its
 shoulder, after which the pull can't be planned at all. Every ice move is
 planned with the base in `ice_station_base_joint_range_degs` (-230..-60 on
-Cappuccina; the station sits at J1 ≈ -150), the elbow up (J3 above -156°,
+Cappuccina; the station sits at J1 ≈ -150, or ≈ 210 when the glass pickup leaves the base a turn round, and the arc follows it), the elbow up (J3 above -156°,
 just short of where the arm is stretched straight at -156.6°) and the other
 joints on the near side of a full turn, and a planned move that turns a joint
 too far is refused before anything moves. Every station pose is reached

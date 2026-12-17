@@ -126,6 +126,37 @@ func TestIceJointWindow(t *testing.T) {
 	}
 }
 
+// On Cappuccina the glass pickup left the base at 261° (a turn from -99°), so
+// the entry reached ice_deposit_approach at J1 210.7°. The station's window
+// must follow the base round that turn: held to the configured -230..-60 the
+// move onto the tray had no solution and the order failed.
+func TestIceStationWindowFollowsTheBaseRoundATurn(t *testing.T) {
+	arc := JointLimitDegs{MinDegs: -230, MaxDegs: -60}
+	s := &beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: &arc}}
+
+	approach := degs(210.7, 23.7, -44.9, 143.7, 72.7, -167.6)
+	if got := s.iceJointWindow(approach, false)[0]; got != (JointLimitDegs{MinDegs: 130, MaxDegs: 300}) {
+		t.Errorf("station base window from J1 210.7 = %v, want the arc a turn up (130..300)", got)
+	}
+	entry := s.iceJointWindow(degs(261.4, 22.4, -28.2, 171.4, 84.3, -179.1), true)
+	if got := entry[0]; got != (JointLimitDegs{MinDegs: 130, MaxDegs: 300}) {
+		t.Errorf("entry base window from J1 261.4 = %v, want the arc a turn up (130..300)", got)
+	}
+	if got := s.iceJointWindow(degs(-149, 24, -45, -216, 72, -167), false)[0]; got != arc {
+		t.Errorf("station base window from J1 -149 = %v, want the configured arc", got)
+	}
+	for at, want := range map[float64]JointLimitDegs{
+		-100: arc,
+		11:   arc,
+		120:  {MinDegs: 130, MaxDegs: 300},
+		-400: {MinDegs: -590, MaxDegs: -420},
+	} {
+		if got := baseArcNear(arc, at); got != want {
+			t.Errorf("baseArcNear(%v, %v) = %v, want %v", arc, at, got, want)
+		}
+	}
+}
+
 // The station's moves carry a window centred where the entry ended
 // (ice_deposit_approach). Offline against Cappuccina's frame system the free
 // move from the tray to ice_lever_hover once ended elbow-down (J3 -213°),

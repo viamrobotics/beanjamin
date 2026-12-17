@@ -319,16 +319,23 @@ func (s *beanjaminCoffee) plannedArmJoints(ctx context.Context) ([]referencefram
 }
 
 // iceJointWindow holds the base in the configured arc, the elbow up (J3 above
-// elbowStraightJ3Degs) and every other joint within 179° of start. The
-// entry's window also lets the base start outside the arc, since it comes
-// from elsewhere; J3 may always go as low as where it starts, so a start
-// with the elbow down is still inside the window.
+// elbowStraightJ3Degs) and every other joint within 179° of start. The arc is
+// taken a whole number of turns round to wherever start's base is nearest it
+// (baseArcNear): the base can stand a full turn from the configured arc with
+// the arm in the same posture (the glass pickup can leave it at J1 261° rather
+// than -99°), and the station is then reached at J1 ~210° rather than -150°.
+// The entry's window also lets the base start outside the arc, since it comes
+// from elsewhere; J3 may always go as low as where it starts, so a start with
+// the elbow down is still inside the window.
 func (s *beanjaminCoffee) iceJointWindow(start []referenceframe.Input, entry bool) jointWindow {
 	base := *s.cfg.IceStationBaseJointRangeDegs
-	if entry && len(start) > 0 {
+	if len(start) > 0 {
 		at := radToDeg(start[0])
-		base.MinDegs = min(base.MinDegs, at-1)
-		base.MaxDegs = max(base.MaxDegs, at+1)
+		base = baseArcNear(base, at)
+		if entry {
+			base.MinDegs = min(base.MinDegs, at-1)
+			base.MaxDegs = max(base.MaxDegs, at+1)
+		}
 	}
 	w := jointWindow{0: base}
 	for j := 1; j < len(start); j++ {
@@ -343,6 +350,30 @@ func (s *beanjaminCoffee) iceJointWindow(start []referenceframe.Input, entry boo
 }
 
 const nearestTurnDegs = 179
+
+// baseArcNear returns arc shifted by the whole number of turns that brings it
+// nearest atDegs (containing it, when a shift does): the same base posture
+// a full turn away. The window is later clipped to the joint's limits, so a
+// shift past them only narrows it.
+func baseArcNear(arc JointLimitDegs, atDegs float64) JointLimitDegs {
+	dist := func(a JointLimitDegs) float64 {
+		switch {
+		case atDegs < a.MinDegs:
+			return a.MinDegs - atDegs
+		case atDegs > a.MaxDegs:
+			return atDegs - a.MaxDegs
+		}
+		return 0
+	}
+	best := arc
+	for _, turns := range []float64{-1, 1} {
+		shifted := JointLimitDegs{MinDegs: arc.MinDegs + 360*turns, MaxDegs: arc.MaxDegs + 360*turns}
+		if dist(shifted) < dist(best) {
+			best = shifted
+		}
+	}
+	return best
+}
 
 // The arm is stretched straight at J3 -156.6° (its upper arm runs 53.5 mm
 // out and 284.5 mm along to the elbow, the forearm 77.5 mm out and 342.5 mm
