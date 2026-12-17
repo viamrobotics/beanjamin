@@ -643,19 +643,29 @@ func TestStageHeldItemShiftsHandleWithBody(t *testing.T) {
 	}
 }
 
-func TestConfiguredMugGeometryHasHandle(t *testing.T) {
-	fs := gripPointStaticFS(t, spatialmath.NewPoseFromPoint(r3.Vector{X: 170, Y: -300, Z: 250}))
+func TestConfiguredMugGeometrySitsInClawSeat(t *testing.T) {
+	// The tool axis points along world +X, as in a mug grab, so the seat lies
+	// along -X from grip-point.
+	gp := spatialmath.NewPose(r3.Vector{X: 170, Y: -300, Z: 250}, &spatialmath.OrientationVectorDegrees{OX: 1})
+	fs := gripPointStaticFS(t, gp)
 	s := heldGeomService(t, fs)
 	s.cfg.MugDimensions = &ContainerDimensions{DiameterMm: 80, HeightMm: 90}
 	s.cfg.MugHandleDimensions = &HandleDimensions{DepthMm: 30, WidthMm: 20}
-	s.cfg.MugGrabRelativePose = &RelativePose{X: 5, Z: -30}
 
-	geoms, err := s.scene().configuredMugGeometries(placement{inputs: referenceframe.NewZeroInputs(fs)}, s.cfg)
-	if err != nil {
-		t.Fatalf("configuredMugGeometries: %v", err)
+	// The grab's reach and sideways offset don't move the model: only its
+	// height below grip-point does.
+	for _, grab := range []*RelativePose{
+		{OX: 1, X: 5, Z: -30},
+		{OX: 1, X: 15, Y: -14, Z: -30},
+	} {
+		s.cfg.MugGrabRelativePose = grab
+		geoms, err := s.scene().configuredMugGeometries(placement{inputs: referenceframe.NewZeroInputs(fs)}, s.cfg)
+		if err != nil {
+			t.Fatalf("configuredMugGeometries: %v", err)
+		}
+		if len(geoms) != 2 {
+			t.Fatalf("got %d geometries, want body + handle", len(geoms))
+		}
+		requireVecEqual(t, geoms[0].Pose().Point(), r3.Vector{X: 165, Y: -300, Z: 280}, 1e-6)
 	}
-	if len(geoms) != 2 {
-		t.Fatalf("got %d geometries, want body + handle", len(geoms))
-	}
-	requireVecEqual(t, geoms[0].Pose().Point(), r3.Vector{X: 165, Y: -300, Z: 280}, 1e-6)
 }
