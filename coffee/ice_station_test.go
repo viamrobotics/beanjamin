@@ -121,6 +121,51 @@ func TestIceJointWindow(t *testing.T) {
 	if got := entry[0]; got.MinDegs != -230 || abs(got.MaxDegs-12) > 1e-9 {
 		t.Errorf("entry base window = %v, want the arc widened to the 11° start", got)
 	}
+	if got := entry[2]; got.MinDegs != elbowStraightJ3Degs || abs(got.MaxDegs-(-27+179)) > 1e-9 {
+		t.Errorf("entry J3 window = %v, want the elbow held up (%v) up to -27+179", got, elbowStraightJ3Degs)
+	}
+}
+
+// The station's moves carry a window centred where the entry ended
+// (ice_deposit_approach). Offline against Cappuccina's frame system the free
+// move from the tray to ice_lever_hover once ended elbow-down (J3 -213°),
+// after which engage -> pulled had no solution: the window must rule that
+// out and keep every joint state the station's poses are reached in.
+func TestIceStationWindowHoldsTheElbowUp(t *testing.T) {
+	s := &beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: &JointLimitDegs{MinDegs: -230, MaxDegs: -60}}}
+	approach := degs(-149, 24, -45, -216, 72, -167)
+	station := s.iceJointWindow(approach, false)
+	if got := station[2]; got.MinDegs != elbowStraightJ3Degs || abs(got.MaxDegs-(-45+179)) > 1e-9 {
+		t.Errorf("station J3 window = %v, want %v..134", got, elbowStraightJ3Degs)
+	}
+	for name, at := range map[string][]referenceframe.Input{
+		clawPoseIceDepositApproach: approach,
+		clawPoseIceDepositPlace:    degs(-142, 36, -66, -210, 64, -166),
+		clawPoseIceLeverHover:      degs(-155, 33, -144, -312, 83, -148),
+		clawPoseIceLeverEngage:     degs(-153, 18, -103, -306, 64, -168),
+		clawPoseIceLeverPulled:     degs(-154, 17, -95, -304, 62, -174),
+	} {
+		if out := station.outside(at); len(out) != 0 {
+			t.Errorf("%s is outside the station window: %v", name, out)
+		}
+	}
+	if out := station.outside(degs(-155, 80, -213, -312, 83, -148)); !slices.Contains(out, "J3 -213°") {
+		t.Errorf("the elbow-down hover is inside the station window (outside = %v)", out)
+	}
+
+	fs, err := station.apply(xarm6FS(t), "arm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := armLimitsDegs(t, fs)[2]; abs(got[0]-elbowStraightJ3Degs) > 1e-6 {
+		t.Errorf("windowed J3 limits = %v, want the lower limit at %v", got, elbowStraightJ3Degs)
+	}
+
+	// A start with the elbow already down stays inside its own window.
+	down := degs(-150, 60, -200, -216, 72, -167)
+	if out := s.iceJointWindow(down, true).outside(down); len(out) != 0 {
+		t.Errorf("an elbow-down start lies outside its entry window: %v", out)
+	}
 }
 
 func TestIceDwellValidation(t *testing.T) {

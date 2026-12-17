@@ -25,16 +25,18 @@ const (
 )
 
 // Every ice move is planned with the base held in
-// ice_station_base_joint_range_degs and every other joint within 179° of where
-// the arm stood when the stretch began, so the planner always takes the near
-// turn of a wrist joint (it otherwise picks a goal solution 360° away and
-// unwinds the wrist by 265°). On top of that, a planned move is refused before
+// ice_station_base_joint_range_degs, the elbow up (J3 above -156°, see
+// elbowStraightJ3Degs) and every other joint within 179° of where the arm
+// stood when the stretch began, so the planner always takes the near turn of
+// a wrist joint (it otherwise picks a goal solution 360° away and unwinds the
+// wrist by 265°) and never flips the elbow down on the way between the tray
+// and the flap. On top of that, a planned move is refused before
 // anything moves when a joint turns further than these limits from the move's
 // start. The entry is the free move from wherever the arm is (home, or the
 // glass pickup in an order) to the station's first pose; the station limits
 // hold every move after it. Offline against Cappuccina's frame system the
-// entry turns the base at most 166° (from home) and other joints at most 133°;
-// the station moves turn the base at most 21° and other joints at most 113°
+// entry turns the base at most 166° (from home) and other joints at most 139°;
+// the station moves turn the base at most 21° and other joints at most 116°
 // (J3 and J4 change ~98° between the level glass grip and the tilted flap
 // hook).
 var (
@@ -316,9 +318,11 @@ func (s *beanjaminCoffee) plannedArmJoints(ctx context.Context) ([]referencefram
 	return joints, nil
 }
 
-// iceJointWindow holds the base in the configured arc and every other joint
-// within 179° of start. The entry's window also lets the base start outside
-// the arc, since it comes from elsewhere.
+// iceJointWindow holds the base in the configured arc, the elbow up (J3 above
+// elbowStraightJ3Degs) and every other joint within 179° of start. The
+// entry's window also lets the base start outside the arc, since it comes
+// from elsewhere; J3 may always go as low as where it starts, so a start
+// with the elbow down is still inside the window.
 func (s *beanjaminCoffee) iceJointWindow(start []referenceframe.Input, entry bool) jointWindow {
 	base := *s.cfg.IceStationBaseJointRangeDegs
 	if entry && len(start) > 0 {
@@ -331,10 +335,28 @@ func (s *beanjaminCoffee) iceJointWindow(start []referenceframe.Input, entry boo
 		at := radToDeg(start[j])
 		w[j] = JointLimitDegs{MinDegs: at - nearestTurnDegs, MaxDegs: at + nearestTurnDegs}
 	}
+	if elbow, ok := w[elbowJoint]; ok {
+		elbow.MinDegs = max(elbow.MinDegs, min(elbowStraightJ3Degs, radToDeg(start[elbowJoint])-1))
+		w[elbowJoint] = elbow
+	}
 	return w
 }
 
 const nearestTurnDegs = 179
+
+// The arm is stretched straight at J3 -156.6° (its upper arm runs 53.5 mm
+// out and 284.5 mm along to the elbow, the forearm 77.5 mm out and 342.5 mm
+// along to the wrist): J3 above that angle bends the elbow up, below it down,
+// and the arm can't get from one to the other without passing through the
+// stretch. The ice station's poses are all elbow-up (J3 -144° at
+// ice_lever_hover, -45° at ice_deposit_approach), but left to itself the free
+// move from the tray to the hover can end elbow-down (J3 -213°), from where
+// the straight moves onto the flap have no solution. elbowStraightJ3Degs is
+// that angle rounded towards the elbow-up side.
+const (
+	elbowJoint          = 2
+	elbowStraightJ3Degs = -156
+)
 
 func (st *iceStation) move(step Step) error {
 	return st.moveIn(st.window, iceStationTurnLimit, step)
