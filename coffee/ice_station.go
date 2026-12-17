@@ -17,9 +17,8 @@ import (
 // picks the glass back up. Ported from the Cocktails robot's dispenseIce.
 
 const (
-	frameIceMaker         = "ice-maker"
-	frameIceMakerLever    = "ice-maker-lever"
-	frameIceMakerPlatform = "ice-maker-platform"
+	frameIceMaker      = "ice-maker"
+	frameIceMakerLever = "ice-maker-lever"
 
 	defaultIceDwellSec = 5.0
 	maxIceDwellSec     = 30.0
@@ -57,13 +56,12 @@ func clawCollisionsWith(frame string) []AllowedCollision {
 
 // heldItemIceTrayCollisions are allowed on the straight moves onto and off the
 // drip tray with the glass in the claws. At ice_deposit_place the round glass
-// stands ~4 mm in front of the ice maker's back wall, but the held glass is
-// modelled as a box turned with the claws' 25° yaw, whose corner reaches ~9 mm
-// into the wall; the straight line along the taught poses decides where the
-// glass goes. The claws, the overhang (ice-maker-top) and the flap stay
-// checked.
+// stands just in front of the ice maker's back wall, but the held glass is
+// modelled as a box turned with the claws' 25° yaw, whose corner reaches into
+// the wall. The tray (ice-maker-platform), the overhang (ice-maker-top) and
+// the flap stay checked: the glass comes in sloping down from
+// ice_deposit_approach and is released just above the tray.
 var heldItemIceTrayCollisions = []AllowedCollision{
-	{Frame1: heldItemFrameName, Frame2: frameIceMakerPlatform},
 	{Frame1: heldItemFrameName, Frame2: frameIceMaker},
 }
 

@@ -27,13 +27,15 @@ bottom centre of the black base's front face, facing +y (toward the arm).
 | Obstacle | What it is |
 | --- | --- |
 | `ice-maker` | the body, a 280 x 280 x 430 box behind the frame's origin |
-| `ice-maker-top` | the steel section overhanging the tray (y -540..-600, z 230..430) |
-| `ice-maker-platform` | the drip tray (y -405..-600, top at z ~30, confirmed by the taught deposit pose) |
+| `ice-maker-top` | the steel section overhanging the tray (y -540..-600, z 230..430); the opening under it is ~186 mm tall, ~23 mm more than the 163 mm glass |
+| `ice-maker-platform` | the drip tray (y -405..-600, top at z 45: the black grate barely shows in the depth image; the point cloud's recess wall, a cup crash at z 30 + 81 mm and a tape measure place it there) |
 | `ice-maker-lever` | the flap's swept volume: 80 x 60 x 80 at world (-509, -510, 364), the flap (z ~330-398) plus 60 mm of swing in front of the face |
 
 The claws may touch `ice-maker-lever` on the moves onto, along and off the
-flap; the held glass may touch `ice-maker-platform` going down onto the tray
-and coming back up off it. `clean-cup-area-shield` (the slanted box over the cup
+flap. The held glass may touch the `ice-maker` body going onto the tray and
+coming back off it: it is modelled as a box turned with the claws' yaw, whose
+corner reaches into the back wall the round glass stands in front of. The tray
+and the overhang stay checked. `clean-cup-area-shield` (the slanted box over the cup
 rack) reaches the tray's front-left corner: the claws come in yawed ~25° to clear
 it, and pass ~1.5 mm from it, so every move in and out of the tray runs along the
 claws, never sideways.
@@ -44,13 +46,15 @@ claws, never sideways.
 | --- | --- | --- |
 | `ice_lever_engage` | (-509.0, -505.6, 385.5), o (0.0005, -0.8205, -0.5716), θ -89.7 | claws **closed**, rolled to θ ≈ -90 so the prongs stack top and bottom, tilted ~35° down; the notch between the prongs hooks the flap's top edge |
 | `ice_lever_hover` | `ice_lever_engage` + z 129.4 | straight above the engage, so the hook comes straight down onto the edge |
-| `ice_lever_pulled` | (-509.2, -496.2, 357.3), same orientation | ~9 mm toward the arm and ~28 mm down: the flap held open |
-| `ice_deposit_place` | (-506.8, -570.9, 120.0), o (-0.4208, -0.9071, 0.0009), θ 0 | the glass on the tray, claws level and yawed toward the arm's side, glass base ~5-7 mm above the tray and ~5 mm off the body |
-| `ice_deposit_approach` | `ice_deposit_place` backed 100 mm along the claws | where every move into and out of the tray starts and ends |
+| `ice_lever_pulled` | (-509.2, -496.2, 352.3), same orientation | ~9 mm toward the arm and ~33 mm down: the flap held open (5 mm deeper than taught, for a stronger flow) |
+| `ice_deposit_place` | (-506.8, -570.9, 131.0), o (-0.4208, -0.9071, 0.0009), θ 0 | the glass on the tray, claws level and yawed toward the arm's side; a glass gripped at mid-height stands ~5 mm above the grate and ~18 mm below the opening's top |
+| `ice_deposit_approach` | (-464.7, -480.2, 141.0), same orientation: `ice_deposit_place` backed 100 mm along the claws and raised 10 mm | where every move into and out of the tray starts and ends; the glass slopes down onto the tray so its base is only low at the end (a level move in dragged a cup along the grate). More than ~20 mm of rise and the glass's top meets the overhang on the way in |
 
 The glass poses were taught with the glass held at mid-height, as an order grips
 it (the held glass is modelled centred on the grip point; a glass held lower
-gives poses 15-25 mm too low).
+gives poses 15-25 mm too low). Teaching with the glass held a third of the way
+up left `ice_deposit_place` at z 105; the first raise, to 120, was still
+~12 mm short for a mid-height grip.
 
 ## The routine
 
