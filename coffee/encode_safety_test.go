@@ -78,8 +78,9 @@ func TestPhasePlansNumberEveryStepOnce(t *testing.T) {
 		plan  phasePlan
 		total int
 	}{
-		"drink":     {drinkPhases, 9},
-		"hot water": {hotWaterPhases, 8},
+		"drink":         {drinkPhases, 9},
+		"hot water":     {hotWaterPhases, 8},
+		"hot chocolate": {hotChocolatePhases, 9},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := len(tc.plan.slots); got != tc.total {
@@ -121,6 +122,8 @@ func TestPhaseProgressLines(t *testing.T) {
 		{hotWaterPhases, stepLockingPortafilter, "locking empty portafilter", "step 1/8: locking empty portafilter"},
 		{hotWaterPhases, stepAddingHotWater, "adding hot water", "step 4/8: adding hot water"},
 		{hotWaterPhases, stepFinishingUp, "moving to home pose", "step 8/8: moving to home pose"},
+		{hotChocolatePhases, stepAddingChocolate, "adding chocolate", "step 4/9: adding chocolate"},
+		{hotChocolatePhases, stepAddingHotWater, "adding hot water", "step 5/9: adding hot water"},
 	} {
 		if got := tc.plan.progress(tc.step, tc.detail); got != tc.want {
 			t.Errorf("progress(%q) = %q, want %q", tc.step, got, tc.want)

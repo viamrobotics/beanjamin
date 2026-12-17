@@ -35,6 +35,12 @@ func (s *beanjaminCoffee) stepMotion(ctx context.Context, step Step, start refer
 	switch {
 	case step.PivotFromPose != "":
 		return s.pivotMotion(ctx, step, start)
+	case step.ArcFromPose != "":
+		m, err := s.arcMotion(ctx, step, start)
+		if err != nil {
+			return nil, fmt.Errorf("arc %q → %q: %w", step.ArcFromPose, step.PoseName, err)
+		}
+		return m, nil
 	case step.CircularRadiusMm > 0:
 		m, err := s.circularMotion(ctx, step, start)
 		if err != nil {
@@ -185,6 +191,54 @@ func (s *beanjaminCoffee) pivotMotion(ctx context.Context, step Step, start refe
 	return &motionRequest{
 		name:  step.PoseName,
 		label: "pivot",
+		req: &armplanning.PlanRequest{
+			FrameSystem: fs,
+			Goals:       goals,
+			StartState:  armplanning.NewPlanState(nil, start),
+			Constraints: buildConstraints(step.LinearConstraint, s.filterFakeModeCollisions(s.scene().appendHeldItemCollisions(step.AllowedCollisions))),
+		},
+		speed: step.Speed,
+	}, nil
+}
+
+func (s *beanjaminCoffee) arcMotion(ctx context.Context, step Step, start referenceframe.FrameSystemInputs) (*motionRequest, error) {
+	fs := s.scene().fs
+	fromPD, err := s.resolvePose(ctx, step.PoseSwitch, step.ArcFromPose)
+	if err != nil {
+		return nil, fmt.Errorf("arc start: %w", err)
+	}
+	toPD, err := s.resolvePose(ctx, step.PoseSwitch, step.PoseName)
+	if err != nil {
+		return nil, fmt.Errorf("arc end: %w", err)
+	}
+	if fromPD.componentName != toPD.componentName {
+		return nil, fmt.Errorf("component mismatch (%q vs %q)", fromPD.componentName, toPD.componentName)
+	}
+	from, err := toWorld(fs, start, fromPD.refFrame, fromPD.pose)
+	if err != nil {
+		return nil, fmt.Errorf("arc start to world: %w", err)
+	}
+	to, err := toWorld(fs, start, toPD.refFrame, toPD.pose)
+	if err != nil {
+		return nil, fmt.Errorf("arc end to world: %w", err)
+	}
+	center, err := toWorld(fs, start, step.ArcCenterFrame, spatialmath.NewZeroPose())
+	if err != nil {
+		return nil, fmt.Errorf("arc center %q: %w", step.ArcCenterFrame, err)
+	}
+	poses, err := computeArcPoses(from, to, center.Point(), step.ArcDegreesPerStep)
+	if err != nil {
+		return nil, err
+	}
+	s.activeOrderLogger().Infof("arc %q → %q about %q: %d waypoints", step.ArcFromPose, step.PoseName, step.ArcCenterFrame, len(poses))
+
+	goals, err := worldGoals(fs, start, referenceframe.World, toPD.componentName, poses)
+	if err != nil {
+		return nil, err
+	}
+	return &motionRequest{
+		name:  step.PoseName,
+		label: "arc",
 		req: &armplanning.PlanRequest{
 			FrameSystem: fs,
 			Goals:       goals,

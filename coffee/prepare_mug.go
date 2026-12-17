@@ -30,11 +30,22 @@ func (s *beanjaminCoffee) prepareHotWater(ctx, cancelCtx context.Context, o orde
 		return err
 	}
 
-	if err := runPhase(stepPlacingMug, "placing_mug_at_water", "placing mug at the hot water", s.placeMugAtWater); err != nil {
+	firstStation := waterStation
+	if drink == order.HotChocolate {
+		firstStation = chocolateStation
+	}
+	placeMug := func(ctx, cancelCtx context.Context) error { return s.placeMugAt(ctx, cancelCtx, firstStation) }
+	if err := runPhase(stepPlacingMug, "placing_mug_at_"+firstStation.name, "placing mug at the "+firstStation.name+" station", placeMug); err != nil {
 		return err
 	}
 	mugLabel, mugKey := cupCounter(drink)
 	s.countUsage(ctx, mugLabel, mugKey, 1)
+
+	if drink == order.HotChocolate {
+		if err := runPhase(stepAddingChocolate, "adding_chocolate", "adding chocolate", s.chocolateIntoMug); err != nil {
+			return err
+		}
+	}
 
 	addHotWater := func(ctx, cancelCtx context.Context) error { return s.dispenseHotWater(ctx, cancelCtx, drink) }
 	if err := runPhase(stepAddingHotWater, "adding_hot_water", "adding hot water", addHotWater); err != nil {
@@ -44,7 +55,7 @@ func (s *beanjaminCoffee) prepareHotWater(ctx, cancelCtx context.Context, o orde
 
 	servedSlot := -1
 	serve := func(ctx, cancelCtx context.Context) (err error) {
-		servedSlot, err = s.grabAndShelve(ctx, cancelCtx, s.regrabMugAtWater)
+		servedSlot, err = s.grabAndShelve(ctx, cancelCtx, s.regrabAtWater)
 		return err
 	}
 	if err := runPhase(stepServing, "serving", "serving mug", serve); err != nil {
@@ -76,6 +87,10 @@ func (s *beanjaminCoffee) prepareHotWater(ctx, cancelCtx context.Context, o orde
 	return nil
 }
 
+func (s *beanjaminCoffee) regrabAtWater(ctx, cancelCtx context.Context) error {
+	return s.regrabMugAt(ctx, cancelCtx, waterStation)
+}
+
 func (s *beanjaminCoffee) serveAmericano(ctx, cancelCtx context.Context, approached bool, placeDrink servePlacement, runPhase phaseRunner) (int, error) {
 	if err := s.inChunk(chunkAmericanoTopUp, func() error {
 		return s.topUpAmericano(ctx, cancelCtx, approached, runPhase)
@@ -101,22 +116,22 @@ func (s *beanjaminCoffee) topUpAmericano(ctx, cancelCtx context.Context, approac
 	if err := s.slideMugToWater(ctx, cancelCtx); err != nil {
 		return err
 	}
-	if err := s.setMugAtWater(ctx, cancelCtx); err != nil {
+	if err := s.setMugAt(ctx, cancelCtx, waterStation); err != nil {
 		return err
 	}
 	addHotWater := func(ctx, cancelCtx context.Context) error { return s.dispenseHotWater(ctx, cancelCtx, "americano") }
 	if err := runPhase(stepAddingHotWater, "adding_hot_water", "adding hot water", addHotWater); err != nil {
 		return err
 	}
-	return s.regrabMugAtWater(ctx, cancelCtx)
+	return s.regrabMugAt(ctx, cancelCtx, waterStation)
 }
 
 func (s *beanjaminCoffee) serveHotWater(ctx, cancelCtx context.Context) (int, error) {
-	if err := s.placeMugAtWater(ctx, cancelCtx); err != nil {
+	if err := s.placeMugAt(ctx, cancelCtx, waterStation); err != nil {
 		return -1, err
 	}
 	if err := s.dispenseHotWater(ctx, cancelCtx, "hot_water"); err != nil {
 		return -1, err
 	}
-	return s.grabAndShelve(ctx, cancelCtx, s.regrabMugAtWater)
+	return s.grabAndShelve(ctx, cancelCtx, s.regrabAtWater)
 }

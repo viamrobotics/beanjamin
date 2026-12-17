@@ -29,6 +29,7 @@ const FaceRegister = dynamic(
 import { OrderConfirmation } from "./order/order-confirmation";
 import { Profile } from "./order/profile";
 import { ReportIssue } from "./order/report-issue";
+import { Refills } from "./order/refills";
 import { OrderTracker } from "./order/order-tracker";
 import { CamFeed } from "./order/cam-feed";
 import {
@@ -42,6 +43,7 @@ import {
   type Fulfillment,
 } from "./lib/viamClient";
 import { useViamConnection } from "./lib/useViamConnection";
+import { useRefillCounters } from "./lib/useRefillCounters";
 import { misspellName } from "./lib/misspell";
 
 type Usual = DrinkChoice & { fulfillment: Fulfillment };
@@ -60,7 +62,8 @@ type Step =
   | "face-register"
   | "confirmation"
   | "profile"
-  | "report";
+  | "report"
+  | "refills";
 
 type TrackerMode = "hidden" | "auto" | "manual";
 
@@ -116,9 +119,9 @@ export function Kiosk() {
   const [step, setStep] = useState<Step>("welcome");
   const [name, setName] = useState(prefillName);
   const [email, setEmail] = useState(prefillEmail);
-  const [unavailableDrinks, setUnavailableDrinks] = useState<
-    readonly string[]
-  >(unavailableDrinksOf({}));
+  const [unavailableDrinks, setUnavailableDrinks] = useState<readonly string[]>(
+    unavailableDrinksOf({}),
+  );
   const [selectedDrink, setSelectedDrink] = useState<string | null>(null);
   const drinkScreenPick =
     selectedDrink && !unavailableDrinks.includes(selectedDrink)
@@ -160,6 +163,11 @@ export function Kiosk() {
     error: connectionError,
   } = useViamConnection(partId);
   const [appError, setAppError] = useState<string | null>(null);
+  const refills = useRefillCounters(viamConn, connected);
+  const refillsDue =
+    refills.counters?.filter((c) => c.state === "due").length ?? 0;
+  const refillsNear =
+    refills.counters?.filter((c) => c.state === "near").length ?? 0;
   const viamError = connectionError ?? appError;
 
   useEffect(() => {
@@ -246,10 +254,11 @@ export function Kiosk() {
               const who = id.name;
               getUsualOrders(viamConn, id.email ?? "")
                 .then((found) => {
-                  if (!cancelled && greeted === who)
-                    setUsuals(toUsuals(found));
+                  if (!cancelled && greeted === who) setUsuals(toUsuals(found));
                 })
-                .catch((err) => console.log("[app] usuals lookup skipped:", err));
+                .catch((err) =>
+                  console.log("[app] usuals lookup skipped:", err),
+                );
             }
           } else if (greeted && ++misses >= missesToClear) {
             console.log("[app] customer left, clearing greeting");
@@ -370,7 +379,9 @@ export function Kiosk() {
   async function handleSubmit() {
     if (!name.trim() || !selectedDrink) return;
     if (fulfillment === "delivery" && !email.trim()) {
-      setAppError("Delivery orders need an email so we know who to deliver to.");
+      setAppError(
+        "Delivery orders need an email so we know who to deliver to.",
+      );
       return;
     }
     setLoading(true);
@@ -467,6 +478,18 @@ export function Kiosk() {
   }, [trackerMode, handleTrackerClose]);
 
   function renderStep() {
+    if (step === "refills") {
+      return (
+        <Refills
+          counters={refills.counters}
+          error={refills.error}
+          connected={connected}
+          onRefill={refills.refill}
+          onBack={() => setStep("welcome")}
+        />
+      );
+    }
+
     if (step === "report") {
       return (
         <ReportIssue
@@ -598,6 +621,47 @@ export function Kiosk() {
               <circle cx="12" cy="8" r="4" />
               <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
             </svg>
+          </button>
+        )}
+        {refills.counters && (
+          <button
+            type="button"
+            onClick={() => setStep("refills")}
+            disabled={!connected}
+            aria-label={`Refills: ${refillsDue} to refill now, ${refillsNear} running low`}
+            className="anim-in absolute top-4 right-4 flex items-center gap-2 h-11 px-4 rounded-full border border-neutral-200 bg-white text-sm text-neutral-700 transition-colors hover:bg-neutral-50 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 disabled:text-neutral-300 disabled:hover:bg-white disabled:cursor-not-allowed"
+            style={{ animationDelay: "1400ms" }}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-4 w-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 3s-6 6.5-6 11a6 6 0 0 0 12 0c0-4.5-6-11-6-11z" />
+            </svg>
+            Refills
+            {(refillsDue > 0 || refillsNear > 0) && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-2 -right-2 flex gap-1"
+              >
+                {refillsDue > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-red-500 text-white text-xs font-semibold leading-5 text-center tabular-nums">
+                    {refillsDue}
+                  </span>
+                )}
+                {refillsNear > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-white text-xs font-semibold leading-5 text-center tabular-nums">
+                    {refillsNear}
+                  </span>
+                )}
+              </span>
+            )}
           </button>
         )}
         {issueReportsAvailable && (

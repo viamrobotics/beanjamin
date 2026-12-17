@@ -192,7 +192,11 @@ async function doCommand<T>(
   const sdk = await loadSDK();
   const svc = new sdk.GenericServiceClient(conn.robotClient, serviceName);
   const label = `${serviceName} ${Object.keys(command).join(",")}`;
-  return (await withTimeout(svc.doCommand(command), timeoutMs, label)) as unknown as T;
+  return (await withTimeout(
+    svc.doCommand(command),
+    timeoutMs,
+    label,
+  )) as unknown as T;
 }
 
 export async function connectToViam(partId: string): Promise<ViamConnection> {
@@ -338,6 +342,11 @@ export interface QueueStatus {
    */
   mug_drinks_available?: boolean;
   /**
+   * Whether the machine serves hot_chocolate, its can_serve_hot_chocolate;
+   * absent from older modules.
+   */
+  hot_chocolate_available?: boolean;
+  /**
    * The spices an iced latte can be dashed with (the machine's spice_options).
    * Absent when the machine offers no spice, and from older modules.
    */
@@ -427,6 +436,7 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
       iced_available: true,
       // So the mug drinks render orderable in dev mode.
       mug_drinks_available: true,
+      hot_chocolate_available: true,
       spice_options: ["cinnamon", "nutmeg"],
       issue_reports_available: true,
     };
@@ -827,9 +837,11 @@ export async function getUsualOrders(
     ];
   }
   type Wire = { drink?: string; beans?: string; fulfillment?: string };
-  const res = await doCommand<
-    Wire & { has_usual?: boolean; usuals?: Wire[] }
-  >(conn, CUSTOMER_DETECTOR_SERVICE_NAME, { get_usual: email });
+  const res = await doCommand<Wire & { has_usual?: boolean; usuals?: Wire[] }>(
+    conn,
+    CUSTOMER_DETECTOR_SERVICE_NAME,
+    { get_usual: email },
+  );
   if (!res.has_usual) return [];
   const list = res.usuals ?? [res];
   return list.flatMap((u) =>
@@ -1037,6 +1049,64 @@ export async function contributePoints(
   return doCommand(conn, CRM_SERVICE_NAME, {
     contribute_points: { email, reward_id: rewardId, points },
   });
+}
+
+const REFILL_DISPLAY_SERVICE_NAME = "refill-display";
+
+/**
+ * How full a consumable's counter is: `fresh` right after a refill, `near` and
+ * `due` as it approaches and reaches its threshold, `unknown` when the
+ * monitor has no reading for it.
+ */
+export type RefillState = "fresh" | "ok" | "near" | "due" | "unknown";
+
+export interface RefillCounter {
+  /** The refill-display button name; what `markRefilled` takes. */
+  name: string;
+  label: string;
+  value: number;
+  /** 0 when the counter has no limit. */
+  threshold: number;
+  state: RefillState;
+}
+
+const devRefillCounters: RefillCounter[] = [
+  { name: "water", label: "Water", value: 21, threshold: 25, state: "near" },
+  { name: "beans", label: "Beans", value: 20, threshold: 20, state: "due" },
+  { name: "milk", label: "Milk", value: 3, threshold: 12, state: "ok" },
+  { name: "cups", label: "Cups", value: 0, threshold: 40, state: "fresh" },
+  { name: "ice", label: "Ice", value: 7, threshold: 0, state: "ok" },
+];
+
+/** Every refill counter on the machine, in the order the service lists them. */
+export async function getRefillCounters(
+  conn: ViamConnection,
+): Promise<RefillCounter[]> {
+  if (isDevMode()) return structuredClone(devRefillCounters);
+  const res = await doCommand<{ counters: RefillCounter[] }>(
+    conn,
+    REFILL_DISPLAY_SERVICE_NAME,
+    { get_counters: true },
+  );
+  return res.counters;
+}
+
+/**
+ * Reset a counter to 0, as pressing its key on the stream deck's Refill page
+ * does.
+ */
+export async function markRefilled(
+  conn: ViamConnection,
+  name: string,
+): Promise<void> {
+  if (isDevMode()) {
+    const c = devRefillCounters.find((x) => x.name === name);
+    if (!c) throw new Error(`no refill counter named "${name}"`);
+    c.value = 0;
+    c.state = "fresh";
+    return;
+  }
+  await doCommand(conn, REFILL_DISPLAY_SERVICE_NAME, { refill: name });
 }
 
 /**

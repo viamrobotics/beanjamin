@@ -78,6 +78,18 @@ func TestValidateMugDrinksRequiresFields(t *testing.T) {
 	}
 }
 
+func TestValidateHotChocolate(t *testing.T) {
+	cfg := validMugDrinksConfig()
+	cfg.CanServeHotChocolate = true
+	if _, _, err := cfg.Validate("path"); err != nil {
+		t.Fatalf("complete hot chocolate config: %v", err)
+	}
+	cfg.CanServeMugDrinks = false
+	if _, _, err := cfg.Validate("path"); err == nil || !strings.Contains(err.Error(), "can_serve_mug_drinks") {
+		t.Fatalf("want an error naming can_serve_mug_drinks, got %v", err)
+	}
+}
+
 func TestHandleDimensionsValidate(t *testing.T) {
 	var nilDims *HandleDimensions
 	for name, h := range map[string]*HandleDimensions{
