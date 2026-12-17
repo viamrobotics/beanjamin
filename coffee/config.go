@@ -255,6 +255,14 @@ type Config struct {
 	MugDimensions              *ContainerDimensions `json:"mug_dimensions,omitempty"`
 	// MugHandleDimensions is the known handle box (see HandleDimensions).
 	MugHandleDimensions *HandleDimensions `json:"mug_handle_dimensions,omitempty"`
+	// MugHanging (prototype) picks the mug off a wall rack where mugs hang on
+	// hooks by their handles, lying level with the mouth to the arm's right,
+	// instead of standing on the mug shelf (cup_pickup.go).
+	MugHanging bool `json:"mug_hanging,omitempty"`
+	// MugRackHooks (prototype, required with mug_hanging) are the world
+	// positions of the centers of the mugs hanging on the rack's hooks. The mug
+	// pickup uses no vision: it tries the hooks in turn (cup_pickup.go).
+	MugRackHooks []WorldPoint `json:"mug_rack_hooks,omitempty"`
 
 	// Pour offsets from the center of the staged glass's rim, resolved against
 	// the staged glass in the frame system (glass_relative_poses.go). The
@@ -375,6 +383,15 @@ func orDefault[T ~int | ~float64](v, def T) T {
 // switch-aware tooling (e.g. the test card) doesn't try to drive the arm to
 // these as if they were world-frame goals. If a similar offset concept turns
 // up in another model later, this can move to a shared package.
+// WorldPoint is a position in the world frame, in millimeters.
+type WorldPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	Z float64 `json:"z"`
+}
+
+func (p WorldPoint) vector() r3.Vector { return r3.Vector{X: p.X, Y: p.Y, Z: p.Z} }
+
 type RelativePose struct {
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
@@ -705,6 +722,9 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		}
 		if err := cfg.MugHandleDimensions.validate(path, "mug_handle_dimensions"); err != nil {
 			return nil, nil, err
+		}
+		if cfg.MugHanging != (len(cfg.MugRackHooks) > 0) {
+			return nil, nil, fmt.Errorf("%s: mug_hanging and mug_rack_hooks go together: the rack's hooks are where the hanging mugs are picked from", path)
 		}
 		reqDeps = append(reqDeps,
 			vision.Named(cfg.MugVisionServiceName).String(),

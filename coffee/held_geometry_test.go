@@ -662,7 +662,7 @@ func TestConfiguredMugGeometrySitsInClawSeat(t *testing.T) {
 		{OX: 1, X: 15, Y: -14, Z: -30},
 	} {
 		s.cfg.MugGrabRelativePose = grab
-		geoms, err := s.scene().configuredMugGeometries(placement{inputs: referenceframe.NewZeroInputs(fs)}, s.cfg)
+		geoms, err := s.scene().configuredMugGeometries(placement{inputs: referenceframe.NewZeroInputs(fs)}, s.cfg, false)
 		if err != nil {
 			t.Fatalf("configuredMugGeometries: %v", err)
 		}
@@ -671,4 +671,25 @@ func TestConfiguredMugGeometrySitsInClawSeat(t *testing.T) {
 		}
 		requireVecEqual(t, geoms[0].Pose().Point(), r3.Vector{X: 165, Y: -300, Z: 280}, 1e-6)
 	}
+}
+
+func TestConfiguredHangingMugLiesHandleUp(t *testing.T) {
+	// Grip-point heading along world +X, rolled 90° about it for the rack.
+	gp := spatialmath.NewPose(r3.Vector{X: 170, Y: -300, Z: 250}, &spatialmath.OrientationVectorDegrees{OX: 1, Theta: 90})
+	fs := gripPointStaticFS(t, gp)
+	s := heldGeomService(t, fs)
+	s.cfg.MugDimensions = &ContainerDimensions{DiameterMm: 80, HeightMm: 90}
+	s.cfg.MugHandleDimensions = &HandleDimensions{DepthMm: 30, WidthMm: 20}
+	s.cfg.MugGrabRelativePose = &RelativePose{OX: 1, Theta: 90, X: 3}
+
+	geoms, err := s.scene().configuredMugGeometries(placement{inputs: referenceframe.NewZeroInputs(fs)}, s.cfg, true)
+	if err != nil {
+		t.Fatalf("configuredMugGeometries: %v", err)
+	}
+	if len(geoms) != mugGeomCount {
+		t.Fatalf("got %d geometries, want body + handle", len(geoms))
+	}
+	seat := r3.Vector{X: 165, Y: -300, Z: 250}
+	requireVecEqual(t, geoms[0].Pose().Point(), seat, 1e-6)
+	requireVecEqual(t, geoms[len(geoms)-1].Pose().Point(), seat.Add(r3.Vector{Z: 40 + 15}), 1e-6)
 }

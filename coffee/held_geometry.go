@@ -144,12 +144,19 @@ func (sc *sceneState) graspCentroid(at placement, grabRel *RelativePose) (r3.Vec
 }
 
 func (s *beanjaminCoffee) attachConfiguredMugGeometry(ctx context.Context) error {
+	return s.attachMugGeometry(ctx, false)
+}
+
+// attachMugGeometry models the held mug from its configured size at the claw
+// seat: standing upright, or for a mug just taken off a rack hook (hanging)
+// lying on its side with the handle up, as configuredMugGeometries builds it.
+func (s *beanjaminCoffee) attachMugGeometry(ctx context.Context, hanging bool) error {
 	at, err := s.expectedPlacement(ctx)
 	if err != nil {
 		return err
 	}
 	if err := s.editScene(func(sc *sceneState) error {
-		geoms, err := sc.configuredMugGeometries(at, s.cfg)
+		geoms, err := sc.configuredMugGeometries(at, s.cfg, hanging)
 		if err != nil {
 			return err
 		}
@@ -163,7 +170,10 @@ func (s *beanjaminCoffee) attachConfiguredMugGeometry(ctx context.Context) error
 	return nil
 }
 
-func (sc *sceneState) configuredMugGeometries(at placement, cfg *Config) ([]spatialmath.Geometry, error) {
+// configuredMugGeometries models the held mug at the claw seat. A hanging mug
+// (one grabbed off a rack hook) lies on its side, rolled about the grab heading
+// so the handle points up: geom.HangingMugGeometries.
+func (sc *sceneState) configuredMugGeometries(at placement, cfg *Config, hanging bool) ([]spatialmath.Geometry, error) {
 	if cfg.MugDimensions == nil || cfg.MugHandleDimensions == nil || cfg.MugGrabRelativePose == nil {
 		return nil, fmt.Errorf("mug_dimensions, mug_handle_dimensions and mug_grab_relative_pose must be configured")
 	}
@@ -173,6 +183,9 @@ func (sc *sceneState) configuredMugGeometries(at placement, cfg *Config) ([]spat
 		return nil, err
 	}
 	h := cfg.MugHandleDimensions
+	if hanging {
+		return geom.HangingMugGeometries(centroid, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, containerYaw(grabRel), pickupLabelMug)
+	}
 	return geom.MugGeometries(centroid, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, containerYaw(grabRel), pickupLabelMug)
 }
 

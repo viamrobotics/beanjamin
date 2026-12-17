@@ -134,3 +134,21 @@ func TestValidateMugApproachLevelWithGrab(t *testing.T) {
 		t.Fatalf("want an error naming both z fields, got %v", err)
 	}
 }
+
+func TestValidateMugHangingAndRackHooksGoTogether(t *testing.T) {
+	cfg := validMugDrinksConfig()
+	cfg.MugRackHooks = []WorldPoint{{X: 776.2, Y: 215.5, Z: 292}}
+	_, _, err := cfg.Validate("path")
+	if err == nil || !strings.Contains(err.Error(), "mug_hanging and mug_rack_hooks go together") {
+		t.Fatalf("hooks without mug_hanging: want an error naming both, got %v", err)
+	}
+	cfg.MugRackHooks = nil
+	cfg.MugHanging = true
+	if _, _, err := cfg.Validate("path"); err == nil || !strings.Contains(err.Error(), "mug_hanging and mug_rack_hooks go together") {
+		t.Fatalf("mug_hanging without hooks: want an error naming both, got %v", err)
+	}
+	cfg.MugRackHooks = []WorldPoint{{X: 776.2, Y: 215.5, Z: 292}}
+	if _, _, err := cfg.Validate("path"); err != nil {
+		t.Fatalf("hooks with mug_hanging: %v", err)
+	}
+}

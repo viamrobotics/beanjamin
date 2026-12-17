@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/golang/geo/r3"
@@ -74,6 +75,13 @@ type pickupTarget struct {
 	shieldFrame      string
 	retreatSpeed     moveSpeed
 	handle           *HandleDimensions
+	// hanging is a mug hanging on a rack hook (mug_hanging): modeled lying on
+	// its side, grabbed at its hook's height and lifted off the hook.
+	hanging bool
+	// hooks are the configured rack hook positions (mug_rack_hooks), as mug
+	// centers in the world frame. When set, the pickup tries them in turn
+	// instead of looking for the mug.
+	hooks []r3.Vector
 }
 
 func (s *beanjaminCoffee) cupPickupTarget() *pickupTarget {
@@ -114,7 +122,7 @@ func (s *beanjaminCoffee) glassPickupTarget() *pickupTarget {
 }
 
 func (s *beanjaminCoffee) mugPickupTarget() *pickupTarget {
-	return &pickupTarget{
+	t := &pickupTarget{
 		label:            pickupLabelMug,
 		vision:           s.mugVision,
 		cameraName:       s.cupCameraName,
@@ -130,6 +138,31 @@ func (s *beanjaminCoffee) mugPickupTarget() *pickupTarget {
 		shieldFrame:      cleanMugAreaShieldFrameName,
 		retreatSpeed:     speedArmDefault,
 	}
+	if s.cfg.MugHanging {
+		// The rack has no shelf under it to seat the mug on, and no shield frame
+		// for the claws to be allowed into.
+		t.hanging = true
+		t.shieldFrame = ""
+		t.graspZFromGeom = true
+		t.retreatSpeed = speedSlow
+		t.noItemSpeak = "I couldn't find a mug on the rack — please hang one on a hook. Trying again in 15 seconds."
+		for _, h := range s.cfg.MugRackHooks {
+			t.hooks = append(t.hooks, h.vector())
+		}
+	}
+	return t
+}
+
+// candidateGeometry models an item centered on centroid: an upright box of its
+// size turned to the grab heading, or for a mug on a rack hook the same box laid
+// on its side about the heading the way the mug hangs.
+func (t *pickupTarget) candidateGeometry(centroid r3.Vector) (spatialmath.Geometry, error) {
+	yaw := containerYaw(t.grabRel)
+	box, err := geom.ContainerBox(centroid, t.dims.boxDims(), yaw, t.label)
+	if err != nil || !t.hanging {
+		return box, err
+	}
+	return geom.RollAboutHeading([]spatialmath.Geometry{box}, centroid, yaw, geom.HangingMugRollRad)[0], nil
 }
 
 // detectObjects retries a failed detection because the RealSense intermittently refuses to build a
@@ -351,7 +384,7 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 	// A grasped mug sits in the claw seat whatever the detection said, so it is
 	// modeled from its configured size there; a cup or glass keeps its detected box.
 	if t.handle != nil {
-		err = s.attachConfiguredMugGeometry(ctx)
+		err = s.attachMugGeometry(ctx, t.hanging)
 	} else {
 		err = s.attachDetectedGeometry(ctx, t.label, cand.Geom)
 	}
@@ -359,6 +392,12 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		s.activeOrderLogger().Warnf("dynamic %s pickup: attach geometry failed, continuing untracked: %v", t.label, err)
 	}
 
+	if t.hanging {
+		if err := s.unhookRetreat(ctx, t, grabPD, approachPD); err != nil {
+			return afterCommit(fmt.Errorf("lift %s off its hook (centroid x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err))
+		}
+		return nil
+	}
 	if err := s.retreatToApproach(ctx, t, approachPD); err != nil {
 		return afterCommit(fmt.Errorf("retreat with %s grabbed (centroid x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err))
 	}
@@ -369,11 +408,51 @@ func (s *beanjaminCoffee) retreatToApproach(ctx context.Context, t *pickupTarget
 	return s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed)
 }
 
+// The unhook retreat lifts a hanging mug's handle off its hook before backing
+// out: the hook sticks out about 30 mm from the rack, so backing straight out
+// would drag the handle along it. Tune the three legs here.
+const (
+	// unhookLiftMm is the first leg, straight up, lifting the handle off the hook.
+	unhookLiftMm = 7.0
+	// unhookOutMm and unhookOutDeg are the second leg: a straight line this long,
+	// angled this far above horizontal, back toward the arm (about 24.5 mm back
+	// and 22.1 mm up), clearing the hook's tip.
+	unhookOutMm  = 33.0
+	unhookOutDeg = 42.0
+)
+
+// unhookRetreat backs a grasped hanging mug off its hook through the
+// geom.UnhookRetreat waypoints, each a straight line at the slow speed with the
+// grab orientation held, ending level with the last waypoint at the approach
+// distance behind the grab.
+func (s *beanjaminCoffee) unhookRetreat(ctx context.Context, t *pickupTarget, grabPD, approachPD *poseData) error {
+	grab := grabPD.pose.Point()
+	yaw := containerYaw(t.grabRel)
+	heading := r3.Vector{X: math.Cos(yaw), Y: math.Sin(yaw)}
+	backMm := grab.Sub(approachPD.pose.Point()).Dot(heading)
+	for i, p := range geom.UnhookRetreat(grab, yaw, unhookLiftMm, unhookOutMm, unhookOutDeg, backMm) {
+		pd := &poseData{
+			pose:          spatialmath.NewPose(p, grabPD.pose.Orientation()),
+			refFrame:      referenceframe.World,
+			componentName: gripPoint,
+		}
+		if err := s.moveToRawPose(ctx, pd, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), speedSlow); err != nil {
+			return fmt.Errorf("unhook leg %d to (x=%.1f, y=%.1f, z=%.1f): %w", i+1, p.X, p.Y, p.Z, err)
+		}
+	}
+	return nil
+}
+
 // The retreat runs before the jaws close: closing at the grab pose would catch
 // an item a snagged grab left between them (order 66936cfa).
+// With fixed rack hooks the claws stay at the approach pose with the jaws open,
+// ready to go on to the next hook.
 func (s *beanjaminCoffee) retreatAndRecoverToObserve(ctx, cancelCtx context.Context, t *pickupTarget, approachPD *poseData) {
 	if err := s.retreatToApproach(ctx, t, approachPD); err != nil {
 		s.activeOrderLogger().Warnf("dynamic %s pickup: recover: retreat to the approach pose: %v", t.label, err)
+		return
+	}
+	if len(t.hooks) > 0 {
 		return
 	}
 	s.recoverToObserve(ctx, cancelCtx, t)
@@ -465,6 +544,49 @@ func (s *beanjaminCoffee) sweepAndGrab(ctx, cancelCtx context.Context, t *pickup
 	return res, nil
 }
 
+// tryHooks tries each rack hook once, starting after the hook the last mug came
+// off, and takes the first mug the claws close on. A hook whose grab closes on
+// nothing is empty, and the claws back out to the next. Nothing is seen, so a
+// pass that grabs nothing reports no item.
+func (s *beanjaminCoffee) tryHooks(ctx, cancelCtx context.Context, t *pickupTarget) (sweepResult, error) {
+	logger := s.activeOrderLogger()
+	var res sweepResult
+	order := hookOrder(int(s.nextMugHook.Load()), len(t.hooks))
+	for k, i := range order {
+		hook := t.hooks[i]
+		g, err := t.candidateGeometry(hook)
+		if err != nil {
+			return res, fmt.Errorf("dynamic_%s_pickup: hook %d: %w", t.label, i+1, err)
+		}
+		logger.Infof("dynamic %s pickup: trying hook %d (%d/%d) at (x=%.1f, y=%.1f, z=%.1f)",
+			t.label, i+1, k+1, len(order), hook.X, hook.Y, hook.Z)
+		grabErr := s.tryGrab(ctx, cancelCtx, t, geom.Candidate{Centroid: hook, Geom: g})
+		if grabErr == nil {
+			s.nextMugHook.Store(int64((i + 1) % len(t.hooks)))
+			res.grabbed = true
+			return res, nil
+		}
+		if ctx.Err() != nil {
+			return res, fmt.Errorf("dynamic_%s_pickup: cancelled: %w", t.label, grabErr)
+		}
+		if !planningFailedBeforeCommit(grabErr) && !errors.Is(grabErr, errGripMissed) {
+			return res, grabErr
+		}
+		res.lastGrab = grabErr
+		logger.Warnf("dynamic %s pickup: hook %d empty or unreachable — trying the next: %v", t.label, i+1, grabErr)
+	}
+	return res, nil
+}
+
+// hookOrder lists n hook indexes starting at start and wrapping around.
+func hookOrder(start, n int) []int {
+	order := make([]int, n)
+	for k := range order {
+		order[k] = ((start % n) + n + k) % n
+	}
+	return order
+}
+
 func (s *beanjaminCoffee) pickDynamic(ctx, cancelCtx context.Context, t *pickupTarget) error {
 	logger := s.activeOrderLogger()
 	ctx, span := trace.StartSpan(ctx, "beanjamin::dynamic_pickup::"+t.label)
@@ -482,15 +604,23 @@ func (s *beanjaminCoffee) pickDynamic(ctx, cancelCtx context.Context, t *pickupT
 	}
 	defer release()
 
-	poseNames, err := s.observationPoseNames(ctx, t.observeSw)
-	if err != nil {
-		return fmt.Errorf("dynamic_%s_pickup: %w", t.label, err)
+	var poseNames []string
+	if len(t.hooks) == 0 {
+		poseNames, err = s.observationPoseNames(ctx, t.observeSw)
+		if err != nil {
+			return fmt.Errorf("dynamic_%s_pickup: %w", t.label, err)
+		}
 	}
 
 	maxAttempts := t.maxAttempts
 	lastErr := fmt.Errorf("dynamic_%s_pickup: %w", t.label, errNoItemsDetected)
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		res, err := s.sweepAndGrab(ctx, cancelCtx, t, poseNames)
+		var res sweepResult
+		if len(t.hooks) > 0 {
+			res, err = s.tryHooks(ctx, cancelCtx, t)
+		} else {
+			res, err = s.sweepAndGrab(ctx, cancelCtx, t, poseNames)
+		}
 		if err != nil {
 			return err
 		}
@@ -506,6 +636,9 @@ func (s *beanjaminCoffee) pickDynamic(ctx, cancelCtx context.Context, t *pickupT
 			} else {
 				lastErr = fmt.Errorf("dynamic_%s_pickup: items detected but none reachable", t.label)
 			}
+		} else if len(t.hooks) > 0 && res.lastGrab != nil {
+			reason = "no mug on any rack hook"
+			lastErr = fmt.Errorf("dynamic_%s_pickup: no mug on any rack hook; last try: %w", t.label, res.lastGrab)
 		} else {
 			lastErr = fmt.Errorf("dynamic_%s_pickup: %w", t.label, errNoItemsDetected)
 		}

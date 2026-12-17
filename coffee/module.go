@@ -98,6 +98,10 @@ type beanjaminCoffee struct {
 	servingSlot           *servingSlotStore
 	dirtyContainerSlot    *servingSlotStore
 	slotDisplays          *slotDisplays
+
+	// nextMugHook is the rack hook the next mug pickup tries first: the one
+	// after the hook the last mug came off (mug_rack_hooks).
+	nextMugHook atomic.Int64
 }
 
 func newBeanjaminCoffee(ctx context.Context, deps resource.Dependencies, rawConf resource.Config, logger logging.Logger) (resource.Resource, error) {
