@@ -125,6 +125,13 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 	return actions
 }
 
+// actionsAllowedWhileClamped are the actions claimArm lets run while the
+// claws are closed on the locked portafilter: the two that free them.
+var actionsAllowedWhileClamped = map[string]bool{
+	"release_filter":     true,
+	"unlock_portafilter": true,
+}
+
 func (s *beanjaminCoffee) executeAction(ctx context.Context, name string, withGlass bool) (map[string]any, error) {
 	actions := s.actionFuncs()
 
@@ -143,7 +150,14 @@ func (s *beanjaminCoffee) executeAction(ctx context.Context, name string, withGl
 		}
 	}
 
-	cancelCtx, err := s.lease.claimManual("execute_action " + name)
+	who := "execute_action " + name
+	var cancelCtx context.Context
+	var err error
+	if actionsAllowedWhileClamped[name] {
+		cancelCtx, err = s.lease.claimManual(who)
+	} else {
+		cancelCtx, err = s.claimArm(who, false)
+	}
 	if err != nil {
 		return nil, err
 	}

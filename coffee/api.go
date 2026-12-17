@@ -264,6 +264,8 @@ func (s *beanjaminCoffee) handleOpenGripper(ctx context.Context) (map[string]any
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
+	// Not claimArm (nor in close_gripper): opening the claws is what frees
+	// them from a locked portafilter, and the gripper moves nothing else.
 	cancelCtx, err := s.lease.claimManual("open_gripper")
 	if err != nil {
 		return nil, err
