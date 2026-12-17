@@ -49,13 +49,13 @@ func TestHeldGeometriesMugAddsHandle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
+	if len(got) != mugGeomCount {
 		t.Fatalf("got %d geometries, want body and handle", len(got))
 	}
 	if b := got[0].Pose().Point(); math.Abs(b.X-100) > 1e-6 || math.Abs(b.Y-186) > 1e-6 {
 		t.Errorf("body center = %+v, want X=100, Y=186", b)
 	}
-	h := got[1].Pose().Point()
+	h := got[len(got)-1].Pose().Point()
 	if math.Abs(h.X-100) > 1e-6 || math.Abs(h.Y-(186+59.5)) > 1e-6 {
 		t.Errorf("handle center = %+v, want X=100, Y=%v", h, 186+59.5)
 	}
