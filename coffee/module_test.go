@@ -371,6 +371,19 @@ func TestValidate_IceStationBaseRangeMustBeOneTurn(t *testing.T) {
 		if _, _, err := cfg.Validate(""); err == nil || !strings.Contains(err.Error(), "ice_station_base_joint_range_degs") {
 			t.Errorf("%s range %v: err = %v, want it refused", name, r, err)
 		}
+		station := validBaseConfig()
+		station.IceStationBaseJointRangeDegs = &r
+		if _, _, err := station.Validate(""); err == nil || !strings.Contains(err.Error(), "ice_station_base_joint_range_degs") {
+			t.Errorf("%s range %v without can_serve_iced: err = %v, want it refused", name, r, err)
+		}
+	}
+}
+
+func TestValidate_IceStationWithoutIcedDrinks(t *testing.T) {
+	cfg := validBaseConfig()
+	cfg.IceStationBaseJointRangeDegs = &JointLimitDegs{MinDegs: -230, MaxDegs: -60}
+	if _, _, err := cfg.Validate(""); err != nil {
+		t.Fatalf("the ice station alone (for testing its actions) was refused: %v", err)
 	}
 }
 

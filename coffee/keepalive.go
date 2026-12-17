@@ -153,7 +153,7 @@ func (s *beanjaminCoffee) purge(ctx, cancelCtx context.Context) error {
 }
 
 func (s *beanjaminCoffee) runPurge(ctx context.Context) error {
-	cancelCtx, err := s.lease.claimAutomated("keepalive purge")
+	cancelCtx, err := s.claimArm("keepalive purge", true)
 	if err != nil {
 		return fmt.Errorf("keepalive: %w", err)
 	}

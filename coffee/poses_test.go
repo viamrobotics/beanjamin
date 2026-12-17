@@ -87,17 +87,25 @@ func TestRequiredPosesConditional(t *testing.T) {
 		}
 	}
 
-	iced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true}}).requiredPoses()
+	arc := &JointLimitDegs{MinDegs: -230, MaxDegs: -60}
+	iced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true, IceStationBaseJointRangeDegs: arc}}).requiredPoses()
 	if !hasPose(iced, glassPoseObserve) {
 		t.Error("can_serve_iced should require the glass observe pose")
 	}
+	station := (&beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: arc}}).requiredPoses()
 	for _, name := range []string{clawPoseIceDepositApproach, clawPoseIceDepositPlace, clawPoseIceLeverHover, clawPoseIceLeverEngage, clawPoseIceLeverPulled} {
 		if !hasPose(iced, name) {
 			t.Errorf("can_serve_iced should require the ice maker pose %q", name)
 		}
+		if !hasPose(station, name) {
+			t.Errorf("ice_station_base_joint_range_degs should require the ice maker pose %q", name)
+		}
+	}
+	if hasPose(station, glassPoseObserve) || hasPose(station, clawPoseStaging) {
+		t.Error("the ice station alone should not require the iced drink's glass poses")
 	}
 	if hasPose((&beanjaminCoffee{cfg: &Config{}}).requiredPoses(), clawPoseIceLeverPulled) {
-		t.Error("a machine without iced drinks should not require the ice maker poses")
+		t.Error("a machine without the ice station should not require the ice maker poses")
 	}
 	if hasPose(iced, milkApproachPose("left")) {
 		t.Error("can_serve_iced alone should not require the milk poses")

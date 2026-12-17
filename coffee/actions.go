@@ -91,7 +91,10 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 		}
 	}
 
-	if s.cfg.CanServeIced {
+	// Like the hot water actions, the ice actions come with the config they
+	// need rather than with the drink that uses them, so they can be tried on
+	// the robot before can_serve_iced puts them in orders.
+	if s.cfg.IceStationBaseJointRangeDegs != nil {
 		for name, action := range s.iceActions() {
 			actions[name] = action
 		}
@@ -173,7 +176,7 @@ func (s *beanjaminCoffee) executeAction(ctx context.Context, name string, opts a
 		ctx = withIceDwell(ctx, opts.iceDwell)
 	}
 
-	cancelCtx, err := s.lease.claimManual("execute_action " + name)
+	cancelCtx, err := s.claimArm("execute_action "+name, false)
 	if err != nil {
 		return nil, err
 	}

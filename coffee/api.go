@@ -269,7 +269,7 @@ func (s *beanjaminCoffee) handleOpenGripper(ctx context.Context) (map[string]any
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	cancelCtx, err := s.lease.claimManual("open_gripper")
+	cancelCtx, err := s.claimArm("open_gripper", false)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +285,7 @@ func (s *beanjaminCoffee) handleCloseGripper(ctx context.Context) (map[string]an
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	cancelCtx, err := s.lease.claimManual("close_gripper")
+	cancelCtx, err := s.claimArm("close_gripper", false)
 	if err != nil {
 		return nil, err
 	}

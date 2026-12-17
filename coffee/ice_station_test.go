@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"go.viam.com/rdk/components/arm/kinematics"
 	"go.viam.com/rdk/logging"
 	"go.viam.com/rdk/referenceframe"
+	"go.viam.com/rdk/robot/framesystem"
 	"go.viam.com/rdk/spatialmath"
 	"go.viam.com/rdk/testutils/inject"
 )
@@ -167,16 +170,25 @@ func TestActionOptions(t *testing.T) {
 	}
 }
 
-func TestIceActionsRegisteredOnlyWithIcedDrinks(t *testing.T) {
-	iced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true}, settledScene: &sceneState{}}).actionFuncs()
+func TestIceActionsRegisteredWithTheIceStation(t *testing.T) {
+	arc := &JointLimitDegs{MinDegs: -230, MaxDegs: -60}
+	iced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true, IceStationBaseJointRangeDegs: arc}, settledScene: &sceneState{}}).actionFuncs()
+	station := (&beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: arc}, settledScene: &sceneState{}}).actionFuncs()
 	plain := (&beanjaminCoffee{cfg: &Config{}, settledScene: &sceneState{}}).actionFuncs()
 	for _, name := range []string{"ice_place_glass", "ice_pull_flap", "ice_regrab_glass", "dispense_ice"} {
 		if _, ok := iced[name]; !ok {
 			t.Errorf("%s is not registered on an iced machine", name)
 		}
-		if _, ok := plain[name]; ok {
-			t.Errorf("%s is registered on a machine without iced drinks", name)
+		if _, ok := station[name]; !ok {
+			t.Errorf("%s is not registered with ice_station_base_joint_range_degs set and can_serve_iced off", name)
 		}
+		if _, ok := plain[name]; ok {
+			t.Errorf("%s is registered on a machine without the ice station", name)
+		}
+	}
+	c, _ := newTestCoffee(t, &Config{IceStationBaseJointRangeDegs: arc})
+	if st, _ := c.Status(context.Background()); st["iced_available"] != false {
+		t.Errorf("iced_available = %v with only the ice station configured, want false", st["iced_available"])
 	}
 	for _, gone := range []string{"pulse_ice_pin", "move_to_ice_dispense", "check_ice_level"} {
 		if _, ok := iced[gone]; ok {
@@ -442,9 +454,13 @@ func TestTurnLimitRefusesTheChunkBeforeMoving(t *testing.T) {
 	s, f := iceTestCoffee(t)
 	end := s.startRun(context.Background(), context.Background(), "ice", false)
 	tight := jointTurnLimit{baseDegs: 1, jointDegs: 1}
-	err := s.inChunk("ice", func() error {
+	pd, err := s.resolvePose(context.Background(), s.clawsSw, clawPoseIceLeverHover)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.inChunk("ice", func() error {
 		return s.iceMove(context.Background(), context.Background(), jointWindow{}, tight,
-			Step{PoseName: clawPoseIceLeverHover, PoseSwitch: s.clawsSw})
+			Step{PoseName: clawPoseIceLeverHover}, pd)
 	})
 	_ = end()
 	if !errors.Is(err, errMotionPlanning) || !strings.Contains(err.Error(), "refusing it before moving") {
@@ -452,5 +468,218 @@ func TestTurnLimitRefusesTheChunkBeforeMoving(t *testing.T) {
 	}
 	if len(f.moves) != 0 {
 		t.Errorf("the arm moved %d times after the guard refused the plan", len(f.moves))
+	}
+}
+
+// claimsSwitchDownFrom makes the claws switch fail every get_pose_by_name from
+// its n-th call on (never, for n 0) and counts the lookups made after the arm
+// first moved.
+func clawsSwitchDownFrom(s *beanjaminCoffee, f *fakeArm, n int) (lateLookups func() int) {
+	sw := s.clawsSw.(*inject.Switch)
+	lookup := sw.DoFunc
+	var mu sync.Mutex
+	calls, late := 0, 0
+	sw.DoFunc = func(ctx context.Context, cmd map[string]any) (map[string]any, error) {
+		f.mu.Lock()
+		moved := len(f.moves) > 0
+		f.mu.Unlock()
+		mu.Lock()
+		calls++
+		failing := n > 0 && calls >= n
+		if moved {
+			late++
+		}
+		mu.Unlock()
+		if failing {
+			return nil, errors.New("claws switch unavailable")
+		}
+		return lookup(ctx, cmd)
+	}
+	return func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return late
+	}
+}
+
+const iceDwellLog = "holding the ice flap open"
+
+// The review's case: the claws switch answering the first lookups and then
+// failing (e.g. on the second ice_lever_engage, after the dwell) must never
+// run part of the flap sequence and leave the flap held open.
+func TestIcePoseLookupFailureMovesNothing(t *testing.T) {
+	for n := 1; n <= 5; n++ {
+		s, f := iceTestCoffee(t)
+		logger, logs := logging.NewObservedTestLogger(t)
+		s.logger = logger
+		clawsSwitchDownFrom(s, f, n)
+		end := s.startRun(context.Background(), context.Background(), "ice_pull_flap", false)
+		err := s.icePullFlap(withIceDwell(context.Background(), 10*time.Millisecond), context.Background())
+		_ = end()
+		if err == nil {
+			// The switch went down after the action's last lookup.
+			if len(f.moves) != 5 {
+				t.Errorf("switch down from lookup %d: the action succeeded after %d moves, want 5", n, len(f.moves))
+			}
+			continue
+		}
+		if len(f.moves) != 0 {
+			t.Errorf("switch down from lookup %d: ran %d arm moves before failing (%v), want none", n, len(f.moves), err)
+		}
+		if got := logs.FilterMessageSnippet(iceDwellLog).Len(); got != 0 {
+			t.Errorf("switch down from lookup %d: the dwell ran", n)
+		}
+		if s.settledScene.iceFlapOpen {
+			t.Errorf("switch down from lookup %d: the flap is recorded held open", n)
+		}
+	}
+}
+
+func TestIcePosesAreAllResolvedBeforeTheArmMoves(t *testing.T) {
+	s, f := iceTestCoffee(t)
+	late := clawsSwitchDownFrom(s, f, 0)
+	end := s.startRun(context.Background(), context.Background(), "ice_pull_flap", false)
+	if err := s.icePullFlap(withIceDwell(context.Background(), 10*time.Millisecond), context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := end(); err != nil {
+		t.Fatal(err)
+	}
+	if got := late(); got != 0 {
+		t.Errorf("%d pose lookup(s) happened after the arm started moving, want none", got)
+	}
+}
+
+// In an order, the ice actions run inside brewAndPrep's "load cup and brew"
+// chunk, where their own inChunk calls are no-ops: the entry runs on its own
+// because finding the station's joint window needs the arm's joints, and the
+// station moves stay recorded in the outer chunk until it closes.
+func TestPullFlapInsideAnOrderChunk(t *testing.T) {
+	s, f := iceTestCoffee(t)
+	logger, logs := logging.NewObservedTestLogger(t)
+	s.logger = logger
+	end := s.startRun(context.Background(), context.Background(), "order", false)
+	if err := s.inChunk("load cup and brew", func() error {
+		if err := s.icePullFlap(withIceDwell(context.Background(), 10*time.Millisecond), context.Background()); err != nil {
+			return err
+		}
+		if len(f.moves) != 1 {
+			t.Errorf("ran %d moves before the outer chunk closed, want only the entry", len(f.moves))
+		}
+		if logs.FilterMessageSnippet(iceDwellLog).Len() != 0 {
+			t.Error("the dwell was logged before it ran")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := end(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.moves) != 5 {
+		t.Errorf("ran %d moves, want 5 (entry, engage, pull, release, rise)", len(f.moves))
+	}
+	if logs.FilterMessageSnippet(iceDwellLog).Len() != 1 {
+		t.Error("the dwell did not log once as it ran")
+	}
+}
+
+// brewAndPrep settles (runs what its chunk recorded) when the prep fails; a
+// pose lookup failing partway must still leave nothing of the flap to run.
+func TestFailedPullInsideAnOrderChunkRunsNothingOnSettle(t *testing.T) {
+	s, f := iceTestCoffee(t)
+	clawsSwitchDownFrom(s, f, 3)
+	end := s.startRun(context.Background(), context.Background(), "order", false)
+	err := s.inChunk("load cup and brew", func() error {
+		if err := s.icePullFlap(withIceDwell(context.Background(), 10*time.Millisecond), context.Background()); err == nil {
+			t.Error("the pull succeeded with the switch down")
+		}
+		return s.settle()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = end()
+	if len(f.moves) != 0 || s.settledScene.iceFlapOpen {
+		t.Errorf("ran %d moves, flap open = %v; want nothing run", len(f.moves), s.settledScene.iceFlapOpen)
+	}
+}
+
+func TestIceFlapLeftOpenRefusesArmMotionUntilProceed(t *testing.T) {
+	s, f := iceTestCoffee(t)
+	s.lease.cancelCtx, s.lease.cancelFunc = context.WithCancel(context.Background())
+	var gripperCalls atomic.Int32
+	g := inject.NewGripper("gripper")
+	g.OpenFunc = func(context.Context, map[string]any) error { gripperCalls.Add(1); return nil }
+	g.GrabFunc = func(context.Context, map[string]any) (bool, error) { gripperCalls.Add(1); return false, nil }
+	s.gripper = g
+	fsSvc := inject.NewFrameSystemService("fs")
+	fsSvc.FrameSystemConfigFunc = func(context.Context) (*framesystem.Config, error) { return &framesystem.Config{}, nil }
+	s.fsSvc = fsSvc
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.executeAction(context.Background(), "ice_pull_flap", actionOptions{iceDwell: 5 * time.Second})
+		done <- err
+	}()
+	for {
+		f.mu.Lock()
+		n := len(f.moves)
+		f.mu.Unlock()
+		if n == 3 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	s.signalCancel()
+	if err := <-done; err == nil {
+		t.Fatal("a cancelled dwell reported success")
+	}
+	if !s.settledScene.iceFlapOpen {
+		t.Fatal("the flap is not recorded open after a cancel mid-dwell")
+	}
+
+	moves, grips := len(f.moves), gripperCalls.Load()
+	for name, run := range map[string]func() error{
+		"ice_pull_flap": func() error {
+			_, err := s.executeAction(context.Background(), "ice_pull_flap", actionOptions{})
+			return err
+		},
+		"plan_only": func() error {
+			_, err := s.executeAction(context.Background(), "ice_pull_flap", actionOptions{planOnly: true})
+			return err
+		},
+		"open_gripper": func() error {
+			_, err := s.handleOpenGripper(context.Background())
+			return err
+		},
+		// cancel pauses the queue; a fault in a manual action does not.
+		"queue, unpaused": func() error {
+			s.lease.unpause()
+			defer s.lease.pause()
+			_, err := s.claimArm("order queue", true)
+			return err
+		},
+	} {
+		if err := run(); !errors.Is(err, errIceFlapHeld) {
+			t.Errorf("%s with the flap held: err = %v, want the ice flap refusal", name, err)
+		}
+		if s.lease.busy() {
+			t.Errorf("%s: the refusal kept the arm claimed", name)
+		}
+	}
+	if len(f.moves) != moves || gripperCalls.Load() != grips {
+		t.Errorf("refused commands moved the arm (%d -> %d) or gripper (%d -> %d)", moves, len(f.moves), grips, gripperCalls.Load())
+	}
+
+	if _, err := s.proceedQueue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.handleOpenGripper(context.Background()); err != nil {
+		t.Errorf("open_gripper after proceed: %v", err)
+	}
+	if gripperCalls.Load() != grips+1 {
+		t.Error("open_gripper after proceed did not open the gripper")
 	}
 }

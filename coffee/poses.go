@@ -164,13 +164,20 @@ func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 		requiredPose{s.cameraObserveSw, camPoseCupObserve},
 	)
 
-	if s.cfg.CanServeIced {
+	// The ice station's poses come with its actions (actionFuncs), which
+	// can_serve_iced requires.
+	if s.cfg.IceStationBaseJointRangeDegs != nil {
 		poses = append(poses,
 			requiredPose{s.clawsSw, clawPoseIceDepositApproach},
 			requiredPose{s.clawsSw, clawPoseIceDepositPlace},
 			requiredPose{s.clawsSw, clawPoseIceLeverHover},
 			requiredPose{s.clawsSw, clawPoseIceLeverEngage},
 			requiredPose{s.clawsSw, clawPoseIceLeverPulled},
+		)
+	}
+
+	if s.cfg.CanServeIced {
+		poses = append(poses,
 			requiredPose{s.clawsSw, clawPoseStagingApproach},
 			requiredPose{s.clawsSw, clawPoseStaging},
 			requiredPose{s.glassObserveSw, glassPoseObserve},

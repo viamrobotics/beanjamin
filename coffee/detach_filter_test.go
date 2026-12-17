@@ -178,7 +178,8 @@ func TestWithGlassAllowlist(t *testing.T) {
 }
 
 func TestWithGlassAllowlistNamesRealActions(t *testing.T) {
-	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{CanServeIced: true}}
+	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{CanServeIced: true,
+		IceStationBaseJointRangeDegs: &JointLimitDegs{MinDegs: -230, MaxDegs: -60}}}
 	actions := s.actionFuncs()
 	for name := range withGlassActions {
 		if _, ok := actions[name]; !ok {

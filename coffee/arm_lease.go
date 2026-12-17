@@ -20,7 +20,35 @@ var (
 	errArmBusy       = errors.New("a sequence is already running")
 	errQueuePaused   = errors.New("the queue is paused — send 'proceed' to resume")
 	errServiceClosed = errors.New("service closing")
+	errIceFlapHeld   = errors.New("the claws were left holding the ice maker's flap open, and any arm or gripper move " +
+		"would drag it — lift the claws off the flap by hand, then send 'proceed' (or 'reset_world')")
 )
+
+// claimArm claims the arm for a routine that moves the arm or the gripper:
+// every execute_action (plan_only included), the troubleshooting commands, the
+// order queue and the keepalive purge. automated claims respect the pause
+// (claimAutomated). Only proceed and reset_world, which forget the arm's
+// leftovers, claim the lease without it.
+//
+// It is refused while the settled scene has the claws holding the ice flap
+// open (a cancel or fault mid-pull): the planner ignores collisions a move
+// starts in, so a move from there would plan straight out of the flap's box
+// and drag the flap with it.
+func (s *beanjaminCoffee) claimArm(who string, automated bool) (context.Context, error) {
+	claim := s.lease.claimManual
+	if automated {
+		claim = s.lease.claimAutomated
+	}
+	cancelCtx, err := claim(who)
+	if err != nil {
+		return nil, err
+	}
+	if sc := s.settledScene; sc != nil && sc.iceFlapOpen {
+		s.lease.release()
+		return nil, fmt.Errorf("%s: %w", who, errIceFlapHeld)
+	}
+	return cancelCtx, nil
+}
 
 func (l *armLease) claimManual(who string) (context.Context, error) {
 	return l.claim(who, false)

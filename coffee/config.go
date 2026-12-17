@@ -107,7 +107,8 @@ type Config struct {
 	// IceStationBaseJointRangeDegs is the arc the arm's base joint stays in
 	// for every move at the ice maker. Both base angles 360° apart reach the
 	// station; without it the planner can pick the other one and swing the
-	// arm over its shoulder. Required when can_serve_iced is set.
+	// arm over its shoulder. Setting it registers the ice_* actions and
+	// requires the five ice_* claw poses; can_serve_iced requires it.
 	IceStationBaseJointRangeDegs *JointLimitDegs `json:"ice_station_base_joint_range_degs,omitempty"`
 	PourVelDegsPerSec            float64         `json:"pour_vel_degs_per_sec,omitempty"`
 	PourAccDegsPerSec2           float64         `json:"pour_acc_degs_per_sec2,omitempty"`
@@ -630,9 +631,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		if err := cfg.GlassDimensions.validate(path, "glass_dimensions"); err != nil {
 			return nil, nil, err
 		}
-		if err := validateIceStation(cfg, path); err != nil {
-			return nil, nil, err
-		}
 		if err := validatePourPair(path, "pour", cfg.PourApproachRelativePose, cfg.PourRelativePose); err != nil {
 			return nil, nil, err
 		}
@@ -722,6 +720,9 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		return nil, nil, fmt.Errorf("%s: hot_water_open_degs must be between 0 and 90", path)
 	}
 
+	if err := validateIceStation(cfg, path); err != nil {
+		return nil, nil, err
+	}
 	if err := validateIceDwell(cfg, path); err != nil {
 		return nil, nil, err
 	}

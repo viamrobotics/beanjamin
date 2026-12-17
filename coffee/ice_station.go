@@ -3,6 +3,7 @@ package coffee
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.viam.com/rdk/referenceframe"
@@ -33,7 +34,7 @@ const (
 // glass pickup in an order) to the station's first pose; the station limits
 // hold every move after it. Offline against Cappuccina's frame system the
 // entry turns the base at most 166° (from home) and other joints at most 133°;
-// the station moves turn the base at most 17° and other joints at most 113°
+// the station moves turn the base at most 21° and other joints at most 113°
 // (J3 and J4 change ~98° between the level glass grip and the tilted flap
 // hook).
 var (
@@ -57,10 +58,16 @@ var heldItemIceTrayCollisions = []AllowedCollision{
 	{Frame1: heldItemFrameName, Frame2: frameIceMakerPlatform},
 }
 
+// validateIceStation requires ice_station_base_joint_range_degs with
+// can_serve_iced, and checks it wherever it is set: on its own it registers
+// the ice actions for testing on the robot.
 func validateIceStation(cfg *Config, path string) error {
 	r := cfg.IceStationBaseJointRangeDegs
 	if r == nil {
-		return resource.NewConfigValidationFieldRequiredError(path, "ice_station_base_joint_range_degs")
+		if cfg.CanServeIced {
+			return resource.NewConfigValidationFieldRequiredError(path, "ice_station_base_joint_range_degs")
+		}
+		return nil
 	}
 	if r.MinDegs >= r.MaxDegs {
 		return fmt.Errorf("%s: ice_station_base_joint_range_degs.min_degs (%v) must be < max_degs (%v)", path, r.MinDegs, r.MaxDegs)
@@ -124,6 +131,15 @@ func (s *beanjaminCoffee) requireIceClawsEmpty(action string) error {
 	return nil
 }
 
+// The claws-switch poses each ice action moves through. An action resolves
+// all of its poses before it records or moves anything (newIceStation), so a
+// pose the switch fails to return stops it before the arm moves rather than
+// partway through the flap.
+var (
+	iceDepositPoses = []string{clawPoseIceDepositApproach, clawPoseIceDepositPlace}
+	iceFlapPoses    = []string{clawPoseIceLeverHover, clawPoseIceLeverEngage, clawPoseIceLeverPulled}
+)
+
 // dispenseIce takes the glass in the claws to the ice maker, fills it and
 // comes back out holding it at ice_deposit_approach.
 func (s *beanjaminCoffee) dispenseIce(ctx, cancelCtx context.Context) error {
@@ -131,8 +147,11 @@ func (s *beanjaminCoffee) dispenseIce(ctx, cancelCtx context.Context) error {
 	if err := s.requireIceGlassHeld(action); err != nil {
 		return err
 	}
-	st, err := s.enterIceStation(ctx, cancelCtx, action, clawPoseIceDepositApproach)
+	st, err := s.newIceStation(ctx, cancelCtx, action, append(slices.Clone(iceDepositPoses), iceFlapPoses...))
 	if err != nil {
+		return err
+	}
+	if err := st.enter(clawPoseIceDepositApproach); err != nil {
 		return err
 	}
 	return s.inChunk(action, func() error {
@@ -160,8 +179,11 @@ func (s *beanjaminCoffee) icePlaceGlass(ctx, cancelCtx context.Context) error {
 	if err := s.requireIceGlassHeld(action); err != nil {
 		return err
 	}
-	st, err := s.enterIceStation(ctx, cancelCtx, action, clawPoseIceDepositApproach)
+	st, err := s.newIceStation(ctx, cancelCtx, action, iceDepositPoses)
 	if err != nil {
+		return err
+	}
+	if err := st.enter(clawPoseIceDepositApproach); err != nil {
 		return err
 	}
 	return s.inChunk(action, func() error {
@@ -177,13 +199,16 @@ func (s *beanjaminCoffee) icePullFlap(ctx, cancelCtx context.Context) error {
 	if err := s.requireIceClawsEmpty(action); err != nil {
 		return err
 	}
+	st, err := s.newIceStation(ctx, cancelCtx, action, iceFlapPoses)
+	if err != nil {
+		return err
+	}
 	if s.gripper != nil {
 		if err := s.closeGripper(ctx); err != nil {
 			return fmt.Errorf("%s: %w", action, err)
 		}
 	}
-	st, err := s.enterIceStation(ctx, cancelCtx, action, clawPoseIceLeverHover)
-	if err != nil {
+	if err := st.enter(clawPoseIceLeverHover); err != nil {
 		return err
 	}
 	return s.inChunk(action, st.pullFlap)
@@ -197,41 +222,70 @@ func (s *beanjaminCoffee) iceRegrabGlass(ctx, cancelCtx context.Context) error {
 	if !s.scene().stagedGlassPlaced {
 		return fmt.Errorf("%s: no glass is staged on the ice maker's tray (run ice_place_glass first)", action)
 	}
-	st, err := s.enterIceStation(ctx, cancelCtx, action, clawPoseIceDepositApproach)
+	st, err := s.newIceStation(ctx, cancelCtx, action, iceDepositPoses)
 	if err != nil {
+		return err
+	}
+	if err := st.enter(clawPoseIceDepositApproach); err != nil {
 		return err
 	}
 	return s.inChunk(action, st.regrabGlass)
 }
 
-// iceStation is one visit to the ice maker: the moves after the entry, all
-// planned against the same joint window.
+// iceStation is one visit to the ice maker: its poses, resolved before
+// anything moves, and the moves after the entry, all planned against the same
+// joint window.
 type iceStation struct {
 	s              *beanjaminCoffee
 	ctx, cancelCtx context.Context
 	action         string
+	poses          map[string]*poseData
 	window         jointWindow
 }
 
-// enterIceStation makes the free move from wherever the arm stands to pose,
-// as a chunk of its own, and returns the station whose joint window is
-// centred where that move ends.
-func (s *beanjaminCoffee) enterIceStation(ctx, cancelCtx context.Context, action, pose string) (*iceStation, error) {
-	start, err := s.plannedArmJoints(ctx)
+// newIceStation resolves every pose the action will move through from the
+// claws switch. Nothing is recorded or moved yet.
+func (s *beanjaminCoffee) newIceStation(ctx, cancelCtx context.Context, action string, poses []string) (*iceStation, error) {
+	st := &iceStation{s: s, ctx: ctx, cancelCtx: cancelCtx, action: action, poses: make(map[string]*poseData, len(poses))}
+	for _, name := range poses {
+		pd, err := s.resolvePose(ctx, s.clawsSw, name)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", action, err)
+		}
+		st.poses[name] = pd
+	}
+	return st, nil
+}
+
+// enter makes the free move from wherever the arm stands to pose and centres
+// the station's joint window where that move ends. Finding the window needs
+// the arm's joints at the end of the entry, so the entry always runs on its
+// own. Called on its own (execute_action, serve_iced_coffee, an order on a
+// toggle-button machine) it is a chunk of its own. In an order on a machine
+// with separate brew buttons the ice actions run inside brewAndPrep's
+// "load cup and brew" chunk, where their own inChunk calls add nothing:
+// plannedArmJoints flushes that chunk before the entry and again after it.
+// The station's moves that follow are recorded in whichever chunk is open —
+// the action's own, or the order's, where they are planned together with
+// stageGlass and the brew wait before any of them runs.
+func (st *iceStation) enter(pose string) error {
+	s := st.s
+	start, err := s.plannedArmJoints(st.ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", action, err)
+		return fmt.Errorf("%s: %w", st.action, err)
 	}
 	entry := s.iceJointWindow(start, true)
-	if err := s.inChunk(action+" entry", func() error {
-		return s.iceMove(ctx, cancelCtx, entry, iceEntryTurnLimit, Step{PoseName: pose, PoseSwitch: s.clawsSw})
+	if err := s.inChunk(st.action+" entry", func() error {
+		return st.moveIn(entry, iceEntryTurnLimit, Step{PoseName: pose})
 	}); err != nil {
-		return nil, fmt.Errorf("%s: %w", action, err)
+		return fmt.Errorf("%s: %w", st.action, err)
 	}
-	at, err := s.plannedArmJoints(ctx)
+	at, err := s.plannedArmJoints(st.ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", action, err)
+		return fmt.Errorf("%s: %w", st.action, err)
 	}
-	return &iceStation{s: s, ctx: ctx, cancelCtx: cancelCtx, action: action, window: s.iceJointWindow(at, false)}, nil
+	st.window = s.iceJointWindow(at, false)
+	return nil
 }
 
 // plannedArmJoints is where the arm will stand once the moves planned so far
@@ -269,11 +323,20 @@ func (s *beanjaminCoffee) iceJointWindow(start []referenceframe.Input, entry boo
 const nearestTurnDegs = 179
 
 func (st *iceStation) move(step Step) error {
-	step.PoseSwitch = st.s.clawsSw
-	return st.s.iceMove(st.ctx, st.cancelCtx, st.window, iceStationTurnLimit, step)
+	return st.moveIn(st.window, iceStationTurnLimit, step)
 }
 
-func (s *beanjaminCoffee) iceMove(ctx, cancelCtx context.Context, w jointWindow, limit jointTurnLimit, step Step) error {
+func (st *iceStation) moveIn(w jointWindow, limit jointTurnLimit, step Step) error {
+	pd, ok := st.poses[step.PoseName]
+	if !ok {
+		return fmt.Errorf("%s: pose %q was not resolved before the visit", st.action, step.PoseName)
+	}
+	return st.s.iceMove(st.ctx, st.cancelCtx, w, limit, step, pd)
+}
+
+// iceMove records a straight or free move of the claws to the already
+// resolved pose pd, planned against the joint window w and held to limit.
+func (s *beanjaminCoffee) iceMove(ctx, cancelCtx context.Context, w jointWindow, limit jointTurnLimit, step Step, pd *poseData) error {
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("cancelled before %q: %w", step.PoseName, ctx.Err())
@@ -283,9 +346,9 @@ func (s *beanjaminCoffee) iceMove(ctx, cancelCtx context.Context, w jointWindow,
 	}
 	return s.addMotion(ctx, cancelCtx, step.PoseName, chunkOp{pause: step.Pause},
 		func(start referenceframe.FrameSystemInputs) (*motionRequest, error) {
-			m, err := s.stepMotion(ctx, step, start)
+			m, err := s.rawMotion(step.PoseName, pd, step.LinearConstraint, step.OrientationToleranceDegs, step.AllowedCollisions, step.Speed, start)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("move to %q failed: %w", step.PoseName, err)
 			}
 			fs, err := w.apply(m.req.FrameSystem, s.cfg.ArmName)
 			if err != nil {
@@ -319,10 +382,16 @@ func (st *iceStation) placeGlass() error {
 
 // pullFlap starts at ice_lever_hover with the claws closed: straight down
 // onto the flap's top edge, pull it open, hold it for the dwell, let it close
-// and rise back to the hover. The whole visit is one chunk, planned before the
-// arm moves, so only a fault (or a cancel, which freezes the arm) can leave
-// the flap open and ice pouring.
+// and rise back to the hover. Its poses were resolved before the entry, it is
+// recorded allOrNothing (a failure while recording it drops all of it, and
+// nothing in it can make the chunk run what it has recorded so far), and its
+// chunk is planned whole before any of it runs, so only a fault (or a cancel,
+// which freezes the arm) can leave the flap open and ice pouring.
 func (st *iceStation) pullFlap() error {
+	return st.s.allOrNothing(st.recordFlapPull)
+}
+
+func (st *iceStation) recordFlapPull() error {
 	s := st.s
 	lever := iceLeverCollisions()
 	if err := st.move(Step{PoseName: clawPoseIceLeverEngage, LinearConstraint: defaultApproachConstraint, Speed: speedSlow,
@@ -340,10 +409,10 @@ func (st *iceStation) pullFlap() error {
 		return err
 	}
 	dwell := s.iceDwell(st.ctx)
-	s.activeOrderLogger().Infof("%s: holding the ice flap open for %s", st.action, dwell)
 	dwellCtx, done := mergedCancelContext(st.ctx, st.cancelCtx)
 	defer done()
 	if err := s.handOff(dwellCtx, move{name: "hold the ice flap open", sleep: dwell, run: func(ctx context.Context) error {
+		s.activeOrderLogger().Infof("%s: holding the ice flap open for %s", st.action, dwell)
 		s.incrementSensorReading(ctx, s.usageSensor, "ice machine", "ice_dispenses", 1)
 		return nil
 	}}); err != nil {
