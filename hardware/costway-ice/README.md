@@ -19,6 +19,14 @@ The glass stands on the drip tray under the steel section's ~60 mm overhang:
 ~180-190 mm from the tray to the steel's underside, so a 165 mm glass clears it
 by ~20 mm.
 
+## Keep the ice maker in place
+
+Every obstacle and pose below assumes the ice maker sits exactly where it was
+measured; tape its feet. A cup dragged along the tray once pushed it ~15 mm
+back, and the next flap pull missed the flap. To check it, scan from
+`ice_lever_hover` with the arm camera and compare the steel front face
+(z 240-320) with y ≈ -537.
+
 ## Obstacles (on Cappuccina's machine config)
 
 All relative to one base frame, `ice-maker`, at world (-507, -600, 0): the
@@ -46,7 +54,7 @@ claws, never sideways.
 | --- | --- | --- |
 | `ice_lever_engage` | (-509.0, -505.6, 385.5), o (0.0005, -0.8205, -0.5716), θ -89.7 | claws **closed**, rolled to θ ≈ -90 so the prongs stack top and bottom, tilted ~35° down; the notch between the prongs hooks the flap's top edge |
 | `ice_lever_hover` | `ice_lever_engage` + z 129.4 | straight above the engage, so the hook comes straight down onto the edge |
-| `ice_lever_pulled` | (-509.2, -496.2, 352.3), same orientation | ~9 mm toward the arm and ~33 mm down: the flap held open (5 mm deeper than taught, for a stronger flow) |
+| `ice_lever_pulled` | (-509.2, -491.2, 347.3), same orientation | ~14 mm toward the arm and ~38 mm down: the flap held open (10 mm deeper and 5 mm nearer than taught, tuned on the robot for a stronger flow) |
 | `ice_deposit_place` | (-506.8, -570.9, 131.0), o (-0.4208, -0.9071, 0.0009), θ 0 | the glass on the tray, claws level and yawed toward the arm's side; a glass gripped at mid-height stands ~5 mm above the grate and ~18 mm below the opening's top |
 | `ice_deposit_approach` | (-464.7, -480.2, 141.0), same orientation: `ice_deposit_place` backed 100 mm along the claws and raised 10 mm | where every move into and out of the tray starts and ends; the glass slopes down onto the tray so its base is only low at the end (a level move in dragged a cup along the grate). More than ~20 mm of rise and the glass's top meets the overhang on the way in |
 
