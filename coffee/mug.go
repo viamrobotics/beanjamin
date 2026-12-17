@@ -8,27 +8,49 @@ import (
 const stagedMugFrameName = "staged-mug"
 
 func (s *beanjaminCoffee) slideMugToWater(ctx, cancelCtx context.Context) error {
-	step := Step{PoseName: clawPoseMugReadyForWater, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
-		Speed: speedSpillagePrevention, AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions)}
+	step := Step{PoseName: waterStation.ready, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
+		Speed: speedSpillagePrevention, AllowedCollisions: s.scene().heldItemSurfaceCollisions(waterStation.surface)}
 	if err := s.executeStep(ctx, cancelCtx, step); err != nil {
 		return fmt.Errorf("slide_mug_to_water: %w", err)
 	}
 	return nil
 }
 
-func (s *beanjaminCoffee) setMugAtWater(ctx, cancelCtx context.Context) error {
+// mugStation is a spot where the arm sets the mug down to fill it and grabs it
+// again: approach and ready are claw poses at the same height, the jaws
+// clear of the mug and closed on it, and surface is what the held mug may
+// touch as it is set down there and lifted off.
+type mugStation struct {
+	name            string
+	approach, ready string
+	surface         []AllowedCollision
+}
+
+var (
+	waterStation = mugStation{
+		name: "water", approach: clawPoseMugWaterApproach, ready: clawPoseMugReadyForWater,
+		surface: heldItemMachineCollisions,
+	}
+	chocolateStation = mugStation{
+		name: "chocolate", approach: clawPoseMugChocolateApproach, ready: clawPoseMugReadyForChocolate,
+		surface: heldItemChocolateStationCollisions,
+	}
+)
+
+func (s *beanjaminCoffee) setMugAt(ctx, cancelCtx context.Context, st mugStation) error {
+	label := "set_mug_at_" + st.name
 	if err := s.openGripper(ctx); err != nil {
-		return fmt.Errorf("set_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	if err := s.stageMugAsObstacle(ctx); err != nil {
-		return fmt.Errorf("set_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
-	exitStep := Step{PoseName: clawPoseMugWaterApproach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint}
+	exitStep := Step{PoseName: st.approach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint}
 	if err := s.executeStep(ctx, cancelCtx, exitStep); err != nil {
-		return fmt.Errorf("set_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	if err := s.closeGripper(ctx); err != nil {
-		return fmt.Errorf("set_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	return nil
 }
@@ -40,47 +62,53 @@ func (s *beanjaminCoffee) dispenseHotWater(ctx, cancelCtx context.Context, drink
 	return nil
 }
 
-func (s *beanjaminCoffee) regrabMugAtWater(ctx, cancelCtx context.Context) error {
-	approachStep := Step{PoseName: clawPoseMugWaterApproach, PoseSwitch: s.clawsSw}
+func (s *beanjaminCoffee) regrabMugAt(ctx, cancelCtx context.Context, st mugStation) error {
+	label := "regrab_mug_at_" + st.name
+	approachStep := Step{PoseName: st.approach, PoseSwitch: s.clawsSw}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
-		return fmt.Errorf("regrab_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	if err := s.openGripper(ctx); err != nil {
-		return fmt.Errorf("regrab_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
-	grabStep := Step{PoseName: clawPoseMugReadyForWater, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
+	grabStep := Step{PoseName: st.ready, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
 		Speed: speedSlow, AllowedCollisions: s.scene().stagedGrabCollisions(stagedMug)}
 	if err := s.executeStep(ctx, cancelCtx, grabStep); err != nil {
-		return fmt.Errorf("regrab_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
-	if err := s.grabAndVerifyHolding(ctx, "mug at water"); err != nil {
-		return fmt.Errorf("regrab_mug_at_water: grab gripper: %w", err)
+	if err := s.grabAndVerifyHolding(ctx, "mug at "+st.name); err != nil {
+		return fmt.Errorf("%s: grab gripper: %w", label, err)
 	}
 	if err := s.regrabStagedMug(ctx); err != nil {
-		s.activeOrderLogger().Warnf("regrab_mug_at_water: reattach mug geometry failed, continuing untracked: %v", err)
+		s.activeOrderLogger().Warnf("%s: reattach mug geometry failed, continuing untracked: %v", label, err)
 	}
-	retreatStep := Step{PoseName: clawPoseMugWaterApproach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
-		Speed: speedSpillagePrevention, AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions)}
+	retreatStep := Step{PoseName: st.approach, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint,
+		Speed: speedSpillagePrevention, AllowedCollisions: s.scene().heldItemSurfaceCollisions(st.surface)}
 	if err := s.executeStep(ctx, cancelCtx, retreatStep); err != nil {
-		return fmt.Errorf("regrab_mug_at_water: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	return nil
 }
 
-func (s *beanjaminCoffee) placeMugAtWater(ctx, cancelCtx context.Context) error {
+func (s *beanjaminCoffee) carryMugTo(ctx, cancelCtx context.Context, st mugStation) error {
+	label := "carry_mug_to_" + st.name
+	approachStep := Step{PoseName: st.approach, PoseSwitch: s.clawsSw}
+	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
+		return fmt.Errorf("%s: %w", label, err)
+	}
+	readyStep := Step{PoseName: st.ready, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
+		AllowedCollisions: s.scene().heldItemSurfaceCollisions(st.surface)}
+	if err := s.executeStep(ctx, cancelCtx, readyStep); err != nil {
+		return fmt.Errorf("%s: %w", label, err)
+	}
+	return s.setMugAt(ctx, cancelCtx, st)
+}
+
+func (s *beanjaminCoffee) placeMugAt(ctx, cancelCtx context.Context, st mugStation) error {
 	if err := s.pickMugDynamic(ctx, cancelCtx); err != nil {
 		return err
 	}
-	approachStep := Step{PoseName: clawPoseMugWaterApproach, PoseSwitch: s.clawsSw}
-	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
-		return fmt.Errorf("place_mug_at_water: %w", err)
-	}
-	readyStep := Step{PoseName: clawPoseMugReadyForWater, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
-		AllowedCollisions: s.scene().heldItemSurfaceCollisions(heldItemMachineCollisions)}
-	if err := s.executeStep(ctx, cancelCtx, readyStep); err != nil {
-		return fmt.Errorf("place_mug_at_water: %w", err)
-	}
-	return s.setMugAtWater(ctx, cancelCtx)
+	return s.carryMugTo(ctx, cancelCtx, st)
 }
 
 func (s *beanjaminCoffee) stageMugAsObstacle(ctx context.Context) error {

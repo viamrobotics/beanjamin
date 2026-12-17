@@ -63,11 +63,12 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 		// The beans an order may name, regular first, for a client to offer.
 		"bean_options": stringsToAny(s.menu().BeanOptions()),
 		// Kept for clients that predate bean_options.
-		"can_serve_decaf":      slices.Contains(s.menu().Beans, "decaf"),
-		"fault_active":         s.faultAlarm.Active(),
-		"accept_delivery":      s.deliveryAccepting(),
-		"mug_drinks_available": s.cfg.CanServeMugDrinks,
-		"iced_available":       s.cfg.CanServeIced,
+		"can_serve_decaf":         slices.Contains(s.menu().Beans, "decaf"),
+		"fault_active":            s.faultAlarm.Active(),
+		"accept_delivery":         s.deliveryAccepting(),
+		"mug_drinks_available":    s.cfg.CanServeMugDrinks,
+		"hot_chocolate_available": s.cfg.CanServeHotChocolate,
+		"iced_available":          s.cfg.CanServeIced,
 		// Whether report_issue is wired to a sensor, for the kiosk to offer it.
 		"issue_reports_available": s.issueSink != nil,
 	}

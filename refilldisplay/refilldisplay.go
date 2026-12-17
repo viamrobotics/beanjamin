@@ -276,9 +276,14 @@ func (r *refillDisplay) statusLocked() map[string]any {
 //   - {"refill": "<button name>"} resets that button's counter to 0 and repaints.
 //   - {"refresh": true} repaints every button now instead of waiting for the next
 //     poll, and returns what each shows.
+//   - {"get_counters": true} reads the monitor and returns every button's counter,
+//     in config order, without touching the stream deck.
 func (r *refillDisplay) DoCommand(ctx context.Context, cmd map[string]any) (map[string]any, error) {
 	if v, ok := cmd["refill"]; ok {
 		return r.refill(ctx, v)
+	}
+	if _, ok := cmd["get_counters"]; ok {
+		return r.counters(ctx)
 	}
 	if _, ok := cmd["refresh"]; ok {
 		if err := r.sync(ctx, true); err != nil {
@@ -288,7 +293,22 @@ func (r *refillDisplay) DoCommand(ctx context.Context, cmd map[string]any) (map[
 		defer r.mu.Unlock()
 		return map[string]any{"buttons": r.statusLocked()}, nil
 	}
-	return nil, fmt.Errorf("unknown command, supported: refill, refresh")
+	return nil, fmt.Errorf("unknown command, supported: refill, refresh, get_counters")
+}
+
+func (r *refillDisplay) counters(ctx context.Context) (map[string]any, error) {
+	readCtx, cancel := context.WithTimeout(ctx, callTimeout)
+	readings, err := r.monitor.Readings(readCtx, nil)
+	cancel()
+	if err != nil {
+		return nil, fmt.Errorf("read monitor: %w", err)
+	}
+	out := make([]any, 0, len(r.buttons))
+	for _, b := range r.buttons {
+		c := evaluate(b, readings, r.near)
+		out = append(out, map[string]any{"name": b.Name, "label": c.Label, "value": c.Value, "threshold": c.Threshold, "state": string(c.State)})
+	}
+	return map[string]any{"counters": out}, nil
 }
 
 func (r *refillDisplay) refill(ctx context.Context, v any) (map[string]any, error) {
@@ -398,6 +418,9 @@ const (
 	stateOK    state = "ok"
 	stateNear  state = "near"
 	stateDue   state = "due"
+	// stateUnknown means the monitor has no number for the button's reading;
+	// such a button is never painted.
+	stateUnknown state = "unknown"
 )
 
 type painted struct {
@@ -426,11 +449,26 @@ func isNear(value, threshold, nearPercent float64) bool {
 	return value*100 >= threshold*(100-nearPercent)
 }
 
-func render(b Button, readings map[string]any, colors Colors, nearPercent float64) (painted, bool) {
+// counter is one button's consumable as the monitor last reported it. Threshold
+// is 0 when the button has none.
+type counter struct {
+	Label     string
+	Value     float64
+	Threshold float64
+	State     state
+}
+
+func evaluate(b Button, readings map[string]any, nearPercent float64) counter {
+	label := b.Label
+	if label == "" {
+		label = b.Name
+	}
+	c := counter{Label: label, Threshold: b.Threshold, State: stateUnknown}
 	value, ok := number(readings[b.Reading])
 	if !ok {
-		return painted{}, false
+		return c
 	}
+	c.Value = value
 	// The limit comes from the button, not the monitor: the monitor reports
 	// "<key>_triggered" for a rule but not its threshold.
 	threshold, hasLimit := b.Threshold, b.Threshold > 0
@@ -445,9 +483,17 @@ func render(b Button, readings map[string]any, colors Colors, nearPercent float6
 		triggered = value >= threshold
 	}
 
-	st := stateOf(value, triggered, hasLimit && isNear(value, threshold, nearPercent))
+	c.State = stateOf(value, triggered, hasLimit && isNear(value, threshold, nearPercent))
+	return c
+}
+
+func render(b Button, readings map[string]any, colors Colors, nearPercent float64) (painted, bool) {
+	c := evaluate(b, readings, nearPercent)
+	if c.State == stateUnknown {
+		return painted{}, false
+	}
 	var color string
-	switch st {
+	switch c.State {
 	case stateFresh:
 		color = colors.Fresh
 	case stateDue:
@@ -458,13 +504,10 @@ func render(b Button, readings map[string]any, colors Colors, nearPercent float6
 		color = colors.OK
 	}
 
-	label := b.Label
-	if label == "" {
-		label = b.Name
-	}
+	hasLimit := c.Threshold > 0
 	limit := "?"
 	if hasLimit {
-		limit = formatNumber(threshold)
+		limit = formatNumber(c.Threshold)
 	}
 	text := b.Text
 	if text == "" {
@@ -473,8 +516,8 @@ func render(b Button, readings map[string]any, colors Colors, nearPercent float6
 			text = defaultTextNoLimit
 		}
 	}
-	text = strings.NewReplacer("{label}", label, "{value}", formatNumber(value), "{threshold}", limit).Replace(text)
-	return painted{Text: text, Color: color, State: st}, true
+	text = strings.NewReplacer("{label}", c.Label, "{value}", formatNumber(c.Value), "{threshold}", limit).Replace(text)
+	return painted{Text: text, Color: color, State: c.State}, true
 }
 
 // number reads a sensor value as a float64. Values arrive as float64 over the

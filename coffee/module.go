@@ -89,8 +89,9 @@ type beanjaminCoffee struct {
 	glassObserveSw        toggleswitch.Switch
 	mugVision             vision.Service
 	mugObserveSw          toggleswitch.Switch
-	servingSlot           *servingSlotStore
-	dirtyContainerSlot    *servingSlotStore
+	servingSlot           *persistedUint
+	dirtyContainerSlot    *persistedUint
+	chocolateLever        *persistedUint
 	slotDisplays          *slotDisplays
 }
 
@@ -186,6 +187,11 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 
 	if err := checkGrinderShields(frameSystem, conf.beanNames()); err != nil {
 		return nil, err
+	}
+	if conf.CanServeHotChocolate {
+		if err := checkChocolateFrames(frameSystem); err != nil {
+			return nil, err
+		}
 	}
 
 	cupVision, cameraObserveSw, err := visionPickup(deps, logger, "cup",
@@ -308,8 +314,9 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		slackNotifier:      report.NewNotifier(slackNotifier),
 		customerDetector:   customerDetector,
 		delivery:           newDeliveryCart(),
-		servingSlot:        newServingSlotStore(logger, servingAreaFrameName, servingSlotFile),
-		dirtyContainerSlot: newServingSlotStore(logger, dirtyContainerAreaFrameName, dirtyContainerSlotFile),
+		servingSlot:        newPersistedUint(logger, servingAreaFrameName, servingSlotFile),
+		dirtyContainerSlot: newPersistedUint(logger, dirtyContainerAreaFrameName, dirtyContainerSlotFile),
+		chocolateLever:     newPersistedUint(logger, frameChocolateLever, chocolateLeverFile),
 		crm:                crmSvc,
 		machineLogsURL:     report.MachineLogsURL(os.Getenv("VIAM_MACHINE_ID"), os.Getenv("VIAM_PRIMARY_ORG_ID")),
 		dataLocationID:     os.Getenv("VIAM_LOCATION_ID"),

@@ -67,6 +67,15 @@ type Step struct {
 	// the handle slides back through them.
 	PivotExtraDegrees float64
 
+	// ArcFromPose sweeps from that pose to PoseName along a circular arc in a
+	// horizontal plane, around the vertical axis through ArcCenterFrame's
+	// origin, with a waypoint every ArcDegreesPerStep. The two poses must
+	// stand at the same height and distance from that axis; the claws' turn
+	// between their orientations is spread along the arc.
+	ArcFromPose       string
+	ArcCenterFrame    string
+	ArcDegreesPerStep float64
+
 	// NoSpill routes this step's move through the level carry (carryHeldLevel)
 	// rather than a direct plan.
 	NoSpill bool
@@ -126,6 +135,7 @@ const (
 	stepPlacingMug           = "Placing mug"
 	stepAddingHotWater       = "Adding hot water"
 	stepAddingSpice          = "Adding spice"
+	stepAddingChocolate      = "Adding chocolate"
 	stepFinishingUp          = "Finishing up"
 	stepKeepAlive            = "Keep-alive purge"
 )
@@ -160,6 +170,20 @@ var hotWaterPhases = phasePlan{
 		{steps: []string{stepLockingPortafilter}},
 		{steps: []string{stepReleasingFilter}},
 		{steps: []string{stepPlacingMug}},
+		{steps: []string{stepAddingHotWater}},
+		{steps: []string{stepServing}},
+		{steps: []string{stepGrabbingFilter}},
+		{steps: []string{stepUnlockingPortafilter}},
+		{steps: []string{stepFinishingUp}},
+	},
+}
+
+var hotChocolatePhases = phasePlan{
+	slots: []phaseSlot{
+		{steps: []string{stepLockingPortafilter}},
+		{steps: []string{stepReleasingFilter}},
+		{steps: []string{stepPlacingMug}},
+		{steps: []string{stepAddingChocolate}},
 		{steps: []string{stepAddingHotWater}},
 		{steps: []string{stepServing}},
 		{steps: []string{stepGrabbingFilter}},

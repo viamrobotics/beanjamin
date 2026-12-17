@@ -66,6 +66,9 @@ const (
 	clawPoseMugWaterApproach        = "mug_water_approach"
 	clawPoseMugReadyForWater        = "mug_ready_for_water"
 
+	clawPoseMugChocolateApproach = "mug_chocolate_approach"
+	clawPoseMugReadyForChocolate = "mug_ready_for_chocolate"
+
 	clawPoseHotWaterApproach = "hot_water_approach"
 
 	clawPoseSpiceShakeApproach = "spice_shake_approach"
@@ -194,6 +197,19 @@ func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 		)
 	}
 
+	if s.cfg.CanServeHotChocolate {
+		poses = append(poses,
+			requiredPose{s.clawsSw, chocolateStation.approach},
+			requiredPose{s.clawsSw, chocolateStation.ready},
+		)
+		for _, side := range []leverSide{leverLeft, leverRight} {
+			poses = append(poses,
+				requiredPose{s.clawsSw, side.approachPose()},
+				requiredPose{s.clawsSw, side.leverPose()},
+			)
+		}
+	}
+
 	if s.cfg.HotWaterLeverGripRelativePose != nil {
 		poses = append(poses, requiredPose{s.clawsSw, clawPoseHotWaterApproach})
 	}
@@ -244,13 +260,19 @@ func (s *beanjaminCoffee) validateConfiguredPoses(ctx context.Context) error {
 
 const mugPoseZToleranceMm = 1.0
 
-var mugLevelPairs = [][2]string{
-	{clawPoseMugUnderMachineApproach, clawPoseMugReadyForCoffee},
-	{clawPoseMugWaterApproach, clawPoseMugReadyForWater},
+func (s *beanjaminCoffee) mugLevelPairs() [][2]string {
+	pairs := [][2]string{
+		{clawPoseMugUnderMachineApproach, clawPoseMugReadyForCoffee},
+		{waterStation.approach, waterStation.ready},
+	}
+	if s.cfg.CanServeHotChocolate {
+		pairs = append(pairs, [2]string{chocolateStation.approach, chocolateStation.ready})
+	}
+	return pairs
 }
 
 func (s *beanjaminCoffee) validateMugPosesLevel(ctx context.Context) error {
-	for _, pair := range mugLevelPairs {
+	for _, pair := range s.mugLevelPairs() {
 		approach, err := s.fetchPose(ctx, s.clawsSw, pair[0])
 		if err != nil {
 			return fmt.Errorf("required pose %q: %w", pair[0], err)

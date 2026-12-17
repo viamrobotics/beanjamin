@@ -37,6 +37,10 @@ var heldItemMachineCollisions = []AllowedCollision{
 	{Frame1: heldItemFrameName, Frame2: "coffee-machine-base"},
 }
 
+var heldItemChocolateStationCollisions = []AllowedCollision{
+	{Frame1: heldItemFrameName, Frame2: frameChocolateStation},
+}
+
 var heldItemServingAreaCollisions = []AllowedCollision{
 	{Frame1: heldItemFrameName, Frame2: servingAreaFrameName},
 	{Frame1: heldItemFrameName, Frame2: "shelf-top"},
@@ -59,6 +63,11 @@ func hotWaterLeverCollisions() []AllowedCollision {
 		)
 	}
 	return acs
+}
+
+var chocolateLeverCollisions = []AllowedCollision{
+	{Frame1: "gripper:claws", Frame2: frameChocolateLever},
+	{Frame1: componentClaws, Frame2: frameChocolateLever},
 }
 
 func doorOpenCollisions(graspFrame string) []AllowedCollision {

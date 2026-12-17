@@ -596,3 +596,38 @@ func TestRefillSucceedsWhenRecheckFails(t *testing.T) {
 		t.Errorf("the counter should still have been reset, saw %d usage commands", n)
 	}
 }
+
+func TestGetCounters(t *testing.T) {
+	mon := newFakeMonitor(map[string]any{"water_used": 25.0, "water_used_triggered": true})
+	deck := newFakeDeck()
+	r, _ := newTestDisplay(t, mon, deck, "Refill")
+
+	res, err := r.DoCommand(context.Background(), map[string]any{"get_counters": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res["counters"].([]any)
+	want := []map[string]any{
+		{"name": "water", "label": "Water", "value": 25.0, "threshold": 25.0, "state": "due"},
+		{"name": "beans", "label": "Beans", "value": 0.0, "threshold": 20.0, "state": "unknown"}, // reading missing from the monitor
+	}
+	if len(got) != len(want) {
+		t.Fatalf("counters = %v", got)
+	}
+	for i, w := range want {
+		c := got[i].(map[string]any)
+		for k, v := range w {
+			if c[k] != v {
+				t.Errorf("counter %d %s = %v, want %v", i, k, c[k], v)
+			}
+		}
+	}
+	if n := len(deck.sent()); n != 0 {
+		t.Errorf("get_counters must not touch the stream deck, saw %d calls", n)
+	}
+
+	mon.err = errors.New("monitor down")
+	if _, err := r.DoCommand(context.Background(), map[string]any{"get_counters": true}); err == nil {
+		t.Error("expected the monitor error to be returned")
+	}
+}

@@ -699,6 +699,43 @@ func computeCircularPoses(centerPose spatialmath.Pose, radiusMm float64, pointsP
 	return poses
 }
 
+const (
+	arcRadiusToleranceMm = 3.0
+	arcHeightToleranceMm = 1.0
+	minArcRadiusMm       = 1.0
+)
+
+// computeArcPoses returns the waypoints after from, ending on to, of the
+// shorter circular arc between them around the vertical axis through center.
+// Height and radius are interpolated across the small mismatch the
+// tolerances allow; orientation is slerped from from's to to's.
+func computeArcPoses(from, to spatialmath.Pose, center r3.Vector, degreesPerStep float64) ([]spatialmath.Pose, error) {
+	a, b := from.Point(), to.Point()
+	if dz := math.Abs(a.Z - b.Z); dz > arcHeightToleranceMm {
+		return nil, fmt.Errorf("the arc's ends differ in height by %.1f mm (tolerance %.0f): they must lie in one horizontal plane", dz, arcHeightToleranceMm)
+	}
+	ra := math.Hypot(a.X-center.X, a.Y-center.Y)
+	rb := math.Hypot(b.X-center.X, b.Y-center.Y)
+	if ra < minArcRadiusMm || rb < minArcRadiusMm {
+		return nil, fmt.Errorf("an arc end sits on the center axis (radii %.1f and %.1f mm)", ra, rb)
+	}
+	if dr := math.Abs(ra - rb); dr > arcRadiusToleranceMm {
+		return nil, fmt.Errorf("the arc's ends are %.1f and %.1f mm from the center axis (tolerance %.0f mm): they must lie on one circle around it", ra, rb, arcRadiusToleranceMm)
+	}
+	angA := math.Atan2(a.Y-center.Y, a.X-center.X)
+	sweep := math.Remainder(math.Atan2(b.Y-center.Y, b.X-center.X)-angA, 2*math.Pi)
+	steps := max(1, int(math.Ceil(math.Abs(sweep)*180/math.Pi/degreesPerStep)))
+	poses := make([]spatialmath.Pose, steps)
+	for i := 1; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		ang, r := angA+sweep*t, ra+(rb-ra)*t
+		p := r3.Vector{X: center.X + r*math.Cos(ang), Y: center.Y + r*math.Sin(ang), Z: a.Z + (b.Z-a.Z)*t}
+		poses[i-1] = spatialmath.NewPose(p, spatialmath.Interpolate(from, to, t).Orientation())
+	}
+	poses[steps-1] = to
+	return poses, nil
+}
+
 // noSpillOrientationToleranceDegs caps how far the carried container's
 // orientation may stray from the slerp between the carry's start and its goal.
 // RDK checks this along the whole path as a tube of this width around that

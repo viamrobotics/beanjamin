@@ -44,6 +44,7 @@ export const GRID_DRINK_IDS = [
   "lungo",
   "americano",
   "hot_water",
+  "hot_chocolate",
   "iced_coffee",
   "iced_latte",
   "latte",
@@ -53,9 +54,9 @@ export const GRID_DRINK_IDS = [
 export const REGULAR_BEANS = "regular";
 
 // brewsCoffee reports whether the drink is made from beans (see BrewsCoffee in
-// coffee/order/drinks.go). Hot water has no beans to choose.
+// coffee/order/drinks.go). Hot water and hot chocolate have no beans to choose.
 export function brewsCoffee(drinkId: string): boolean {
-  return drinkId !== "hot_water";
+  return drinkId !== "hot_water" && drinkId !== "hot_chocolate";
 }
 
 const BEAN_LABELS: Record<string, string> = {
@@ -90,28 +91,31 @@ export function beanOptionsOf(q: {
 // The drinks made with ice (see IsIced in coffee/order/drinks.go).
 export const ICED_DRINK_IDS: readonly string[] = ["iced_coffee", "iced_latte"];
 const MUG_DRINK_IDS: readonly string[] = ["americano", "hot_water"];
-const ICED_AND_MUG_DRINK_IDS: readonly string[] = [
-  ...ICED_DRINK_IDS,
-  ...MUG_DRINK_IDS,
-];
-const NO_DRINKS: readonly string[] = [];
+const HOT_CHOCOLATE_IDS: readonly string[] = ["hot_chocolate"];
+const unavailableByKey = new Map<string, readonly string[]>();
 
 // The menu drinks the machine can't make: the iced ones when it reports
-// iced_available false (can_serve_iced off), and the mug drinks unless it
-// reports mug_drinks_available. A machine that doesn't report iced_available
-// (an older module) keeps its iced drinks; one that doesn't report
-// mug_drinks_available has no mug drinks. The arrays are shared constants so
-// the queue poll doesn't re-render the drink screen.
+// iced_available false (can_serve_iced off), the mug drinks unless it reports
+// mug_drinks_available, and hot chocolate unless it reports
+// hot_chocolate_available. A machine that doesn't report iced_available (an
+// older module) keeps its iced drinks; one that doesn't report the other two
+// has none of those drinks. The same combination always returns the same
+// array, so the queue poll doesn't re-render the drink screen.
 export function unavailableDrinksOf(q: {
   iced_available?: boolean;
   mug_drinks_available?: boolean;
+  hot_chocolate_available?: boolean;
 }): readonly string[] {
-  const iced = q.iced_available === false;
-  const mug = q.mug_drinks_available !== true;
-  if (iced && mug) return ICED_AND_MUG_DRINK_IDS;
-  if (iced) return ICED_DRINK_IDS;
-  if (mug) return MUG_DRINK_IDS;
-  return NO_DRINKS;
+  const drinks = [
+    ...(q.iced_available === false ? ICED_DRINK_IDS : []),
+    ...(q.mug_drinks_available !== true ? MUG_DRINK_IDS : []),
+    ...(q.hot_chocolate_available !== true ? HOT_CHOCOLATE_IDS : []),
+  ];
+  const key = drinks.join(",");
+  const cached = unavailableByKey.get(key);
+  if (cached) return cached;
+  unavailableByKey.set(key, drinks);
+  return drinks;
 }
 
 const LEGACY_DECAF: Record<string, string> = {
@@ -243,6 +247,13 @@ export const DRINKS: Drink[] = [
     label: "Hot Water",
     description: "Hot water in a mug",
     image: "./hot-water.png",
+    available: true,
+  },
+  {
+    id: "hot_chocolate",
+    label: "Hot Chocolate",
+    description: "Cocoa + hot water",
+    image: "./hot-chocolate.png",
     available: true,
   },
   {

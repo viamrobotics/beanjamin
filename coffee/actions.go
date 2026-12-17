@@ -74,9 +74,15 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 		actions["set_mug_for_coffee"] = s.setMugForCoffee
 		actions["grab_brewed_mug"] = s.grabBrewedMugFromMachine
 		actions["slide_mug_to_water"] = s.slideMugToWater
-		actions["set_mug_at_water"] = s.setMugAtWater
-		actions["regrab_mug_at_water"] = s.regrabMugAtWater
-		actions["place_mug_at_water"] = s.placeMugAtWater
+		stations := []mugStation{waterStation}
+		if s.cfg.CanServeHotChocolate {
+			stations = append(stations, chocolateStation)
+		}
+		for _, st := range stations {
+			actions["set_mug_at_"+st.name] = func(ctx, cancelCtx context.Context) error { return s.setMugAt(ctx, cancelCtx, st) }
+			actions["regrab_mug_at_"+st.name] = func(ctx, cancelCtx context.Context) error { return s.regrabMugAt(ctx, cancelCtx, st) }
+			actions["place_mug_at_"+st.name] = func(ctx, cancelCtx context.Context) error { return s.placeMugAt(ctx, cancelCtx, st) }
+		}
 
 		actions["dispense_hot_water"] = func(ctx, cancelCtx context.Context) error {
 			return s.dispenseHotWater(ctx, cancelCtx, "americano")
@@ -88,6 +94,15 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 		actions["serve_hot_water"] = func(ctx, cancelCtx context.Context) error {
 			_, err := s.serveHotWater(ctx, cancelCtx)
 			return err
+		}
+	}
+
+	if s.cfg.CanServeHotChocolate {
+		actions["add_chocolate"] = s.addChocolate // push the lever away from the side it stands on: one dose
+		for _, side := range []leverSide{leverLeft, leverRight} {
+			actions["push_chocolate_lever_"+side.String()] = func(ctx, cancelCtx context.Context) error {
+				return s.pushChocolateLever(ctx, cancelCtx, side)
+			}
 		}
 	}
 

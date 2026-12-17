@@ -11,12 +11,13 @@ import (
 
 func (s *beanjaminCoffee) menu() order.Menu {
 	return order.Menu{
-		Beans:     s.cfg.beanNames(),
-		Iced:      s.cfg.CanServeIced,
-		IcedLatte: s.cfg.CanServeIcedLatte,
-		Milks:     s.cfg.milkNames(),
-		MugDrinks: s.cfg.CanServeMugDrinks,
-		Spices:    s.cfg.spiceNames(),
+		Beans:        s.cfg.beanNames(),
+		Iced:         s.cfg.CanServeIced,
+		IcedLatte:    s.cfg.CanServeIcedLatte,
+		Milks:        s.cfg.milkNames(),
+		MugDrinks:    s.cfg.CanServeMugDrinks,
+		HotChocolate: s.cfg.CanServeHotChocolate,
+		Spices:       s.cfg.spiceNames(),
 	}
 }
 
