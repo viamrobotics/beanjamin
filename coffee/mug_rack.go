@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/golang/geo/r3"
 	"go.viam.com/rdk/module/trace"
@@ -28,15 +29,13 @@ const (
 
 // The claws wait for a hook mugRackApproachMm in front of its grab. Taking the
 // mug off, they lift its handle off the hook, which sticks out about 30 mm from
-// the board: unhookLiftMm straight up, then unhookOutMm back toward the arm at
-// unhookOutDeg above horizontal, then level back to the approach distance. At
-// 35° the claws touched the top of the hook; at 50° (with a 10 mm lift) they hit
-// its bottom.
+// the board, in one straight move unhookUpMm up and unhookOutMm toward the arm,
+// then level back to the approach distance. Lifting straight up first bumped
+// the handle against the hook.
 const (
 	mugRackApproachMm = 120.0
-	unhookLiftMm      = 7.0
-	unhookOutMm       = 33.0
-	unhookOutDeg      = 42.0
+	unhookUpMm        = 29.0
+	unhookOutMm       = 40.0
 )
 
 func checkMugRackFrames(fs *referenceframe.FrameSystem) error {
@@ -100,6 +99,27 @@ func (s *beanjaminCoffee) pickMugFromRack(ctx, cancelCtx context.Context) error 
 
 var errNoMugOnRack = errors.New("no mug on any rack hook")
 
+func (s *beanjaminCoffee) closeJawsAfterMiss(ctx context.Context) {
+	if _, err := s.gripper.Grab(ctx, nil); err != nil {
+		s.activeOrderLogger().Warnf("mug rack pickup: close the jaws after a miss: %v", err)
+	}
+	time.Sleep(gripperPause)
+}
+
+// cycleMugs takes a mug off the rack and serves it, over and over, until it is
+// cancelled or a step fails.
+func (s *beanjaminCoffee) cycleMugs(ctx, cancelCtx context.Context) error {
+	for i := 1; ; i++ {
+		if err := s.pickMugFromRack(ctx, cancelCtx); err != nil {
+			return fmt.Errorf("cycle_mugs: mug %d: %w", i, err)
+		}
+		if _, err := s.placeHeldInServingArea(ctx, cancelCtx, nil, heldEmpty); err != nil {
+			return fmt.Errorf("cycle_mugs: mug %d: %w", i, err)
+		}
+		s.activeOrderLogger().Infof("cycle_mugs: served mug %d", i)
+	}
+}
+
 func (s *beanjaminCoffee) mugRackPose(ctx context.Context) (spatialmath.Pose, error) {
 	fs, fsInputs, err := s.armOnlyInputs(ctx)
 	if err != nil {
@@ -153,7 +173,7 @@ func (s *beanjaminCoffee) takeMugOffHook(ctx, cancelCtx context.Context, rack, g
 	}
 	approach := inWorld(grab.Point().Add(r3.Vector{X: -mugRackApproachMm}), grab.Orientation())
 	if err := s.reachAndGrab(ctx, pickupLabelMug, approach, inWorld(grab.Point(), grab.Orientation()),
-		s.mugRackCollisions(), speedSlow, func() {}); err != nil {
+		s.mugRackCollisions(), speedSlow, func() { s.closeJawsAfterMiss(ctx) }); err != nil {
 		return err
 	}
 	if err := s.attachConfiguredMugGeometry(ctx); err != nil {
@@ -161,7 +181,7 @@ func (s *beanjaminCoffee) takeMugOffHook(ctx, cancelCtx context.Context, rack, g
 	}
 
 	collisions := s.mugRackCollisions()
-	legs := geom.UnhookRetreat(grab.Point(), unhookLiftMm, unhookOutMm, unhookOutDeg, mugRackApproachMm)
+	legs := geom.UnhookRetreat(grab.Point(), unhookUpMm, unhookOutMm, mugRackApproachMm)
 	for i, p := range legs {
 		if err := s.moveToRawPose(ctx, inWorld(p, grab.Orientation()), defaultApproachConstraint, collisions, speedSlow); err != nil {
 			return afterCommit(fmt.Errorf("unhook leg %d: %w", i+1, err))

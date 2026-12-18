@@ -30,11 +30,10 @@ func TestRackGrabsRowByRowLeftToRight(t *testing.T) {
 
 func TestUnhookRetreatWaypoints(t *testing.T) {
 	grab := r3.Vector{X: -95, Y: 67, Z: 75}
-	got := UnhookRetreat(grab, 7, 33, 42, 120)
+	got := UnhookRetreat(grab, 29, 40, 120)
 	want := []r3.Vector{
-		{X: -95, Y: 67, Z: 82},
-		{X: -119.524, Y: 67, Z: 104.081}, // 33 mm at 42°: 24.524 back, 22.081 up
-		{X: -215, Y: 67, Z: 104.081},
+		{X: -135, Y: 67, Z: 104}, // up and out in one move
+		{X: -215, Y: 67, Z: 104},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d waypoints, want %d", len(got), len(want))
@@ -45,7 +44,7 @@ func TestUnhookRetreatWaypoints(t *testing.T) {
 		}
 	}
 
-	if got := UnhookRetreat(grab, 7, 33, 42, 20); len(got) != 2 {
-		t.Errorf("approach 20 mm in front: got %d waypoints, want 2 (no level leg)", len(got))
+	if got := UnhookRetreat(grab, 29, 40, 20); len(got) != 1 {
+		t.Errorf("approach 20 mm in front: got %d waypoints, want 1 (no level leg)", len(got))
 	}
 }

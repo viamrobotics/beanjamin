@@ -1,8 +1,6 @@
 package geom
 
 import (
-	"math"
-
 	"github.com/golang/geo/r3"
 	"go.viam.com/rdk/spatialmath"
 )
@@ -24,18 +22,15 @@ func RackGrabs(first spatialmath.Pose, rows, perRow int, spacingMm, rowDropMm fl
 }
 
 // UnhookRetreat returns the points, in the rack's frame (-X toward the arm), a
-// grasp backs out through to lift a mug's handle off its hook: straight up
-// liftMm; then outMm in a straight line angled outDeg above horizontal, toward
-// the arm; then level until it stands backMm in front of grab. The last point is
-// left out when the angled leg already ends at least backMm in front.
-func UnhookRetreat(grab r3.Vector, liftMm, outMm, outDeg, backMm float64) []r3.Vector {
-	outRad := outDeg * math.Pi / 180
-	lifted := grab.Add(r3.Vector{Z: liftMm})
-	outBack := outMm * math.Cos(outRad)
-	out := lifted.Add(r3.Vector{X: -outBack, Z: outMm * math.Sin(outRad)})
-	points := []r3.Vector{lifted, out}
-	if rest := backMm - outBack; rest > 0 {
-		points = append(points, out.Add(r3.Vector{X: -rest}))
+// grasp backs out through to lift a mug's handle off its hook: one straight
+// move upMm up and outMm toward the arm, then level until it stands backMm in
+// front of grab. The level leg is left out when the first already reaches
+// backMm.
+func UnhookRetreat(grab r3.Vector, upMm, outMm, backMm float64) []r3.Vector {
+	off := grab.Add(r3.Vector{X: -outMm, Z: upMm})
+	points := []r3.Vector{off}
+	if backMm > outMm {
+		points = append(points, r3.Vector{X: grab.X - backMm, Y: off.Y, Z: off.Z})
 	}
 	return points
 }
