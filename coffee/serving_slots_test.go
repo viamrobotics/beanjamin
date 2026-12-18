@@ -70,7 +70,6 @@ func holdLabeled(t *testing.T, s *beanjaminCoffee, label string) {
 func TestDropZOffsetForMug(t *testing.T) {
 	s := heldGeomService(t, clawsStaticFS(t, spatialmath.NewZeroPose()))
 	s.cfg.MugDimensions = &ContainerDimensions{HeightMm: 97}
-	s.cfg.MugGrabRelativePose = &RelativePose{Z: 5}
 	holdLabeled(t, s, pickupLabelMug)
 	if got := s.servingAreaDropZOffset(); got != 40 {
 		t.Fatalf("mug drop offset = %g, want the held half-height 40", got)

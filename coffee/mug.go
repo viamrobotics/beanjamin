@@ -18,21 +18,25 @@ func (s *beanjaminCoffee) slideMugToWater(ctx, cancelCtx context.Context) error 
 
 // mugStation is a spot where the arm sets the mug down to fill it and grabs it
 // again: approach and ready are claw poses at the same height, the jaws
-// clear of the mug and closed on it, and surface is what the held mug may
-// touch as it is set down there and lifted off.
+// clear of the mug and closed on it; arrival is where a carried mug comes in
+// from, a little above approach so the mug comes down onto the station rather
+// than bumping into it; and surface is what the held mug may touch as it is set
+// down there and lifted off.
 type mugStation struct {
-	name            string
-	approach, ready string
-	surface         []AllowedCollision
+	name                     string
+	arrival, approach, ready string
+	surface                  []AllowedCollision
 }
 
 var (
 	waterStation = mugStation{
-		name: "water", approach: clawPoseMugWaterApproach, ready: clawPoseMugReadyForWater,
+		name:    "water",
+		arrival: clawPoseMugWaterArrival, approach: clawPoseMugWaterApproach, ready: clawPoseMugReadyForWater,
 		surface: heldItemMachineCollisions,
 	}
 	chocolateStation = mugStation{
-		name: "chocolate", approach: clawPoseMugChocolateApproach, ready: clawPoseMugReadyForChocolate,
+		name:    "chocolate",
+		arrival: clawPoseMugChocolateArrival, approach: clawPoseMugChocolateApproach, ready: clawPoseMugReadyForChocolate,
 		surface: heldItemChocolateStationCollisions,
 	}
 )
@@ -92,8 +96,7 @@ func (s *beanjaminCoffee) regrabMugAt(ctx, cancelCtx context.Context, st mugStat
 
 func (s *beanjaminCoffee) carryMugTo(ctx, cancelCtx context.Context, st mugStation) error {
 	label := "carry_mug_to_" + st.name
-	approachStep := Step{PoseName: st.approach, PoseSwitch: s.clawsSw}
-	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
+	if err := s.executeStep(ctx, cancelCtx, Step{PoseName: st.arrival, PoseSwitch: s.clawsSw}); err != nil {
 		return fmt.Errorf("%s: %w", label, err)
 	}
 	readyStep := Step{PoseName: st.ready, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
@@ -105,7 +108,7 @@ func (s *beanjaminCoffee) carryMugTo(ctx, cancelCtx context.Context, st mugStati
 }
 
 func (s *beanjaminCoffee) placeMugAt(ctx, cancelCtx context.Context, st mugStation) error {
-	if err := s.pickMugDynamic(ctx, cancelCtx); err != nil {
+	if err := s.pickMugFromRack(ctx, cancelCtx); err != nil {
 		return err
 	}
 	return s.carryMugTo(ctx, cancelCtx, st)

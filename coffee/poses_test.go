@@ -40,7 +40,7 @@ func TestRequiredPosesConditional(t *testing.T) {
 	}
 	mugPoses := []string{
 		clawPoseMugUnderMachineApproach, clawPoseMugReadyForCoffee,
-		clawPoseMugWaterApproach, clawPoseMugReadyForWater, mugPoseObserve,
+		clawPoseMugWaterApproach, clawPoseMugReadyForWater, clawPoseMugRackWait,
 	}
 	for _, name := range mugPoses {
 		if hasPose(base, name) {

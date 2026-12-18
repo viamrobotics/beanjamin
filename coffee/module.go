@@ -87,11 +87,10 @@ type beanjaminCoffee struct {
 	cupCameraName         string
 	glassVision           vision.Service
 	glassObserveSw        toggleswitch.Switch
-	mugVision             vision.Service
-	mugObserveSw          toggleswitch.Switch
 	servingSlot           *persistedUint
 	dirtyContainerSlot    *persistedUint
 	chocolateLever        *persistedUint
+	nextMugHook           *persistedUint
 	slotDisplays          *slotDisplays
 }
 
@@ -209,11 +208,8 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		}
 	}
 
-	var mugVision vision.Service
-	var mugObserveSw toggleswitch.Switch
 	if conf.CanServeMugDrinks {
-		if mugVision, mugObserveSw, err = visionPickup(deps, logger, "mug",
-			conf.MugVisionServiceName, conf.MugObservePoseSwitcherName, conf.SrcCameraName); err != nil {
+		if err := checkMugRackFrames(frameSystem); err != nil {
 			return nil, err
 		}
 	}
@@ -317,6 +313,7 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		servingSlot:        newPersistedUint(logger, servingAreaFrameName, servingSlotFile),
 		dirtyContainerSlot: newPersistedUint(logger, dirtyContainerAreaFrameName, dirtyContainerSlotFile),
 		chocolateLever:     newPersistedUint(logger, frameChocolateLever, chocolateLeverFile),
+		nextMugHook:        newPersistedUint(logger, mugHooksShelfFrameName, nextMugHookFile),
 		crm:                crmSvc,
 		machineLogsURL:     report.MachineLogsURL(os.Getenv("VIAM_MACHINE_ID"), os.Getenv("VIAM_PRIMARY_ORG_ID")),
 		dataLocationID:     os.Getenv("VIAM_LOCATION_ID"),
@@ -334,8 +331,6 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		cupCameraName:      conf.SrcCameraName,
 		glassVision:        glassVision,
 		glassObserveSw:     glassObserveSw,
-		mugVision:          mugVision,
-		mugObserveSw:       mugObserveSw,
 
 		deliverySlotsVision:   deliverySlotsVision,
 		deliveryCartObserveSw: deliveryCartObserveSw,

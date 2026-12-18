@@ -213,15 +213,12 @@ type Config struct {
 	// modeled from (see ContainerDimensions). Required when can_serve_iced is set.
 	GlassDimensions *ContainerDimensions `json:"glass_dimensions,omitempty"`
 
-	// Mug drinks (Americano, hot water) are served in a mug the arm fetches by
-	// its own vision pipeline, mirroring the glass. All required when
-	// can_serve_mug_drinks is set except the two serving offsets.
-	CanServeMugDrinks          bool                 `json:"can_serve_mug_drinks,omitempty"`
-	MugVisionServiceName       string               `json:"mug_vision_service_name,omitempty"`
-	MugObservePoseSwitcherName string               `json:"mug_observe_pose_switcher_name,omitempty"`
-	MugApproachRelativePose    *RelativePose        `json:"mug_approach_relative_pose,omitempty"`
-	MugGrabRelativePose        *RelativePose        `json:"mug_grab_relative_pose,omitempty"`
-	MugDimensions              *ContainerDimensions `json:"mug_dimensions,omitempty"`
+	// Mug drinks (Americano, hot water) are served in a mug the arm takes off the
+	// wall rack described by MugRack (mug_rack.go). can_serve_mug_drinks requires
+	// mug_dimensions, mug_handle_dimensions, mug_rack and
+	// hot_water_lever_grip_relative_pose.
+	CanServeMugDrinks bool                 `json:"can_serve_mug_drinks,omitempty"`
+	MugDimensions     *ContainerDimensions `json:"mug_dimensions,omitempty"`
 	// MugHandleDimensions is the known handle box (see HandleDimensions).
 	MugHandleDimensions *HandleDimensions `json:"mug_handle_dimensions,omitempty"`
 	// CanServeHotChocolate enables the hot_chocolate drink: a mug set down
@@ -229,6 +226,9 @@ type Config struct {
 	// topped up with hot water (coffee/chocolate.go). Requires
 	// can_serve_mug_drinks.
 	CanServeHotChocolate bool `json:"can_serve_hot_chocolate,omitempty"`
+	// MugRack is where the mugs hang: the hooks of the wall rack the mug pickup
+	// takes them from (mug_rack.go). Required with can_serve_mug_drinks.
+	MugRack *MugRack `json:"mug_rack,omitempty"`
 
 	// Pour offsets from the center of the staged glass's rim, resolved against
 	// the staged glass in the frame system (glass_relative_poses.go). The
@@ -416,6 +416,40 @@ func (d *ContainerDimensions) validate(path, field string) error {
 	}
 	if d.HeightMm <= 0 {
 		return fmt.Errorf("%s: %s.height_mm must be > 0", path, field)
+	}
+	return nil
+}
+
+// MugRack is the wall rack the mugs hang on, rows × hooks_per_row hooks with
+// every mug hung the same way, so the claws grab every one the same way.
+// FirstGrab is the grip-point pose that grabs the mug on the top-left hook as
+// seen from the arm, in the frame of the mugHooksShelfFrameName obstacle (whose
+// -X faces the arm); each next hook of a row is hook_spacing_mm to the arm's
+// right, each next row row_spacing_mm lower.
+type MugRack struct {
+	FirstGrab     *RelativePose `json:"first_grab"`
+	Rows          int           `json:"rows"`
+	HooksPerRow   int           `json:"hooks_per_row"`
+	HookSpacingMm float64       `json:"hook_spacing_mm"`
+	RowSpacingMm  float64       `json:"row_spacing_mm"`
+}
+
+func (r *MugRack) validate(path string) error {
+	const field = "mug_rack"
+	if r == nil {
+		return resource.NewConfigValidationFieldRequiredError(path, field)
+	}
+	if r.FirstGrab == nil {
+		return resource.NewConfigValidationFieldRequiredError(path, field+".first_grab")
+	}
+	if r.Rows < 1 || r.HooksPerRow < 1 {
+		return fmt.Errorf("%s: %s.rows and %s.hooks_per_row must be at least 1", path, field, field)
+	}
+	if r.HooksPerRow > 1 && r.HookSpacingMm <= 0 {
+		return fmt.Errorf("%s: %s.hook_spacing_mm must be > 0 with more than one hook per row", path, field)
+	}
+	if r.Rows > 1 && r.RowSpacingMm <= 0 {
+		return fmt.Errorf("%s: %s.row_spacing_mm must be > 0 with more than one row", path, field)
 	}
 	return nil
 }
@@ -647,17 +681,12 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 
 	if cfg.CanServeMugDrinks {
 		if err := requireFields(path,
-			"mug_vision_service_name", cfg.MugVisionServiceName,
-			"mug_observe_pose_switcher_name", cfg.MugObservePoseSwitcherName,
-			"mug_approach_relative_pose", cfg.MugApproachRelativePose,
-			"mug_grab_relative_pose", cfg.MugGrabRelativePose,
 			"hot_water_lever_grip_relative_pose", cfg.HotWaterLeverGripRelativePose,
 		); err != nil {
 			return nil, nil, err
 		}
-		if d := math.Abs(cfg.MugApproachRelativePose.Z - cfg.MugGrabRelativePose.Z); d > mugRelativePoseZToleranceMm {
-			return nil, nil, fmt.Errorf("%s: mug_approach_relative_pose.z (%.1f) must equal mug_grab_relative_pose.z (%.1f) within %.1f mm: the open jaws move straight between them and must not catch the mug's handle",
-				path, cfg.MugApproachRelativePose.Z, cfg.MugGrabRelativePose.Z, mugRelativePoseZToleranceMm)
+		if err := cfg.MugRack.validate(path); err != nil {
+			return nil, nil, err
 		}
 		if grab, retreat := cfg.ServingGrabRelativePose, cfg.ServingRetreatRelativePose; retreat == nil {
 			if d := math.Abs(cfg.ServingApproachRelativePose.Z - grab.Z); d > mugRelativePoseZToleranceMm {
@@ -674,10 +703,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		if err := cfg.MugHandleDimensions.validate(path, "mug_handle_dimensions"); err != nil {
 			return nil, nil, err
 		}
-		reqDeps = append(reqDeps,
-			vision.Named(cfg.MugVisionServiceName).String(),
-			cfg.MugObservePoseSwitcherName,
-		)
 	}
 
 	if cfg.CanServeHotChocolate && !cfg.CanServeMugDrinks {
