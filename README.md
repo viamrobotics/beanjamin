@@ -782,7 +782,7 @@ The door is opened once and closed once, so the fridge stands open for the pour 
 
 When the order names a `spice`, the arm shakes it over the drink once the empty espresso cup is set down and before the glass is re-grabbed, so the spice sits on top of the finished latte. The step reads `Adding spice`.
 
-1. **Fetch the shaker** — fly to `spice_<spot>_approach`, open the jaws, straight in to `spice_<spot>_grab`, grab, straight back out. The optional `spice-rack` shield frame is a hard obstacle on the flight in and opened up only for the straight-line moves, like the fridge interior.
+1. **Fetch the shaker** — fly to `spice_<spot>_approach`, open the jaws, straight in to `spice_<spot>_grab`, close the jaws, straight back out. The grab is not checked: a held shaker leaves the jaws barely wider than an empty close, so their position cannot tell the two apart. The optional `spice-rack` shield frame is a hard obstacle on the flight in and opened up only for the straight-line moves, like the fridge interior.
 2. **Shake** — carry the shaker upright to `spice_shake_approach`, then tip it to `spice_shake` and pivot it upright again, `spice_pour_count` times. Every move over the glass is held to a straight line so the shaker stays above it.
 3. **Put the shaker back** — the fetch run backwards on the same two poses. Each shaker has to go back to its own spot.
 
