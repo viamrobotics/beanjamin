@@ -142,6 +142,8 @@ func (s *beanjaminCoffee) enqueueOrder(ctx context.Context, orderRaw any) (map[s
 			o.ID, pos, customerName, i+1, count)
 	}
 
+	s.preemptDiagnosticScan()
+
 	switch {
 	case count == 1 && firstPos > 1:
 		if err := s.speaker.Say(ctx, speech.OrderReceived(label, displayName)); err != nil {

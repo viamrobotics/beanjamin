@@ -220,6 +220,12 @@ func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 		)
 	}
 
+	if s.cfg.DiagnosticScan != nil {
+		for _, vp := range s.cfg.DiagnosticScan.Viewpoints {
+			poses = append(poses, requiredPose{s.scanSw, vp.Pose})
+		}
+	}
+
 	return poses
 }
 

@@ -328,6 +328,7 @@ The save request includes a `tags` entry with the order UUID — this is what li
 | `hot_water_pour_sec` | float | No | How long a `hot_water` order holds the valve open, up to 30 (the machine stops a pour itself after about 30 s). Default `28`. |
 | `americano_hot_water_pour_sec` | float | No | How long an `americano`'s top-up holds the valve open, up to 30. Default `15`. |
 | `keepalive`                | object | No       | Enables the keep-alive purge loop, which holds the machine's 1 CUP button periodically so the machine never falls out of brew temperature. Requires `has_separate_brew_buttons`. Omit to disable. Fields: `auto_start` and `end` (`"HH:MM"` local, the half-open window `[auto_start, end)`; `auto_start` must mirror the time programmed into the machine's own Auto Start setting), `timezone` (IANA name, required — an empty value is rejected rather than silently meaning UTC), `days` (lowercase three-letter names, default Mon–Fri), `after_min` (idle minutes before a purge is due, default 40), `check_interval_min` (tick period, default 5), `hold_sec` (button dwell, default 1 — this sets how much water reaches the drip tray). `after_min + 2*check_interval_min` must be under 55, since the machine sleeps after roughly 60 idle minutes. See "Keeping the machine at brew temperature" below. |
+| `diagnostic_scan`          | object | No       | Has the arm look around the station after each keep-alive purge and push what it sees to a `viam:beanjamin:diagnostics-sensor`. Omit to disable. Fields: `sensor_name` (required, the diagnostics sensor), `count_cups` (count the cups from every cup observe pose with the cup vision service, as `cups_available`), `count_glasses` (the same for glasses as `glasses_available`; requires `can_serve_iced`), `viewpoints` (list of `{"pose", "vision_service_name", "metric"}`: a pose on `pose_switcher_name`, plus optionally a vision service whose detections are counted into `metric`, a snake_case name; viewpoints sharing a metric add up), `pose_switcher_name` (required with `viewpoints`), `timeout_sec` (whole-scan bound, default 300). Every viewpoint pose is checked at startup. See "Diagnostic scan" below. |
 | `bean_options`             | list   | No       | The beans this machine grinds besides the regular ones, one entry per extra grinder: `[{"name": "decaf"}, {"name": "light_roast"}]`. Names are lowercase letters, digits and underscores, and must not be `regular`. Each grinder needs `<name>_grinder_approach` / `<name>_grinder_activate` poses on the filter switch and a `<name>-grinder-button-shield` obstacle (underscores in the name become hyphens) — i.e. the grinder fragment applied with prefix `<name>` (hyphenated). The service refuses to start if a configured grinder's shield is missing from the frame system — including when it is disabled, e.g. by a `fragment_mods` entry — or if any of its approach, activate or collect poses is missing. `prepare_order` picks one through `beans`, for any drink. |
 | `can_serve_decaf`          | bool   | No       | **Deprecated** — use `bean_options`. While it remains, `true` is read as a `decaf` entry in `bean_options` (added once, even if both are set) and logs a deprecation warning at startup. |
 | `can_serve_iced`           | bool   | No       | Enables the `iced_coffee` drink. When `true`, the machine brews a lungo (`lungo_brew_time_sec`, and the lungo button under `has_separate_brew_buttons`); after brewing, the arm vision-detects a glass off the top shelf, dispenses ice into it via `ice_board_name`/`ice_pin_name`, sets the glass in a staging area, then pours the espresso over the ice. The iced glass is then placed in the serving area at the next round-robin slot; the empty espresso cup goes to the `dirty-container-area` when the framesystem defines one (see **Dirty-container area** below), otherwise to the serving area too (two serving slots are then consumed per order). The glass is always vision-detected, so iced coffee requires `ice_board_name`, `ice_pin_name`, the `glass_*` vision fields below, and the iced claws poses below. A `serving-area` (or `serving-area_origin`) Box geometry must exist in the framesystem; this is checked at runtime, not at config time. Default `false`. |
@@ -661,6 +662,12 @@ Returns `{"reported": true, "order_id": "…", "severity": "medium"}`. Each repo
 
 The command takes no options — the window is a rolling 24 hours ending now, and timestamps render in the host's timezone. Returns `{"sent": true, "orders": N}`.
 
+**`diagnostic_scan`** - Run one diagnostic scan now, outside the keep-alive window, and return its reading. Like the purge, it announces itself and waits 5 seconds before moving (the same one pushed to the diagnostics sensor). Takes the arm like a troubleshooting command (refused while something else holds it, allowed while paused); an order that arrives meanwhile still stops it. Requires `diagnostic_scan`.
+
+```json
+{"diagnostic_scan": true}
+```
+
 **`reset_world`** - Recover the service to a clean idle state from anywhere. In order: cancels any running sequence (waiting for it to actually stop), clears the queue (pending + recently completed), rebuilds the cached frame system from the framesystem service (discarding mid-cycle mutations like a portafilter frame reparented to world by `lock_portafilter`), forgets that the fridge door is standing open, and releases the queue pause left by a cancel or a fault. Safe to call from any state — each step is skipped when not applicable. The queue clear and rebuild run holding the arm, so if another sequence (a manual action, a keep-alive purge) claims it first, `reset_world` fails without changing anything past the cancel — send it again. Does not move the arm — if you want to re-home, run `execute_action` afterward.
 
 > ⚠️ `reset_world` asserts that the physical world matches the configured frame system. Like `proceed`, it clears the recorded fridge-door and hot water lever angles, so **shut the door and the hot water valve by hand before running it** — otherwise the model believes the panel is closed while it stands open, and the next plan will route the arm straight through it.
@@ -810,6 +817,35 @@ Because a purge is the one arm motion nobody requested, it announces itself thro
 The arm never presses POWER — per the manual, pressing POWER while the machine is in POWER SAVE turns it *off*. The consequence is that this cannot recover a machine that is genuinely powered down: if Auto Start does not fire, or someone switches the machine off, every order that day will brew cold and be recorded as a success. Detecting that needs a machine-state sensor, which is not part of this feature.
 
 Water from each purge goes to the drip tray and is counted in the `drip_tray_brews` usage-sensor field, so empty the tray on the counter rather than on brew count alone.
+
+### Diagnostic scan
+
+With `diagnostic_scan` configured, every keep-alive purge is followed by a scan of the station on the same arm claim (the purge's announcement says so). The arm keeps the portafilter in its claws, and in order:
+
+1. visits every cup observe pose (`count_cups`) and every glass observe pose (`count_glasses`), counting what the cup and glass vision services detect;
+2. visits each `viewpoints` pose on the scan's own pose switcher, counting detections into its `metric` when it has a vision service;
+3. returns to `home` and pushes one reading to the diagnostics sensor.
+
+At every viewpoint it saves the arm camera's colour frame under `save_motion_requests_dir`, in `tag=diagnostic_scan/tag=<scan_id>/tag=viewpoint_<pose>/`, so the data page can filter a scan's frames (and later metrics can be tuned on them). Detections are placed in world coordinates and merged within 40 mm, so a cup seen from two observe poses counts once.
+
+**Orders come first.** An order that arrives mid-scan stops it: the move in flight finishes, nothing after it runs, the arm goes home, and the order starts. A scan is skipped outright when an order is already waiting after the purge. Either way the reading still goes out, with `scan_complete: false`, `interrupted_by: "order"` and only the metrics that were fully measured — a count is reported only when every viewpoint feeding it was measured, since a count from half its viewpoints would read as a shortage. A viewpoint the planner can't reach costs its metric (the error is in `errors`) and the scan moves on; a move that fails once started ends the scan (`interrupted_by: "arm_error"`). `cancel` stops it like any other sequence (`"operator"`), and `timeout_sec` bounds it (`"timeout"`).
+
+To try it without waiting for a purge, send `{"diagnostic_scan": true}`.
+
+Example: count cups, then look at the served-drinks shelf and the return tray with two more instances of the cup detection pipeline, cropped to those areas, and save a frame of the grinders:
+
+```json
+"diagnostic_scan": {
+  "sensor_name": "diagnostics",
+  "count_cups": true,
+  "pose_switcher_name": "diagnostic-poses",
+  "viewpoints": [
+    {"pose": "serving_shelf", "vision_service_name": "serving-shelf-detector", "metric": "serving_shelf_orders"},
+    {"pose": "return_tray", "vision_service_name": "return-tray-detector", "metric": "return_tray_dirty"},
+    {"pose": "grinders"}
+  ]
+}
+```
 ### Daily order summary in Slack
 
 Once `slack_notifier_name` and `order_sensor_name` are both configured, `send_daily_summary` posts a Block Kit digest of the last 24 hours of orders to the same channel the failure alerts go to. A quiet 24 hours still posts a short "No orders in the last 24 hours" line, which is what keeps a quiet channel distinguishable from a broken digest.
@@ -1060,6 +1096,47 @@ Like the order sensor, **each reading is returned at most once**, and `Readings`
 - **`issue`** — one of the suggested issue keys listed under `report_issue`, or `other`.
 - **`description`** — the customer's words; for a suggested issue, an optional note that may be empty.
 - **`severity`** — `minor`, `medium` or `critical`: the suggested issue's own, or the customer's pick for `other`.
+
+---
+
+## Model: `viam:beanjamin:diagnostics-sensor`
+
+**API:** `rdk:component:sensor`
+
+Receives one reading per diagnostic scan from the `viam:beanjamin:coffee` service (see "Diagnostic scan"). Set the coffee service's `diagnostic_scan.sensor_name` to this component's name and give it the same data-capture config as the order sensor.
+
+Like the order sensor, **each reading is returned at most once**, and `Readings` returns `ErrNoCaptureToStore` while nothing is queued (at most 100 uncaptured readings are kept). `DoCommand` `{"get_latest": true}` returns the last scan's reading under `reading`, without consuming it, for a live view.
+
+### Configuration
+
+```json
+{}
+```
+
+### Readings
+
+```json
+{
+  "scan_id": "scan_20261218T121904",
+  "trigger": "keepalive",
+  "scan_complete": true,
+  "interrupted_by": "",
+  "started_at": "2026-12-18T12:19:04Z",
+  "ended_at": "2026-12-18T12:21:01Z",
+  "duration_ms": 117000,
+  "viewpoints_planned": 6,
+  "viewpoints_done": 6,
+  "errors": {},
+  "cups_available": 7,
+  "serving_shelf_orders": 2,
+  "return_tray_dirty": 3
+}
+```
+
+- **`trigger`** — `keepalive` (after a purge) or `manual` (the `diagnostic_scan` command).
+- **`scan_complete`** — every viewpoint was visited. **`interrupted_by`** says why not: `order`, `operator`, `timeout` or `arm_error`.
+- **`errors`** — per viewpoint (or metric, when its observe poses couldn't be listed), what went wrong.
+- Every other number is a metric: `cups_available`, `glasses_available`, and each viewpoint's `metric`. A metric is absent when any of its viewpoints wasn't measured.
 
 ---
 

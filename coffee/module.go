@@ -98,6 +98,11 @@ type beanjaminCoffee struct {
 	chocolateLever        *persistedUint
 	nextMugHook           *persistedUint
 	slotDisplays          *slotDisplays
+	srcCamera             camera.Camera
+	diagnostics           diagnosticsSink
+	scanSw                toggleswitch.Switch
+	scanVision            map[string]vision.Service
+	scanPreempt           scanPreemptor
 }
 
 func newBeanjaminCoffee(ctx context.Context, deps resource.Dependencies, rawConf resource.Config, logger logging.Logger) (resource.Resource, error) {
@@ -355,6 +360,12 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 
 		deliverySlotsVision:   deliverySlotsVision,
 		deliveryCartObserveSw: deliveryCartObserveSw,
+		srcCamera:             srcCamera,
+	}
+
+	if err := s.wireDiagnosticScan(deps); err != nil {
+		cancelFunc()
+		return nil, err
 	}
 
 	if err := s.validateConfiguredPoses(ctx); err != nil {

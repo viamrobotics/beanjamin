@@ -100,6 +100,8 @@ const keepAlivePurgeWarningDelay = 5 * time.Second
 
 const keepAlivePurgeAnnouncement = "Heads up — I'm about to move to keep the coffee machine warm. Please stand clear."
 
+const keepAlivePurgeAndScanAnnouncement = "Heads up — I'm about to move to keep the coffee machine warm and look around the station. Please stand clear."
+
 type keepAliveState struct {
 	now          time.Time
 	lastActivity time.Time
@@ -128,7 +130,11 @@ func shouldPurge(w *keepAliveWindow, threshold time.Duration, st keepAliveState)
 }
 
 func (s *beanjaminCoffee) purge(ctx, cancelCtx context.Context) error {
-	if err := s.speaker.SayAlways(ctx, keepAlivePurgeAnnouncement); err != nil {
+	return s.announcedPurge(ctx, cancelCtx, keepAlivePurgeAnnouncement)
+}
+
+func (s *beanjaminCoffee) announcedPurge(ctx, cancelCtx context.Context, announcement string) error {
+	if err := s.speaker.SayAlways(ctx, announcement); err != nil {
 		s.logger.Warnf("keepalive: purge announcement failed: %v", err)
 	}
 	select {
@@ -160,13 +166,26 @@ func (s *beanjaminCoffee) runPurge(ctx context.Context) error {
 	defer s.lease.release()
 	defer s.startDirectRun(ctx, cancelCtx, "keepalive purge")()
 
-	ctx, cancel := context.WithTimeout(ctx, keepAlivePurgeTimeout)
-	defer cancel()
-
 	s.setStep(stepKeepAlive)
 	defer s.setStep("")
 
-	return s.purge(ctx, cancelCtx)
+	announcement := keepAlivePurgeAnnouncement
+	if s.cfg.DiagnosticScan != nil {
+		announcement = keepAlivePurgeAndScanAnnouncement
+	}
+	purgeCtx, cancel := context.WithTimeout(ctx, keepAlivePurgeTimeout)
+	err = s.announcedPurge(purgeCtx, cancelCtx, announcement)
+	cancel()
+	if err != nil {
+		return err
+	}
+
+	// The scan runs on the same lease, straight from the purge's home pose; an
+	// order arriving meanwhile stops it (preemptDiagnosticScan).
+	if s.cfg.DiagnosticScan != nil {
+		s.diagnosticScan(ctx, cancelCtx, "keepalive")
+	}
+	return nil
 }
 
 func (s *beanjaminCoffee) recordMachineActivity() {

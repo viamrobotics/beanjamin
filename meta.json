@@ -36,6 +36,12 @@
       "markdown_link": "README.md#model-viambeanjaminorder-issue-sensor"
     },
     {
+      "api": "rdk:component:sensor",
+      "model": "viam:beanjamin:diagnostics-sensor",
+      "short_description": "Sensor that queues one reading per diagnostic scan: supplies, tray counts and what the arm saw while resting.",
+      "markdown_link": "README.md#model-viambeanjamindiagnostics-sensor"
+    },
+    {
       "api": "rdk:service:generic",
       "model": "viam:beanjamin:customer-detector",
       "short_description": "Identifies return customers via facial recognition using the face-identification vision service.",
