@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"go.viam.com/rdk/spatialmath"
@@ -162,6 +163,10 @@ func (s *beanjaminCoffee) fetchMilkBottle(ctx, cancelCtx context.Context, milk s
 	if err != nil {
 		return fmt.Errorf("fetch_milk: %w", err)
 	}
+	lifted, err := s.milkGrabLifted(ctx, spot)
+	if err != nil {
+		return fmt.Errorf("fetch_milk: %w", err)
+	}
 	approachStep := Step{PoseName: milkApproachPose(spot), PoseSwitch: s.clawsSw, Pause: shortPause}
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("fetch_milk: %w", err)
@@ -169,7 +174,7 @@ func (s *beanjaminCoffee) fetchMilkBottle(ctx, cancelCtx context.Context, milk s
 	if err := s.openAndVerifyOpen(ctx); err != nil {
 		return fmt.Errorf("fetch_milk: open gripper: %w", err)
 	}
-	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkGrabPose(spot), speedArmDefault)); err != nil {
+	if err := s.runSteps(ctx, cancelCtx, "milk_reach", s.milkReachSteps(spot, lifted)...); err != nil {
 		return fmt.Errorf("fetch_milk: %w", err)
 	}
 	if err := s.grabAndVerifyHolding(ctx, milk+" milk"); err != nil {
@@ -226,6 +231,10 @@ func (s *beanjaminCoffee) returnMilkBottle(ctx, cancelCtx context.Context) error
 	if err != nil {
 		return fmt.Errorf("return_milk: %w", err)
 	}
+	lifted, err := s.milkGrabLifted(ctx, spot)
+	if err != nil {
+		return fmt.Errorf("return_milk: %w", err)
+	}
 	s.activeOrderLogger().Infof("return_milk: putting the %s milk back at the %s spot", milk, spot)
 
 	approachStep := Step{PoseName: milkApproachPose(spot), PoseSwitch: s.clawsSw, Pause: shortPause, NoSpill: true,
@@ -242,13 +251,54 @@ func (s *beanjaminCoffee) returnMilkBottle(ctx, cancelCtx context.Context) error
 	s.detachHeldGeometry()
 	s.setHeldMilk("")
 
-	if err := s.executeStep(ctx, cancelCtx, s.fridgeLinearStep(milkApproachPose(spot), speedArmDefault)); err != nil {
+	if err := s.runSteps(ctx, cancelCtx, "milk_leave", s.milkLeaveSteps(spot, lifted)...); err != nil {
 		return fmt.Errorf("return_milk: retreat after releasing the bottle: %w", err)
 	}
 	if err := s.closeGripper(ctx); err != nil {
 		return fmt.Errorf("return_milk: %w", err)
 	}
 	return nil
+}
+
+// milkGrabLifted names the spot's milk_<spot>_grab_lifted pose when the claws
+// switch has one, or returns "" when it does not. The pose sits straight above
+// the grab, high enough that the open jaws pass over the bottle's narrow neck
+// rather than its rubber sleeve; with it, the empty jaws go in above the bottle
+// and straight down, and leave straight up, so a clip on the sleeve pushes the
+// bottle down instead of tipping it out of the fridge.
+func (s *beanjaminCoffee) milkGrabLifted(ctx context.Context, spot string) (string, error) {
+	if s.clawsSw == nil {
+		return "", fmt.Errorf("no claws pose switch configured")
+	}
+	_, names, err := s.clawsSw.GetNumberOfPositions(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("list claws poses: %w", err)
+	}
+	name := milkGrabLiftedPose(spot)
+	if slices.Contains(names, name) {
+		return name, nil
+	}
+	return "", nil
+}
+
+// milkReachSteps take the open jaws from the approach to the grab: through
+// the lifted grab, when there is one, then straight down.
+func (s *beanjaminCoffee) milkReachSteps(spot, lifted string) []Step {
+	grab := s.fridgeLinearStep(milkGrabPose(spot), speedArmDefault)
+	if lifted == "" {
+		return []Step{grab}
+	}
+	return []Step{s.fridgeLinearStep(lifted, speedArmDefault), grab}
+}
+
+// milkLeaveSteps take the open jaws from the grab back out to the approach
+// after a release: straight up to the lifted grab first, when there is one.
+func (s *beanjaminCoffee) milkLeaveSteps(spot, lifted string) []Step {
+	out := s.fridgeLinearStep(milkApproachPose(spot), speedArmDefault)
+	if lifted == "" {
+		return []Step{out}
+	}
+	return []Step{s.fridgeLinearStep(lifted, speedArmDefault), out}
 }
 
 const defaultMilkPourSec = 4.0

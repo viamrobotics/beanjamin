@@ -89,6 +89,9 @@ func milkApproachPose(spot string) string { return "milk_" + spot + "_approach" 
 
 func milkGrabPose(spot string) string { return "milk_" + spot + "_grab" }
 
+// milkGrabLiftedPose is optional: see milkGrabLifted.
+func milkGrabLiftedPose(spot string) string { return "milk_" + spot + "_grab_lifted" }
+
 func spiceApproachPose(spot string) string { return "spice_" + spot + "_approach" }
 
 func spiceGrabPose(spot string) string { return "spice_" + spot + "_grab" }
