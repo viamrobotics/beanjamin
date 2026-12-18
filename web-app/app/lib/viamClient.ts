@@ -684,6 +684,8 @@ export interface CustomerIdentification {
   email?: string;
   confidence?: number;
   message?: string;
+  /** Faces the camera saw, matched or not; set when nobody was identified. */
+  num_detections?: number;
 }
 
 /**
