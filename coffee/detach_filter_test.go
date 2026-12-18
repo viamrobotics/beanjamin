@@ -1,6 +1,7 @@
 package coffee
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -178,12 +179,27 @@ func TestWithGlassAllowlist(t *testing.T) {
 }
 
 func TestWithGlassAllowlistNamesRealActions(t *testing.T) {
-	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{CanServeIced: true,
-		IceStationBaseJointRangeDegs: &JointLimitDegs{MinDegs: -230, MaxDegs: -60}}}
+	s := &beanjaminCoffee{settledScene: &sceneState{}, cfg: &Config{CanServeIced: true}}
 	actions := s.actionFuncs()
 	for name := range withGlassActions {
 		if _, ok := actions[name]; !ok {
 			t.Errorf("withGlassActions names %q, which is not a registered action", name)
 		}
+	}
+}
+
+func TestWithGlassRefusesWhileAGlassIsStaged(t *testing.T) {
+	s := glassSwapService(t)
+	s.scene().stagedGlassPlaced = true
+	restore, err := s.swapFilterForGlass(context.Background())
+	if err == nil {
+		restore()
+		t.Fatal("with_glass modeled a second glass while one stands staged")
+	}
+	if !strings.Contains(err.Error(), "ice_regrab_glass") {
+		t.Errorf("err = %v, want it to point at ice_regrab_glass", err)
+	}
+	if s.scene().heldItemAttached || s.scene().fs.Frame(componentFilter) == nil {
+		t.Error("the refusal changed the scene")
 	}
 }

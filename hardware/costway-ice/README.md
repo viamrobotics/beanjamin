@@ -71,26 +71,14 @@ down, close the claws, pull the flap for the dwell, let it go, pick the glass
 back up. `ice_place_glass`, `ice_pull_flap` and `ice_regrab_glass` run the
 parts on their own; every one of them takes `plan_only: true`.
 
-The arm must stay on the ice maker's side of its base: both base angles a full
-turn apart reach the station, and the other one swings the arm over its
-shoulder, after which the pull can't be planned at all. Every ice move is
-planned with the base in `ice_station_base_joint_range_degs` (-230..-60 on
-Cappuccina; the station sits at J1 ≈ -150, or ≈ 210 when the glass pickup leaves the base a turn round, and the arc follows it), the elbow up (J3 above -156°,
-just short of where the arm is stretched straight at -156.6°) and the other
-joints on the near side of a full turn, and a planned move that turns a joint
-too far is refused before anything moves. Every station pose is reached
-elbow-up (J3 from -45 at the tray approach to -144 at the hover); left free,
-the move from the tray up to `ice_lever_hover` occasionally ended elbow-down
-(J3 -172, then -213 at engage), from where the straight pull of the flap has
-no solution.
-
-`home` is a filter-frame pose, so the arm can stand there with its wrist a full
-turn wound (J4 277 / J6 -231.5 instead of -83 / 128.5). The station works in
-either turn of J4 (hover at J4 48 or -312), so `dispense_ice` after the glass
-pickup plans from every wrist state; `ice_pull_flap` run by hand from a wound
-home can't reach the hover within 179° of J4 277 and fails naming the wound
-joints. Unwind by hand-guiding the arm in xArm manual mode with empty claws;
-never spin J4 in place at home (the claws swing down past the arm's base).
+`dispense_ice` is planned as two sequences, each opening with a free move
+from wherever the arm stands: setting the glass down (ending with the open
+claws backed out to `ice_deposit_approach`), then pulling the flap and taking
+the glass back (ending with the glass in the claws at `ice_deposit_approach`).
+Each is planned whole, so when the free move to `ice_lever_hover` ends
+elbow-down (J3 -172, then -213 at engage), from where the straight pull has
+no solution, the planner backtracks into it. The joints are otherwise free:
+the wrist may unwind a full turn between the tray and the flap.
 
 ## Teaching the poses: `icejog`
 

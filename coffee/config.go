@@ -103,15 +103,9 @@ type Config struct {
 	// IceDwellSec is how long the claws hold the ice maker's flap open: ice
 	// only falls while it is pulled (coffee/ice_station.go). Defaults to
 	// defaultIceDwellSec.
-	IceDwellSec float64 `json:"ice_dwell_sec,omitempty"`
-	// IceStationBaseJointRangeDegs is the arc the arm's base joint stays in
-	// for every move at the ice maker. Both base angles 360° apart reach the
-	// station; without it the planner can pick the other one and swing the
-	// arm over its shoulder. Setting it registers the ice_* actions and
-	// requires the five ice_* claw poses; can_serve_iced requires it.
-	IceStationBaseJointRangeDegs *JointLimitDegs `json:"ice_station_base_joint_range_degs,omitempty"`
-	PourVelDegsPerSec            float64         `json:"pour_vel_degs_per_sec,omitempty"`
-	PourAccDegsPerSec2           float64         `json:"pour_acc_degs_per_sec2,omitempty"`
+	IceDwellSec        float64 `json:"ice_dwell_sec,omitempty"`
+	PourVelDegsPerSec  float64 `json:"pour_vel_degs_per_sec,omitempty"`
+	PourAccDegsPerSec2 float64 `json:"pour_acc_degs_per_sec2,omitempty"`
 
 	// CanServeIcedLatte enables the iced_latte drink: the iced-coffee flow plus
 	// a fridge trip for milk (coffee/milk.go). It builds on can_serve_iced — the
@@ -583,7 +577,7 @@ func requireFields(path string, pairs ...any) error {
 }
 
 // Validate checks the required fields and any feature-gated requirements (e.g.
-// can_serve_iced needs the ice station and glass vision pipeline), and returns the
+// can_serve_iced needs the glass vision pipeline), and returns the
 // required and optional dependency names derived from the configured resources.
 func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	if err := requireFields(path,
@@ -754,9 +748,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		return nil, nil, fmt.Errorf("%s: hot_water_open_degs must be between 0 and 90", path)
 	}
 
-	if err := validateIceStation(cfg, path); err != nil {
-		return nil, nil, err
-	}
 	if err := validateIceDwell(cfg, path); err != nil {
 		return nil, nil, err
 	}

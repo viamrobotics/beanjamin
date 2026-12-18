@@ -31,7 +31,6 @@ func validBaseConfig() *Config {
 func validCanServeIcedConfig() *Config {
 	cfg := validBaseConfig()
 	cfg.CanServeIced = true
-	cfg.IceStationBaseJointRangeDegs = &JointLimitDegs{MinDegs: -230, MaxDegs: -60}
 	cfg.GlassVisionServiceName = "glass-vis"
 	cfg.GlassObservePoseSwitcherName = "glass-observe-switch"
 	cfg.GlassApproachRelativePose = &RelativePose{}
@@ -348,42 +347,6 @@ func TestValidate_CanServeIced_Valid(t *testing.T) {
 	cfg := validCanServeIcedConfig()
 	if _, _, err := cfg.Validate(""); err != nil {
 		t.Fatalf("expected no error, got %v", err)
-	}
-}
-
-func TestValidate_CanServeIced_RequiresIceStationBaseRange(t *testing.T) {
-	cfg := validCanServeIcedConfig()
-	cfg.IceStationBaseJointRangeDegs = nil
-	_, _, err := cfg.Validate("")
-	if err == nil || !strings.Contains(err.Error(), "ice_station_base_joint_range_degs") {
-		t.Fatalf("expected ice_station_base_joint_range_degs required error, got %v", err)
-	}
-}
-
-func TestValidate_IceStationBaseRangeMustBeOneTurn(t *testing.T) {
-	for name, r := range map[string]JointLimitDegs{
-		"empty":     {MinDegs: -60, MaxDegs: -60},
-		"inverted":  {MinDegs: -60, MaxDegs: -230},
-		"full turn": {MinDegs: -270, MaxDegs: 90},
-	} {
-		cfg := validCanServeIcedConfig()
-		cfg.IceStationBaseJointRangeDegs = &r
-		if _, _, err := cfg.Validate(""); err == nil || !strings.Contains(err.Error(), "ice_station_base_joint_range_degs") {
-			t.Errorf("%s range %v: err = %v, want it refused", name, r, err)
-		}
-		station := validBaseConfig()
-		station.IceStationBaseJointRangeDegs = &r
-		if _, _, err := station.Validate(""); err == nil || !strings.Contains(err.Error(), "ice_station_base_joint_range_degs") {
-			t.Errorf("%s range %v without can_serve_iced: err = %v, want it refused", name, r, err)
-		}
-	}
-}
-
-func TestValidate_IceStationWithoutIcedDrinks(t *testing.T) {
-	cfg := validBaseConfig()
-	cfg.IceStationBaseJointRangeDegs = &JointLimitDegs{MinDegs: -230, MaxDegs: -60}
-	if _, _, err := cfg.Validate(""); err != nil {
-		t.Fatalf("the ice station alone (for testing its actions) was refused: %v", err)
 	}
 }
 

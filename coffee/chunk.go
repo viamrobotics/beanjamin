@@ -246,9 +246,6 @@ func (s *beanjaminCoffee) flushChunk() error {
 		}
 	}
 	trajectories, err := s.planChunk(c.name, motions)
-	if err == nil {
-		err = s.checkChunkTurns(start[s.cfg.ArmName], motions, trajectories)
-	}
 	if err != nil {
 		r.planned = begin
 		if settleErr := s.settle(); settleErr != nil {
@@ -300,20 +297,6 @@ func (s *beanjaminCoffee) flushChunk() error {
 	}
 	if planned > 0 {
 		r.planned = r.planned.withArm(s.cfg.ArmName, from)
-	}
-	return nil
-}
-
-// checkChunkTurns holds each planned motion that carries a turnLimit to it,
-// from where the previous motion ends (from, for the first).
-func (s *beanjaminCoffee) checkChunkTurns(from []referenceframe.Input, motions []*motionRequest, trajectories [][][]referenceframe.Input) error {
-	for i, m := range motions {
-		if m.turnLimit != nil && from != nil {
-			if err := m.turnLimit.check(m.name, from, trajectories[i]); err != nil {
-				return err
-			}
-		}
-		from = trajectories[i][len(trajectories[i])-1]
 	}
 	return nil
 }

@@ -33,172 +33,6 @@ func xarm6FS(t *testing.T) *referenceframe.FrameSystem {
 	return fs
 }
 
-func armLimitsDegs(t *testing.T, fs *referenceframe.FrameSystem) [][2]float64 {
-	t.Helper()
-	var out [][2]float64
-	for _, l := range fs.Frame("arm").DoF() {
-		out = append(out, [2]float64{radToDeg(l.Min), radToDeg(l.Max)})
-	}
-	return out
-}
-
-func TestJointWindowNarrowsACopy(t *testing.T) {
-	fs := xarm6FS(t)
-	before := armLimitsDegs(t, fs)
-	windowed, err := jointWindow{0: {MinDegs: -230, MaxDegs: -60}, 3: {MinDegs: -10, MaxDegs: 10}}.apply(fs, "arm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := armLimitsDegs(t, windowed)
-	for j, want := range map[int][2]float64{0: {max(before[0][0], -230), -60}, 3: {-10, 10}} {
-		if d := max(abs(got[j][0]-want[0]), abs(got[j][1]-want[1])); d > 1e-6 {
-			t.Errorf("windowed joint %d limits = %v, want %v", j+1, got[j], want)
-		}
-	}
-	if got[1] != before[1] {
-		t.Errorf("joint 2 limits = %v, want them untouched (%v)", got[1], before[1])
-	}
-	if after := armLimitsDegs(t, fs); !slices.Equal(after, before) {
-		t.Errorf("the original frame system's limits changed to %v", after)
-	}
-}
-
-func abs(v float64) float64 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
-func TestJointWindowRefusesAWindowOutsideTheLimits(t *testing.T) {
-	if _, err := (jointWindow{1: {MinDegs: 400, MaxDegs: 500}}).apply(xarm6FS(t), "arm"); err == nil {
-		t.Error("a window entirely outside the joint's limits was accepted")
-	}
-	if _, err := (jointWindow{9: {MinDegs: 0, MaxDegs: 1}}).apply(xarm6FS(t), "arm"); err == nil {
-		t.Error("a window on a joint the arm doesn't have was accepted")
-	}
-}
-
-func degs(d ...float64) []referenceframe.Input {
-	out := make([]referenceframe.Input, len(d))
-	for i, v := range d {
-		out[i] = degToRad(v)
-	}
-	return out
-}
-
-func TestJointTurnLimit(t *testing.T) {
-	limit := jointTurnLimit{baseDegs: 30, jointDegs: 135}
-	start := degs(-150, 28, -46, -216, 75, 191)
-	ok := [][]referenceframe.Input{degs(-140, 30, -100, -260, 80, 200), degs(-155, 33, -145, -312, 83, 212)}
-	if err := limit.check("ice_lever_hover", start, ok); err != nil {
-		t.Errorf("a 96° wrist turn was refused: %v", err)
-	}
-	unwind := [][]referenceframe.Input{degs(-150, 30, -100, -100, 80, 200), degs(-155, 33, -145, 48, 83, 212)}
-	err := limit.check("ice_lever_hover", start, unwind)
-	if !errors.Is(err, errMotionPlanning) || !strings.Contains(err.Error(), "joint 4 by 264°") {
-		t.Errorf("err = %v, want the 264° J4 unwind refused as a planning failure", err)
-	}
-	swing := [][]referenceframe.Input{degs(-110, 28, -46, -216, 75, 191)}
-	if err := limit.check("x", start, swing); err == nil || !strings.Contains(err.Error(), "joint 1 by 40°") {
-		t.Errorf("err = %v, want a 40° base turn refused", err)
-	}
-}
-
-func TestIceJointWindow(t *testing.T) {
-	s := &beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: &JointLimitDegs{MinDegs: -230, MaxDegs: -60}}}
-	home := degs(11, -25, -27, -83, 99, 128)
-
-	station := s.iceJointWindow(home, false)
-	if got := station[0]; got != (JointLimitDegs{MinDegs: -230, MaxDegs: -60}) {
-		t.Errorf("station base window = %v, want the configured arc", got)
-	}
-	if got := station[3]; abs(got.MinDegs-(-83-179)) > 1e-9 || abs(got.MaxDegs-(-83+179)) > 1e-9 {
-		t.Errorf("station J4 window = %v, want -83±179", got)
-	}
-
-	entry := s.iceJointWindow(home, true)
-	if got := entry[0]; got.MinDegs != -230 || abs(got.MaxDegs-12) > 1e-9 {
-		t.Errorf("entry base window = %v, want the arc widened to the 11° start", got)
-	}
-	if got := entry[2]; got.MinDegs != elbowStraightJ3Degs || abs(got.MaxDegs-(-27+179)) > 1e-9 {
-		t.Errorf("entry J3 window = %v, want the elbow held up (%v) up to -27+179", got, elbowStraightJ3Degs)
-	}
-}
-
-// On Cappuccina the glass pickup left the base at 261° (a turn from -99°), so
-// the entry reached ice_deposit_approach at J1 210.7°. The station's window
-// must follow the base round that turn: held to the configured -230..-60 the
-// move onto the tray had no solution and the order failed.
-func TestIceStationWindowFollowsTheBaseRoundATurn(t *testing.T) {
-	arc := JointLimitDegs{MinDegs: -230, MaxDegs: -60}
-	s := &beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: &arc}}
-
-	approach := degs(210.7, 23.7, -44.9, 143.7, 72.7, -167.6)
-	if got := s.iceJointWindow(approach, false)[0]; got != (JointLimitDegs{MinDegs: 130, MaxDegs: 300}) {
-		t.Errorf("station base window from J1 210.7 = %v, want the arc a turn up (130..300)", got)
-	}
-	entry := s.iceJointWindow(degs(261.4, 22.4, -28.2, 171.4, 84.3, -179.1), true)
-	if got := entry[0]; got != (JointLimitDegs{MinDegs: 130, MaxDegs: 300}) {
-		t.Errorf("entry base window from J1 261.4 = %v, want the arc a turn up (130..300)", got)
-	}
-	if got := s.iceJointWindow(degs(-149, 24, -45, -216, 72, -167), false)[0]; got != arc {
-		t.Errorf("station base window from J1 -149 = %v, want the configured arc", got)
-	}
-	for at, want := range map[float64]JointLimitDegs{
-		-100: arc,
-		11:   arc,
-		120:  {MinDegs: 130, MaxDegs: 300},
-		-400: {MinDegs: -590, MaxDegs: -420},
-	} {
-		if got := baseArcNear(arc, at); got != want {
-			t.Errorf("baseArcNear(%v, %v) = %v, want %v", arc, at, got, want)
-		}
-	}
-}
-
-// The station's moves carry a window centred where the entry ended
-// (ice_deposit_approach). Offline against Cappuccina's frame system the free
-// move from the tray to ice_lever_hover once ended elbow-down (J3 -213°),
-// after which engage -> pulled had no solution: the window must rule that
-// out and keep every joint state the station's poses are reached in.
-func TestIceStationWindowHoldsTheElbowUp(t *testing.T) {
-	s := &beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: &JointLimitDegs{MinDegs: -230, MaxDegs: -60}}}
-	approach := degs(-149, 24, -45, -216, 72, -167)
-	station := s.iceJointWindow(approach, false)
-	if got := station[2]; got.MinDegs != elbowStraightJ3Degs || abs(got.MaxDegs-(-45+179)) > 1e-9 {
-		t.Errorf("station J3 window = %v, want %v..134", got, elbowStraightJ3Degs)
-	}
-	for name, at := range map[string][]referenceframe.Input{
-		clawPoseIceDepositApproach: approach,
-		clawPoseIceDepositPlace:    degs(-142, 36, -66, -210, 64, -166),
-		clawPoseIceLeverHover:      degs(-155, 33, -144, -312, 83, -148),
-		clawPoseIceLeverEngage:     degs(-153, 18, -103, -306, 64, -168),
-		clawPoseIceLeverPulled:     degs(-154, 17, -95, -304, 62, -174),
-	} {
-		if out := station.outside(at); len(out) != 0 {
-			t.Errorf("%s is outside the station window: %v", name, out)
-		}
-	}
-	if out := station.outside(degs(-155, 80, -213, -312, 83, -148)); !slices.Contains(out, "J3 -213°") {
-		t.Errorf("the elbow-down hover is inside the station window (outside = %v)", out)
-	}
-
-	fs, err := station.apply(xarm6FS(t), "arm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := armLimitsDegs(t, fs)[2]; abs(got[0]-elbowStraightJ3Degs) > 1e-6 {
-		t.Errorf("windowed J3 limits = %v, want the lower limit at %v", got, elbowStraightJ3Degs)
-	}
-
-	// A start with the elbow already down stays inside its own window.
-	down := degs(-150, 60, -200, -216, 72, -167)
-	if out := s.iceJointWindow(down, true).outside(down); len(out) != 0 {
-		t.Errorf("an elbow-down start lies outside its entry window: %v", out)
-	}
-}
-
 func TestIceDwellValidation(t *testing.T) {
 	if err := validateIceDwell(&Config{IceDwellSec: 5}, ""); err != nil {
 		t.Errorf("5 s refused: %v", err)
@@ -246,25 +80,16 @@ func TestActionOptions(t *testing.T) {
 	}
 }
 
-func TestIceActionsRegisteredWithTheIceStation(t *testing.T) {
-	arc := &JointLimitDegs{MinDegs: -230, MaxDegs: -60}
-	iced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true, IceStationBaseJointRangeDegs: arc}, settledScene: &sceneState{}}).actionFuncs()
-	station := (&beanjaminCoffee{cfg: &Config{IceStationBaseJointRangeDegs: arc}, settledScene: &sceneState{}}).actionFuncs()
+func TestIceActionsRegisteredOnEveryMachine(t *testing.T) {
+	iced := (&beanjaminCoffee{cfg: &Config{CanServeIced: true}, settledScene: &sceneState{}}).actionFuncs()
 	plain := (&beanjaminCoffee{cfg: &Config{}, settledScene: &sceneState{}}).actionFuncs()
 	for _, name := range []string{"ice_place_glass", "ice_pull_flap", "ice_regrab_glass", "dispense_ice"} {
 		if _, ok := iced[name]; !ok {
 			t.Errorf("%s is not registered on an iced machine", name)
 		}
-		if _, ok := station[name]; !ok {
-			t.Errorf("%s is not registered with ice_station_base_joint_range_degs set and can_serve_iced off", name)
+		if _, ok := plain[name]; !ok {
+			t.Errorf("%s is not registered with can_serve_iced off", name)
 		}
-		if _, ok := plain[name]; ok {
-			t.Errorf("%s is registered on a machine without the ice station", name)
-		}
-	}
-	c, _ := newTestCoffee(t, &Config{IceStationBaseJointRangeDegs: arc})
-	if st, _ := c.Status(context.Background()); st["iced_available"] != false {
-		t.Errorf("iced_available = %v with only the ice station configured, want false", st["iced_available"])
 	}
 	for _, gone := range []string{"pulse_ice_pin", "move_to_ice_dispense", "check_ice_level"} {
 		if _, ok := iced[gone]; ok {
@@ -274,7 +99,7 @@ func TestIceActionsRegisteredWithTheIceStation(t *testing.T) {
 }
 
 func TestIceActionPreconditions(t *testing.T) {
-	cfg := &Config{CanServeIced: true, IceStationBaseJointRangeDegs: &JointLimitDegs{MinDegs: -230, MaxDegs: -60}}
+	cfg := &Config{CanServeIced: true}
 	for name, tc := range map[string]struct {
 		scene  sceneState
 		action func(s *beanjaminCoffee) error
@@ -409,8 +234,7 @@ func iceTestCoffee(t *testing.T) (*beanjaminCoffee, *fakeArm) {
 	}
 
 	s := heldGeomService(t, fs)
-	s.cfg = &Config{ArmName: "arm", FakeMode: true, CanServeIced: true,
-		IceStationBaseJointRangeDegs: &JointLimitDegs{MinDegs: -60, MaxDegs: 60}}
+	s.cfg = &Config{ArmName: "arm", FakeMode: true, CanServeIced: true}
 	s.settledScene.filterFrameLocked = true
 	f := &fakeArm{at: iceTestStartAt}
 	s.arm = f.inject()
@@ -526,27 +350,6 @@ func TestCancelledDwellLeavesTheFlapRecordedOpen(t *testing.T) {
 	}
 }
 
-func TestTurnLimitRefusesTheChunkBeforeMoving(t *testing.T) {
-	s, f := iceTestCoffee(t)
-	end := s.startRun(context.Background(), context.Background(), "ice", false)
-	tight := jointTurnLimit{baseDegs: 1, jointDegs: 1}
-	pd, err := s.resolvePose(context.Background(), s.clawsSw, clawPoseIceLeverHover)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.inChunk("ice", func() error {
-		return s.iceMove(context.Background(), context.Background(), jointWindow{}, tight,
-			Step{PoseName: clawPoseIceLeverHover}, pd)
-	})
-	_ = end()
-	if !errors.Is(err, errMotionPlanning) || !strings.Contains(err.Error(), "refusing it before moving") {
-		t.Fatalf("err = %v, want the swing guard's refusal", err)
-	}
-	if len(f.moves) != 0 {
-		t.Errorf("the arm moved %d times after the guard refused the plan", len(f.moves))
-	}
-}
-
 // claimsSwitchDownFrom makes the claws switch fail every get_pose_by_name from
 // its n-th call on (never, for n 0) and counts the lookups made after the arm
 // first moved.
@@ -627,9 +430,8 @@ func TestIcePosesAreAllResolvedBeforeTheArmMoves(t *testing.T) {
 }
 
 // In an order, the ice actions run inside brewAndPrep's "load cup and brew"
-// chunk, where their own inChunk calls are no-ops: the entry runs on its own
-// because finding the station's joint window needs the arm's joints, and the
-// station moves stay recorded in the outer chunk until it closes.
+// chunk, where their own inChunk calls join it: nothing runs until the outer
+// chunk closes and is planned whole.
 func TestPullFlapInsideAnOrderChunk(t *testing.T) {
 	s, f := iceTestCoffee(t)
 	logger, logs := logging.NewObservedTestLogger(t)
@@ -639,8 +441,8 @@ func TestPullFlapInsideAnOrderChunk(t *testing.T) {
 		if err := s.icePullFlap(withIceDwell(context.Background(), 10*time.Millisecond), context.Background()); err != nil {
 			return err
 		}
-		if len(f.moves) != 1 {
-			t.Errorf("ran %d moves before the outer chunk closed, want only the entry", len(f.moves))
+		if len(f.moves) != 0 {
+			t.Errorf("ran %d moves before the outer chunk closed, want none", len(f.moves))
 		}
 		if logs.FilterMessageSnippet(iceDwellLog).Len() != 0 {
 			t.Error("the dwell was logged before it ran")

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"go.viam.com/rdk/referenceframe"
-	"go.viam.com/rdk/resource"
 )
 
 // The COSTWAY countertop ice maker (hardware/costway-ice/) only pours while
@@ -22,26 +21,6 @@ const (
 
 	defaultIceDwellSec = 5.0
 	maxIceDwellSec     = 30.0
-)
-
-// Every ice move is planned with the base held in
-// ice_station_base_joint_range_degs, the elbow up (J3 above -156°, see
-// elbowStraightJ3Degs) and every other joint within 179° of where the arm
-// stood when the stretch began, so the planner always takes the near turn of
-// a wrist joint (it otherwise picks a goal solution 360° away and unwinds the
-// wrist by 265°) and never flips the elbow down on the way between the tray
-// and the flap. On top of that, a planned move is refused before
-// anything moves when a joint turns further than these limits from the move's
-// start. The entry is the free move from wherever the arm is (home, or the
-// glass pickup in an order) to the station's first pose; the station limits
-// hold every move after it. Offline against Cappuccina's frame system the
-// entry turns the base at most 166° (from home) and other joints at most 139°;
-// the station moves turn the base at most 21° and other joints at most 116°
-// (J3 and J4 change ~98° between the level glass grip and the tilted flap
-// hook).
-var (
-	iceEntryTurnLimit   = jointTurnLimit{baseDegs: 180, jointDegs: 150}
-	iceStationTurnLimit = jointTurnLimit{baseDegs: 30, jointDegs: 135}
 )
 
 func iceLeverCollisions() []AllowedCollision {
@@ -67,27 +46,6 @@ var heldItemIceTrayCollisions = []AllowedCollision{
 	{Frame1: heldItemFrameName, Frame2: frameIceMaker},
 }
 
-// validateIceStation requires ice_station_base_joint_range_degs with
-// can_serve_iced, and checks it wherever it is set: on its own it registers
-// the ice actions for testing on the robot.
-func validateIceStation(cfg *Config, path string) error {
-	r := cfg.IceStationBaseJointRangeDegs
-	if r == nil {
-		if cfg.CanServeIced {
-			return resource.NewConfigValidationFieldRequiredError(path, "ice_station_base_joint_range_degs")
-		}
-		return nil
-	}
-	if r.MinDegs >= r.MaxDegs {
-		return fmt.Errorf("%s: ice_station_base_joint_range_degs.min_degs (%v) must be < max_degs (%v)", path, r.MinDegs, r.MaxDegs)
-	}
-	if r.MaxDegs-r.MinDegs >= 360 {
-		return fmt.Errorf("%s: ice_station_base_joint_range_degs must span less than 360° (got %v..%v): "+
-			"it is there to rule out the base angle a full turn away", path, r.MinDegs, r.MaxDegs)
-	}
-	return nil
-}
-
 func validateIceDwell(cfg *Config, path string) error {
 	if cfg.IceDwellSec < 0 || cfg.IceDwellSec > maxIceDwellSec {
 		return fmt.Errorf("%s: ice_dwell_sec must be between 0 and %v", path, maxIceDwellSec)
@@ -111,9 +69,6 @@ func (s *beanjaminCoffee) iceDwell(ctx context.Context) time.Duration {
 }
 
 func (s *beanjaminCoffee) requireIceStation(action string) error {
-	if s.cfg.IceStationBaseJointRangeDegs == nil {
-		return fmt.Errorf("%s requires ice_station_base_joint_range_degs", action)
-	}
 	if !s.scene().filterFrameLocked {
 		return fmt.Errorf("%s opens the claws at the ice maker: lock the portafilter into the machine and release it first (lock_portafilter, release_filter)", action)
 	}
@@ -143,14 +98,15 @@ func (s *beanjaminCoffee) requireIceClawsEmpty(action string) error {
 // The claws-switch poses each ice action moves through. An action resolves
 // all of its poses before it records or moves anything (newIceStation), so a
 // pose the switch fails to return stops it before the arm moves rather than
-// partway through the flap.
+// partway through the visit.
 var (
 	iceDepositPoses = []string{clawPoseIceDepositApproach, clawPoseIceDepositPlace}
 	iceFlapPoses    = []string{clawPoseIceLeverHover, clawPoseIceLeverEngage, clawPoseIceLeverPulled}
 )
 
 // dispenseIce takes the glass in the claws to the ice maker, fills it and
-// comes back out holding it at ice_deposit_approach.
+// comes back out holding it at ice_deposit_approach, in two sequences: the
+// glass set down on the tray, then the flap pulled and the glass taken back.
 func (s *beanjaminCoffee) dispenseIce(ctx, cancelCtx context.Context) error {
 	const action = "dispense_ice"
 	if err := s.requireIceGlassHeld(action); err != nil {
@@ -160,26 +116,14 @@ func (s *beanjaminCoffee) dispenseIce(ctx, cancelCtx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := st.enter(clawPoseIceDepositApproach); err != nil {
+	if err := s.inChunk(action+": set the glass down", st.setGlassDown); err != nil {
 		return err
 	}
-	return s.inChunk(action, func() error {
-		if err := st.placeGlass(); err != nil {
+	return s.inChunk(action+": pull the flap and take the glass back", func() error {
+		if err := st.pullFlapFromAfar(); err != nil {
 			return err
 		}
-		if err := s.closeGripper(ctx); err != nil {
-			return fmt.Errorf("%s: %w", action, err)
-		}
-		if err := st.move(Step{PoseName: clawPoseIceLeverHover}); err != nil {
-			return err
-		}
-		if err := st.pullFlap(); err != nil {
-			return err
-		}
-		if err := st.move(Step{PoseName: clawPoseIceDepositApproach}); err != nil {
-			return err
-		}
-		return st.regrabGlass()
+		return st.takeGlassBack()
 	})
 }
 
@@ -192,11 +136,8 @@ func (s *beanjaminCoffee) icePlaceGlass(ctx, cancelCtx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := st.enter(clawPoseIceDepositApproach); err != nil {
-		return err
-	}
 	return s.inChunk(action, func() error {
-		if err := st.placeGlass(); err != nil {
+		if err := st.setGlassDown(); err != nil {
 			return err
 		}
 		return s.closeGripper(ctx)
@@ -212,15 +153,7 @@ func (s *beanjaminCoffee) icePullFlap(ctx, cancelCtx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if s.gripper != nil {
-		if err := s.closeGripper(ctx); err != nil {
-			return fmt.Errorf("%s: %w", action, err)
-		}
-	}
-	if err := st.enter(clawPoseIceLeverHover); err != nil {
-		return err
-	}
-	return s.inChunk(action, st.pullFlap)
+	return s.inChunk(action, st.pullFlapFromAfar)
 }
 
 func (s *beanjaminCoffee) iceRegrabGlass(ctx, cancelCtx context.Context) error {
@@ -235,21 +168,16 @@ func (s *beanjaminCoffee) iceRegrabGlass(ctx, cancelCtx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := st.enter(clawPoseIceDepositApproach); err != nil {
-		return err
-	}
-	return s.inChunk(action, st.regrabGlass)
+	return s.inChunk(action, st.takeGlassBack)
 }
 
-// iceStation is one visit to the ice maker: its poses, resolved before
-// anything moves, and the moves after the entry, all planned against the same
-// joint window.
+// iceStation is one visit to the ice maker and its poses, resolved before
+// anything moves.
 type iceStation struct {
 	s              *beanjaminCoffee
 	ctx, cancelCtx context.Context
 	action         string
 	poses          map[string]*poseData
-	window         jointWindow
 }
 
 // newIceStation resolves every pose the action will move through from the
@@ -266,165 +194,61 @@ func (s *beanjaminCoffee) newIceStation(ctx, cancelCtx context.Context, action s
 	return st, nil
 }
 
-// enter makes the free move from wherever the arm stands to pose and centres
-// the station's joint window where that move ends. Finding the window needs
-// the arm's joints at the end of the entry, so the entry always runs on its
-// own. Called on its own (execute_action, serve_iced_coffee, an order on a
-// toggle-button machine) it is a chunk of its own. In an order on a machine
-// with separate brew buttons the ice actions run inside brewAndPrep's
-// "load cup and brew" chunk, where their own inChunk calls add nothing:
-// plannedArmJoints flushes that chunk before the entry and again after it.
-// The station's moves that follow are recorded in whichever chunk is open —
-// the action's own, or the order's, where they are planned together with
-// stageGlass and the brew wait before any of them runs.
-//
-// An entry that can't be planned from a wrist a full turn wound (J4 or J6
-// outside ±180°, e.g. ice_pull_flap run by hand from a wound home, which
-// needs J4 near 48° at ice_lever_hover but may only turn it within 179° of
-// 277°) fails with errWristWound rather than the planner's bare "rejected
-// solutions". An entry that plans from a wound wrist runs as before: the
-// station's poses work in either turn of J4.
-func (st *iceStation) enter(pose string) error {
-	s := st.s
-	start, err := s.plannedArmJoints(st.ctx)
-	if err != nil {
-		return fmt.Errorf("%s: %w", st.action, err)
-	}
-	entry := s.iceJointWindow(start, true)
-	if err := s.inChunk(st.action+" entry", func() error {
-		return st.moveIn(entry, iceEntryTurnLimit, Step{PoseName: pose})
-	}); err != nil {
-		return fmt.Errorf("%s: %w", st.action, explainWoundWrist(start, err))
-	}
-	at, err := s.plannedArmJoints(st.ctx)
-	if err != nil {
-		return fmt.Errorf("%s: %w", st.action, explainWoundWrist(start, err))
-	}
-	st.window = s.iceJointWindow(at, false)
-	return nil
-}
-
-// plannedArmJoints is where the arm will stand once the moves planned so far
-// have run.
-func (s *beanjaminCoffee) plannedArmJoints(ctx context.Context) ([]referenceframe.Input, error) {
-	inputs, err := s.expectedInputs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	joints := inputs[s.cfg.ArmName]
-	if len(joints) == 0 {
-		return nil, fmt.Errorf("no joint positions known for arm %q", s.cfg.ArmName)
-	}
-	return joints, nil
-}
-
-// iceJointWindow holds the base in the configured arc, the elbow up (J3 above
-// elbowStraightJ3Degs) and every other joint within 179° of start. The arc is
-// taken a whole number of turns round to wherever start's base is nearest it
-// (baseArcNear): the base can stand a full turn from the configured arc with
-// the arm in the same posture (the glass pickup can leave it at J1 261° rather
-// than -99°), and the station is then reached at J1 ~210° rather than -150°.
-// The entry's window also lets the base start outside the arc, since it comes
-// from elsewhere; J3 may always go as low as where it starts, so a start with
-// the elbow down is still inside the window.
-func (s *beanjaminCoffee) iceJointWindow(start []referenceframe.Input, entry bool) jointWindow {
-	base := *s.cfg.IceStationBaseJointRangeDegs
-	if len(start) > 0 {
-		at := radToDeg(start[0])
-		base = baseArcNear(base, at)
-		if entry {
-			base.MinDegs = min(base.MinDegs, at-1)
-			base.MaxDegs = max(base.MaxDegs, at+1)
-		}
-	}
-	w := jointWindow{0: base}
-	for j := 1; j < len(start); j++ {
-		at := radToDeg(start[j])
-		w[j] = JointLimitDegs{MinDegs: at - nearestTurnDegs, MaxDegs: at + nearestTurnDegs}
-	}
-	if elbow, ok := w[elbowJoint]; ok {
-		elbow.MinDegs = max(elbow.MinDegs, min(elbowStraightJ3Degs, radToDeg(start[elbowJoint])-1))
-		w[elbowJoint] = elbow
-	}
-	return w
-}
-
-const nearestTurnDegs = 179
-
-// baseArcNear returns arc shifted by the whole number of turns that brings it
-// nearest atDegs (containing it, when a shift does): the same base posture
-// a full turn away. The window is later clipped to the joint's limits, so a
-// shift past them only narrows it.
-func baseArcNear(arc JointLimitDegs, atDegs float64) JointLimitDegs {
-	dist := func(a JointLimitDegs) float64 {
-		switch {
-		case atDegs < a.MinDegs:
-			return a.MinDegs - atDegs
-		case atDegs > a.MaxDegs:
-			return atDegs - a.MaxDegs
-		}
-		return 0
-	}
-	best := arc
-	for _, turns := range []float64{-1, 1} {
-		shifted := JointLimitDegs{MinDegs: arc.MinDegs + 360*turns, MaxDegs: arc.MaxDegs + 360*turns}
-		if dist(shifted) < dist(best) {
-			best = shifted
-		}
-	}
-	return best
-}
-
-// The arm is stretched straight at J3 -156.6° (its upper arm runs 53.5 mm
-// out and 284.5 mm along to the elbow, the forearm 77.5 mm out and 342.5 mm
-// along to the wrist): J3 above that angle bends the elbow up, below it down,
-// and the arm can't get from one to the other without passing through the
-// stretch. The ice station's poses are all elbow-up (J3 -144° at
-// ice_lever_hover, -45° at ice_deposit_approach), but left to itself the free
-// move from the tray to the hover can end elbow-down (J3 -213°), from where
-// the straight moves onto the flap have no solution. elbowStraightJ3Degs is
-// that angle rounded towards the elbow-up side.
-const (
-	elbowJoint          = 2
-	elbowStraightJ3Degs = -156
-)
-
+// move records a straight or free move of the claws to one of the station's
+// resolved poses.
 func (st *iceStation) move(step Step) error {
-	return st.moveIn(st.window, iceStationTurnLimit, step)
-}
-
-func (st *iceStation) moveIn(w jointWindow, limit jointTurnLimit, step Step) error {
 	pd, ok := st.poses[step.PoseName]
 	if !ok {
 		return fmt.Errorf("%s: pose %q was not resolved before the visit", st.action, step.PoseName)
 	}
-	return st.s.iceMove(st.ctx, st.cancelCtx, w, limit, step, pd)
-}
-
-// iceMove records a straight or free move of the claws to the already
-// resolved pose pd, planned against the joint window w and held to limit.
-func (s *beanjaminCoffee) iceMove(ctx, cancelCtx context.Context, w jointWindow, limit jointTurnLimit, step Step, pd *poseData) error {
 	select {
-	case <-ctx.Done():
-		return fmt.Errorf("cancelled before %q: %w", step.PoseName, ctx.Err())
-	case <-cancelCtx.Done():
-		return fmt.Errorf("cancelled before %q: %w", step.PoseName, cancelCtx.Err())
+	case <-st.ctx.Done():
+		return fmt.Errorf("cancelled before %q: %w", step.PoseName, st.ctx.Err())
+	case <-st.cancelCtx.Done():
+		return fmt.Errorf("cancelled before %q: %w", step.PoseName, st.cancelCtx.Err())
 	default:
 	}
-	return s.addMotion(ctx, cancelCtx, step.PoseName, chunkOp{pause: step.Pause},
+	return st.s.addMotion(st.ctx, st.cancelCtx, step.PoseName, chunkOp{pause: step.Pause},
 		func(start referenceframe.FrameSystemInputs) (*motionRequest, error) {
-			m, err := s.rawMotion(step.PoseName, pd, step.LinearConstraint, step.OrientationToleranceDegs, step.AllowedCollisions, step.Speed, start)
+			m, err := st.s.rawMotion(step.PoseName, pd, step.LinearConstraint, step.OrientationToleranceDegs, step.AllowedCollisions, step.Speed, start)
 			if err != nil {
 				return nil, fmt.Errorf("move to %q failed: %w", step.PoseName, err)
 			}
-			fs, err := w.apply(m.req.FrameSystem, s.cfg.ArmName)
-			if err != nil {
-				return nil, fmt.Errorf("ice station joint window for %q: %w", step.PoseName, err)
-			}
-			m.req.FrameSystem = fs
-			m.turnLimit = &limit
 			return m, nil
 		})
+}
+
+// setGlassDown starts wherever the arm stands with the glass in the claws and
+// ends with the glass standing on the tray and the open claws backed out to
+// ice_deposit_approach.
+func (st *iceStation) setGlassDown() error {
+	if err := st.move(Step{PoseName: clawPoseIceDepositApproach}); err != nil {
+		return err
+	}
+	return st.placeGlass()
+}
+
+// pullFlapFromAfar starts wherever the claws stand empty and ends at
+// ice_lever_hover with the flap closed again.
+func (st *iceStation) pullFlapFromAfar() error {
+	if st.s.gripper != nil {
+		if err := st.s.closeGripper(st.ctx); err != nil {
+			return fmt.Errorf("%s: %w", st.action, err)
+		}
+	}
+	if err := st.move(Step{PoseName: clawPoseIceLeverHover}); err != nil {
+		return err
+	}
+	return st.pullFlap()
+}
+
+// takeGlassBack starts wherever the claws stand empty and ends at
+// ice_deposit_approach holding the glass.
+func (st *iceStation) takeGlassBack() error {
+	if err := st.move(Step{PoseName: clawPoseIceDepositApproach}); err != nil {
+		return err
+	}
+	return st.regrabGlass()
 }
 
 // placeGlass goes straight in from ice_deposit_approach, sets the glass down
@@ -449,7 +273,7 @@ func (st *iceStation) placeGlass() error {
 
 // pullFlap starts at ice_lever_hover with the claws closed: straight down
 // onto the flap's top edge, pull it open, hold it for the dwell, let it close
-// and rise back to the hover. Its poses were resolved before the entry, it is
+// and rise back to the hover. Its poses are resolved before the visit, it is
 // recorded allOrNothing (a failure while recording it drops all of it, and
 // nothing in it can make the chunk run what it has recorded so far), and its
 // chunk is planned whole before any of it runs, so only a fault (or a cancel,

@@ -107,13 +107,8 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 		}
 	}
 
-	// Like the hot water actions, the ice actions come with the config they
-	// need rather than with the drink that uses them, so they can be tried on
-	// the robot before can_serve_iced puts them in orders.
-	if s.cfg.IceStationBaseJointRangeDegs != nil {
-		for name, action := range s.iceActions() {
-			actions[name] = action
-		}
+	for name, action := range s.iceActions() {
+		actions[name] = action
 	}
 
 	if s.cfg.HasSeparateBrewButtons {
