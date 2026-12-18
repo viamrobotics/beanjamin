@@ -153,7 +153,7 @@ func (s *beanjaminCoffee) purge(ctx, cancelCtx context.Context) error {
 }
 
 func (s *beanjaminCoffee) runPurge(ctx context.Context) error {
-	cancelCtx, err := s.lease.claimAutomated("keepalive purge")
+	cancelCtx, err := s.claimArm("keepalive purge", true)
 	if err != nil {
 		return fmt.Errorf("keepalive: %w", err)
 	}
@@ -210,7 +210,7 @@ func (s *beanjaminCoffee) keepAliveLoop(w *keepAliveWindow) {
 		idle := st.now.Sub(st.lastActivity).Round(time.Second)
 		s.logger.Infof("keepalive: machine idle %s — purging the group head to hold brew temperature", idle)
 		err := s.runPurge(context.Background())
-		if errors.Is(err, errArmBusy) || errors.Is(err, errQueuePaused) || errors.Is(err, errServiceClosed) {
+		if errors.Is(err, errArmBusy) || errors.Is(err, errQueuePaused) || errors.Is(err, errClawsClamped) || errors.Is(err, errServiceClosed) {
 			s.logger.Debugf("keepalive: skipping this tick — %v", err)
 			continue
 		}

@@ -54,7 +54,7 @@ const queueArmPollInterval = 100 * time.Millisecond
 func (s *beanjaminCoffee) waitForArm() (context.Context, bool) {
 	logged := ""
 	for {
-		cancelCtx, err := s.lease.claimAutomated("order queue")
+		cancelCtx, err := s.claimArm("order queue", true)
 		if errors.Is(err, errServiceClosed) {
 			return nil, false
 		}
@@ -65,8 +65,11 @@ func (s *beanjaminCoffee) waitForArm() (context.Context, bool) {
 			return cancelCtx, true
 		}
 		reason := "busy"
-		if errors.Is(err, errQueuePaused) {
+		switch {
+		case errors.Is(err, errQueuePaused):
 			reason = "paused"
+		case errors.Is(err, errClawsClamped):
+			reason = "clamped"
 		}
 		if reason != logged {
 			if reason == "paused" {

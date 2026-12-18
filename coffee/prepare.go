@@ -259,6 +259,9 @@ func (s *beanjaminCoffee) strandedState() []string {
 	if sc.filterFrameLocked {
 		stranded = append(stranded, "filter frame locked")
 	}
+	if sc.clawsClamped {
+		stranded = append(stranded, "claws closed on the locked portafilter")
+	}
 	if sc.heldItemAttached {
 		stranded = append(stranded, "item in gripper")
 	}
