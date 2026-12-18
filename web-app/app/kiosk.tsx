@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -28,6 +28,8 @@ const FaceRegister = dynamic(
 );
 import { OrderConfirmation } from "./order/order-confirmation";
 import { Profile } from "./order/profile";
+import { NotMe } from "./order/not-me";
+import { dismiss, noDismissals, observe } from "./order/dismissals";
 import { ReportIssue } from "./order/report-issue";
 import { Refills } from "./order/refills";
 import { OrderTracker } from "./order/order-tracker";
@@ -39,6 +41,8 @@ import {
   getUsualOrders,
   type UsualOrder,
   identifyCustomer,
+  reportMisidentification,
+  resolveMisidentification,
   getQueue,
   type Fulfillment,
 } from "./lib/viamClient";
@@ -63,7 +67,8 @@ type Step =
   | "confirmation"
   | "profile"
   | "report"
-  | "refills";
+  | "refills"
+  | "not-me";
 
 type TrackerMode = "hidden" | "auto" | "manual";
 
@@ -145,6 +150,11 @@ export function Kiosk() {
   const [misspelled, setMisspelled] = useState("");
   const [loading, setLoading] = useState(false);
   const [welcomeBack, setWelcomeBack] = useState<string | null>(null);
+  const [welcomeConfidence, setWelcomeConfidence] = useState<
+    number | undefined
+  >();
+  const dismissalsRef = useRef(noDismissals());
+  const reportIdRef = useRef<string | null>(null);
   const [faceStepEmail, setFaceStepEmail] = useState<string | null>(null);
   const [usuals, setUsuals] = useState<Usual[]>([]);
   const orderableUsuals = usuals.filter(
@@ -242,13 +252,23 @@ export function Kiosk() {
         try {
           const id = await identifyCustomer(viamConn);
           if (cancelled) return;
-          if (id.identified && id.name) {
+          const o = observe(
+            dismissalsRef.current,
+            id,
+            Date.now(),
+            missesToClear,
+          );
+          dismissalsRef.current = o.dismissals;
+          if (o.suppressed) {
+            // Someone said "Not me" to this match and is still here.
+          } else if (id.identified && id.name) {
             misses = 0;
             if (greeted !== id.name) {
               greeted = id.name;
               setName(id.name);
               setEmail(id.email ?? "");
               setWelcomeBack(id.name);
+              setWelcomeConfidence(id.confidence);
               setUsuals([]);
               console.log("[app] welcome back:", id.name);
               const who = id.name;
@@ -267,6 +287,7 @@ export function Kiosk() {
             setName(prefillName);
             setEmail(prefillEmail);
             setWelcomeBack(null);
+            setWelcomeConfidence(undefined);
             setUsuals([]);
           }
         } catch (err) {
@@ -428,8 +449,53 @@ export function Kiosk() {
     setName(prefillName);
     setEmail(prefillEmail);
     setWelcomeBack(null);
+    setWelcomeConfidence(undefined);
     setFaceStepEmail(null);
     setUsuals([]);
+  }
+
+  // The welcome card (or the profile page) greeted the wrong person and they
+  // said "Not me": record it, stop greeting that match while they stay, and
+  // forget the greeting. The step is the caller's to choose.
+  function handleNotMe() {
+    const matched = email.trim();
+    if (viamConn && matched) {
+      reportMisidentification(viamConn, matched, welcomeConfidence)
+        .then((r) => {
+          reportIdRef.current = r.id;
+        })
+        .catch((err) =>
+          console.log("[app] misidentification report skipped:", err),
+        );
+    }
+    if (matched) {
+      dismissalsRef.current = dismiss(dismissalsRef.current, matched, Date.now());
+    }
+    setName(prefillName);
+    setEmail(prefillEmail);
+    setWelcomeBack(null);
+    setWelcomeConfidence(undefined);
+    setFaceStepEmail(null);
+    setUsuals([]);
+  }
+
+  // Someone who said "Not me" has told us who they really are.
+  function confirmActualEmail(actual: string) {
+    const id = reportIdRef.current;
+    if (!id || !viamConn) return;
+    reportIdRef.current = null;
+    resolveMisidentification(viamConn, id, actual).catch((err) =>
+      console.log("[app] misidentification resolve skipped:", err),
+    );
+  }
+
+  function startOrder() {
+    setSelectedDrink(null);
+    setSelectedBeans(REGULAR_BEANS);
+    setFulfillment("pickup");
+    setMilk("");
+    setSpice("");
+    setStep("drink");
   }
 
   function leaveReport() {
@@ -446,6 +512,7 @@ export function Kiosk() {
     setMilk("");
     setSpice("");
     setWelcomeBack(null);
+    setWelcomeConfidence(undefined);
     setFaceStepEmail(null);
     setUsuals([]);
     setAppError(null);
@@ -496,6 +563,16 @@ export function Kiosk() {
           viamConn={viamConn}
           connected={connected}
           onBack={leaveReport}
+        />
+      );
+    }
+
+    if (step === "not-me") {
+      return (
+        <NotMe
+          onTeach={() => setStep("profile")}
+          onJustOrder={startOrder}
+          onBack={() => setStep("welcome")}
         />
       );
     }
@@ -737,6 +814,18 @@ export function Kiosk() {
                 ][Math.floor(Math.random() * 5)]
               }
             </p>
+            {!prefillEmail.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleNotMe();
+                  setStep("not-me");
+                }}
+                className="mt-3 text-sm text-neutral-500 underline underline-offset-4 hover:text-neutral-900 transition-colors"
+              >
+                Not {welcomeBack}?
+              </button>
+            )}
           </div>
         )}
 
@@ -779,14 +868,7 @@ export function Kiosk() {
         )}
 
         <button
-          onClick={() => {
-            setSelectedDrink(null);
-            setSelectedBeans(REGULAR_BEANS);
-            setFulfillment("pickup");
-            setMilk("");
-            setSpice("");
-            setStep("drink");
-          }}
+          onClick={startOrder}
           disabled={!connected}
           className="anim-in-hero press px-12 sm:px-20 py-4 text-lg font-medium whitespace-nowrap bg-neutral-900 text-white rounded-full transition-colors hover:bg-neutral-800 disabled:bg-neutral-300 disabled:cursor-not-allowed disabled:hover:bg-neutral-300"
           style={{ animationDelay: welcomeBack ? "1400ms" : "1200ms" }}

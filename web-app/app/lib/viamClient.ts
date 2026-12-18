@@ -809,6 +809,36 @@ export async function identifyCustomer(
 }
 
 /**
+ * Records that the kiosk greeted someone as `matchedEmail` and they said
+ * "Not me". The detector saves a frame and a record, returning its id.
+ */
+export async function reportMisidentification(
+  conn: ViamConnection,
+  matchedEmail: string,
+  confidence: number | undefined,
+): Promise<{ id: string }> {
+  if (isDevMode()) return { id: "dev" };
+  return doCommand(conn, CUSTOMER_DETECTOR_SERVICE_NAME, {
+    report_misidentification: {
+      matched_email: matchedEmail,
+      confidence: confidence ?? 0,
+    },
+  });
+}
+
+/** Adds who the person really was to a recorded false match. */
+export async function resolveMisidentification(
+  conn: ViamConnection,
+  id: string,
+  actualEmail: string,
+): Promise<{ id: string; actual_email: string }> {
+  if (isDevMode()) return { id, actual_email: actualEmail };
+  return doCommand(conn, CUSTOMER_DETECTOR_SERVICE_NAME, {
+    resolve_misidentification: { id, actual_email: actualEmail },
+  });
+}
+
+/**
  * One order a customer places often: its drink, beans and fulfillment together.
  * drink may be a legacy decaf id (see splitDrink); beans is absent from older
  * modules.
