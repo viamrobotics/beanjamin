@@ -1,6 +1,7 @@
 package coffee
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -33,8 +34,8 @@ func TestGrindAndIceDurations(t *testing.T) {
 	if got := def.grindDurationSec(); got != defaultGrindTimeSec {
 		t.Errorf("default grindDurationSec = %v, want %v", got, defaultGrindTimeSec)
 	}
-	if got := def.iceDispenseSec(); got != defaultIceDispenseSec {
-		t.Errorf("default iceDispenseSec = %v, want %v", got, defaultIceDispenseSec)
+	if got := def.iceDwell(context.Background()); got != secondsToDuration(defaultIceDwellSec) {
+		t.Errorf("default iceDwell = %v, want %vs", got, defaultIceDwellSec)
 	}
 	if got := def.milkPourDwell(); got != time.Duration(defaultMilkPourSec*float64(time.Second)) {
 		t.Errorf("default milkPourDwell = %v, want %vs", got, defaultMilkPourSec)
@@ -50,15 +51,18 @@ func TestGrindAndIceDurations(t *testing.T) {
 		t.Errorf("default pour acceleration = %v, want 0 (arm default)", got)
 	}
 
-	set := &beanjaminCoffee{cfg: &Config{GrindTimeSec: 3, IceDispenseSec: 9, MilkPourSec: 6.5, PourVelDegsPerSec: 42, PourAccDegsPerSec2: 300, ButtonPressHoldSec: 1.25}}
+	set := &beanjaminCoffee{cfg: &Config{GrindTimeSec: 3, IceDwellSec: 9, MilkPourSec: 6.5, PourVelDegsPerSec: 42, PourAccDegsPerSec2: 300, ButtonPressHoldSec: 1.25}}
 	if got := set.grindDurationSec(); got != 3 {
 		t.Errorf("configured grindDurationSec = %v, want 3", got)
 	}
 	if got := set.buttonPressHold(); got != 1250*time.Millisecond {
 		t.Errorf("configured buttonPressHold = %v, want 1.25s", got)
 	}
-	if got := set.iceDispenseSec(); got != 9 {
-		t.Errorf("configured iceDispenseSec = %v, want 9", got)
+	if got := set.iceDwell(context.Background()); got != 9*time.Second {
+		t.Errorf("configured iceDwell = %v, want 9s", got)
+	}
+	if got := set.iceDwell(withIceDwell(context.Background(), 1500*time.Millisecond)); got != 1500*time.Millisecond {
+		t.Errorf("iceDwell with a per-call override = %v, want 1.5s", got)
 	}
 	if got := set.milkPourDwell(); got != 6500*time.Millisecond {
 		t.Errorf("configured milkPourDwell = %v, want 6.5s", got)

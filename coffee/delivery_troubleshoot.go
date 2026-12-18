@@ -16,7 +16,7 @@ func (s *beanjaminCoffee) detectDeliverySlotCommand(ctx context.Context) (map[st
 	if err := s.requireDeliverySlots(); err != nil {
 		return nil, err
 	}
-	cancelCtx, err := s.lease.claimManual("detect_delivery_slot")
+	cancelCtx, err := s.claimArm("detect_delivery_slot", false)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (s *beanjaminCoffee) placeInDeliveryCartCommand(ctx context.Context, arg an
 	if s.gripper == nil {
 		return nil, fmt.Errorf("place_in_delivery_cart: no gripper configured")
 	}
-	cancelCtx, err := s.lease.claimManual("place_in_delivery_cart")
+	cancelCtx, err := s.claimArm("place_in_delivery_cart", false)
 	if err != nil {
 		return nil, err
 	}

@@ -321,10 +321,11 @@ func (sc *sceneState) lockFilter(at placement) (spatialmath.Pose, int, error) {
 }
 
 func (s *beanjaminCoffee) resetFrameSystem(ctx context.Context) error {
-	return s.rebuildScene(ctx, s.scene().doorOpenDegs, s.scene().hotWaterOpenDegs)
+	sc := s.scene()
+	return s.rebuildScene(ctx, sc.doorOpenDegs, sc.hotWaterOpenDegs, sc.iceFlapOpen)
 }
 
-func (s *beanjaminCoffee) rebuildScene(ctx context.Context, doorOpenDegs, hotWaterOpenDegs float64) error {
+func (s *beanjaminCoffee) rebuildScene(ctx context.Context, doorOpenDegs, hotWaterOpenDegs float64, iceFlapOpen bool) error {
 	logger := s.activeOrderLogger()
 	fs, err := framesystem.NewFromService(ctx, s.fsSvc, nil)
 	if err != nil {
@@ -353,7 +354,7 @@ func (s *beanjaminCoffee) rebuildScene(ctx context.Context, doorOpenDegs, hotWat
 		}
 		logger.Infof("frame system rebuilt with the hot water lever held open at %.1f°", hotWaterOpenDegs)
 	}
-	s.publishScene(&sceneState{fs: fs, inputs: s.scene().inputs, doorOpenDegs: doorOpenDegs, hotWaterOpenDegs: hotWaterOpenDegs})
+	s.publishScene(&sceneState{fs: fs, inputs: s.scene().inputs, doorOpenDegs: doorOpenDegs, hotWaterOpenDegs: hotWaterOpenDegs, iceFlapOpen: iceFlapOpen})
 	return nil
 }
 

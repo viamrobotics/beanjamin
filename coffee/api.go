@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"go.viam.com/rdk/module/trace"
-
-	"beanjamin/coffee/icevision"
 )
 
 func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
@@ -70,13 +68,9 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 		"accept_delivery":         s.deliveryAccepting(),
 		"mug_drinks_available":    s.cfg.CanServeMugDrinks,
 		"hot_chocolate_available": s.cfg.CanServeHotChocolate,
+		"iced_available":          s.cfg.CanServeIced,
 		// Whether report_issue is wired to a sensor, for the kiosk to offer it.
 		"issue_reports_available": s.issueSink != nil,
-	}
-	if s.cfg.CanServeIced {
-		ok, reason := s.iceAvailability()
-		resp["iced_available"] = ok
-		resp["iced_unavailable_reason"] = reason
 	}
 	if s.cfg.CanServeIcedLatte {
 		milkOptions := make([]any, len(s.cfg.MilkOptions))
@@ -122,6 +116,25 @@ func parseOptionalBool(cmd map[string]any, key string) (bool, error) {
 	return b, nil
 }
 
+func parseActionOptions(cmd map[string]any) (actionOptions, error) {
+	var opts actionOptions
+	var err error
+	if opts.withGlass, err = parseOptionalBool(cmd, "with_glass"); err != nil {
+		return opts, err
+	}
+	if opts.planOnly, err = parseOptionalBool(cmd, "plan_only"); err != nil {
+		return opts, err
+	}
+	if v, ok := cmd["ice_dwell_sec"]; ok {
+		sec, isNum := v.(float64)
+		if !isNum || sec <= 0 {
+			return opts, fmt.Errorf("ice_dwell_sec must be a positive number of seconds, got %v", v)
+		}
+		opts.iceDwell = secondsToDuration(sec)
+	}
+	return opts, nil
+}
+
 type commandDef struct {
 	key      string
 	needsStr bool
@@ -150,18 +163,11 @@ var coffeeCommands = []commandDef{
 			return "execute_action[" + cmd["execute_action"].(string) + "]"
 		},
 		run: func(s *beanjaminCoffee, ctx context.Context, cmd map[string]any) (map[string]any, error) {
-			withGlass, err := parseOptionalBool(cmd, "with_glass")
+			opts, err := parseActionOptions(cmd)
 			if err != nil {
 				return nil, err
 			}
-			annotate, err := parseOptionalBool(cmd, "annotate")
-			if err != nil {
-				return nil, err
-			}
-			if annotate {
-				ctx = icevision.WithFrameSaving(ctx)
-			}
-			return s.executeAction(ctx, cmd["execute_action"].(string), withGlass)
+			return s.executeAction(ctx, cmd["execute_action"].(string), opts)
 		}},
 	{key: "cancel", run: func(s *beanjaminCoffee, ctx context.Context, _ map[string]any) (map[string]any, error) {
 		return s.cancel(ctx)
@@ -264,7 +270,7 @@ func (s *beanjaminCoffee) handleOpenGripper(ctx context.Context) (map[string]any
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	cancelCtx, err := s.lease.claimManual("open_gripper")
+	cancelCtx, err := s.claimArm("open_gripper", false)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +286,7 @@ func (s *beanjaminCoffee) handleCloseGripper(ctx context.Context) (map[string]an
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	cancelCtx, err := s.lease.claimManual("close_gripper")
+	cancelCtx, err := s.claimArm("close_gripper", false)
 	if err != nil {
 		return nil, err
 	}

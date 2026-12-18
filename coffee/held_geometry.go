@@ -201,11 +201,9 @@ func containerYaw(grabRel *RelativePose) float64 {
 }
 
 var withGlassActions = map[string]bool{
-	"move_to_ice_dispense": true,
-	"dispense_ice":         true,
-	"stage_glass":          true,
-	"pulse_ice_pin":        true,
-	"check_ice_level":      true,
+	"ice_place_glass": true,
+	"dispense_ice":    true,
+	"stage_glass":     true,
 }
 
 func checkWithGlassAllowed(name string) error {
@@ -221,6 +219,13 @@ func checkWithGlassAllowed(name string) error {
 }
 
 func (s *beanjaminCoffee) swapFilterForGlass(ctx context.Context) (func(), error) {
+	if s.scene().stagedGlassPlaced {
+		// The held stand-in and the staged glass would both be geometries named
+		// "glass", and every plan would fail on the duplicate name.
+		return nil, fmt.Errorf("with_glass: a glass is already modeled standing where the claws set it down " +
+			"(on the ice maker's tray or the staging spot), and a second glass can't be modeled in the claws as well: " +
+			"pick the staged one back up (ice_regrab_glass, or grab_staged_glass at the staging spot) or clear the scene (reset_world)")
+	}
 	restoreFilter, err := s.dropFilter()
 	if err != nil {
 		return nil, fmt.Errorf("with_glass: %w", err)

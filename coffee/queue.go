@@ -54,7 +54,7 @@ const queueArmPollInterval = 100 * time.Millisecond
 func (s *beanjaminCoffee) waitForArm() (context.Context, bool) {
 	logged := ""
 	for {
-		cancelCtx, err := s.lease.claimAutomated("order queue")
+		cancelCtx, err := s.claimArm("order queue", true)
 		if errors.Is(err, errServiceClosed) {
 			return nil, false
 		}
@@ -65,8 +65,11 @@ func (s *beanjaminCoffee) waitForArm() (context.Context, bool) {
 			return cancelCtx, true
 		}
 		reason := "busy"
-		if errors.Is(err, errQueuePaused) {
+		switch {
+		case errors.Is(err, errQueuePaused):
 			reason = "paused"
+		case errors.Is(err, errIceFlapHeld):
+			reason = "ice flap"
 		}
 		if reason != logged {
 			if reason == "paused" {
@@ -133,12 +136,6 @@ func (s *beanjaminCoffee) executeQueuedOrder(ctx, cancelCtx context.Context, ord
 	waitTime := time.Since(order.EnqueuedAt).Round(time.Second)
 	logger.Infof("starting order for %s (%s) — waited %s in queue",
 		order.CustomerName, order.Drink, waitTime)
-
-	if err := s.requireIce(ctx, order.Drink); err != nil {
-		logger.Errorf("order for %s refused before starting: %v", order.CustomerName, err)
-		s.delivery.failIfMaking(order.ID, err.Error())
-		return err
-	}
 
 	if order.Greeting != "" {
 		if err := s.speaker.Say(ctx, order.Greeting); err != nil {

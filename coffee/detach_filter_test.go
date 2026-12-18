@@ -1,6 +1,7 @@
 package coffee
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -160,18 +161,18 @@ func TestDropFilterLeavesLockedFilterAlone(t *testing.T) {
 }
 
 func TestWithGlassAllowlist(t *testing.T) {
-	for _, name := range []string{"move_to_ice_dispense", "dispense_ice", "stage_glass", "pulse_ice_pin", "check_ice_level"} {
+	for _, name := range []string{"ice_place_glass", "dispense_ice", "stage_glass"} {
 		if err := checkWithGlassAllowed(name); err != nil {
 			t.Errorf("checkWithGlassAllowed(%q) = %v, want allowed", name, err)
 		}
 	}
-	for _, name := range []string{"fetch_glass", "grab_staged_glass", "grab_brewed_cup", "fetch_milk", "grind_coffee", "lock_portafilter", "serve_iced_coffee"} {
+	for _, name := range []string{"fetch_glass", "grab_staged_glass", "grab_brewed_cup", "fetch_milk", "grind_coffee", "lock_portafilter", "serve_iced_coffee", "ice_pull_flap", "ice_regrab_glass"} {
 		err := checkWithGlassAllowed(name)
 		if err == nil {
 			t.Errorf("checkWithGlassAllowed(%q) = nil, want refused", name)
 			continue
 		}
-		if !strings.Contains(err.Error(), "move_to_ice_dispense") {
+		if !strings.Contains(err.Error(), "ice_place_glass") {
 			t.Errorf("refusal for %q does not name the permitted actions: %v", name, err)
 		}
 	}
@@ -184,5 +185,21 @@ func TestWithGlassAllowlistNamesRealActions(t *testing.T) {
 		if _, ok := actions[name]; !ok {
 			t.Errorf("withGlassActions names %q, which is not a registered action", name)
 		}
+	}
+}
+
+func TestWithGlassRefusesWhileAGlassIsStaged(t *testing.T) {
+	s := glassSwapService(t)
+	s.scene().stagedGlassPlaced = true
+	restore, err := s.swapFilterForGlass(context.Background())
+	if err == nil {
+		restore()
+		t.Fatal("with_glass modeled a second glass while one stands staged")
+	}
+	if !strings.Contains(err.Error(), "ice_regrab_glass") {
+		t.Errorf("err = %v, want it to point at ice_regrab_glass", err)
+	}
+	if s.scene().heldItemAttached || s.scene().fs.Frame(componentFilter) == nil {
+		t.Error("the refusal changed the scene")
 	}
 }

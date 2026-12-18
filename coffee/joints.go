@@ -59,3 +59,17 @@ func applyJointLimits(logger logging.Logger, fs *referenceframe.FrameSystem, ove
 	}
 	return nil
 }
+
+func radToDeg(r float64) float64 { return r * 180 / math.Pi }
+
+// jointTurns is how far each joint gets from start anywhere along positions,
+// in degrees.
+func jointTurns(start []referenceframe.Input, positions [][]referenceframe.Input) []float64 {
+	turns := make([]float64, len(start))
+	for _, p := range positions {
+		for j := range min(len(p), len(start)) {
+			turns[j] = max(turns[j], math.Abs(radToDeg(p[j]-start[j])))
+		}
+	}
+	return turns
+}

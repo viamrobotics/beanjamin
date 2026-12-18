@@ -280,5 +280,8 @@ func (s *beanjaminCoffee) strandedState() []string {
 	if sc.hotWaterOpenDegs != 0 {
 		stranded = append(stranded, fmt.Sprintf("hot water lever open %.0f°", sc.hotWaterOpenDegs))
 	}
+	if sc.iceFlapOpen {
+		stranded = append(stranded, "ice flap held open")
+	}
 	return stranded
 }
