@@ -662,7 +662,7 @@ Returns `{"reported": true, "order_id": "…", "severity": "medium"}`. Each repo
 
 The command takes no options — the window is a rolling 24 hours ending now, and timestamps render in the host's timezone. Returns `{"sent": true, "orders": N}`.
 
-**`diagnostic_scan`** - Run one diagnostic scan now, outside the keep-alive window, and return its reading (the same one pushed to the diagnostics sensor). Takes the arm like a troubleshooting command (refused while something else holds it, allowed while paused); an order that arrives meanwhile still stops it. Requires `diagnostic_scan`.
+**`diagnostic_scan`** - Run one diagnostic scan now, outside the keep-alive window, and return its reading. Like the purge, it announces itself and waits 5 seconds before moving (the same one pushed to the diagnostics sensor). Takes the arm like a troubleshooting command (refused while something else holds it, allowed while paused); an order that arrives meanwhile still stops it. Requires `diagnostic_scan`.
 
 ```json
 {"diagnostic_scan": true}

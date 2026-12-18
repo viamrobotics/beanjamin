@@ -391,8 +391,20 @@ func (s *beanjaminCoffee) runDiagnosticScanCommand(ctx context.Context) (map[str
 	defer s.lease.release()
 	defer s.startDirectRun(ctx, cancelCtx, "diagnostic scan")()
 	defer s.setStep("")
+	if err := s.speaker.SayAlways(ctx, diagnosticScanAnnouncement); err != nil {
+		s.logger.Warnf("diagnostic scan: announcement failed: %v", err)
+	}
+	select {
+	case <-time.After(keepAlivePurgeWarningDelay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-cancelCtx.Done():
+		return nil, errors.New("diagnostic scan: cancelled during the warning")
+	}
 	return s.diagnosticScan(ctx, cancelCtx, "manual"), nil
 }
+
+const diagnosticScanAnnouncement = "Heads up — I'm about to move to look around the station. Please stand clear."
 
 const scanFrameJPEGQuality = 90
 
