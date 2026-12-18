@@ -3,6 +3,9 @@ package coffee
 import (
 	"context"
 	"fmt"
+
+	"github.com/golang/geo/r3"
+	"go.viam.com/rdk/spatialmath"
 )
 
 const stagedMugFrameName = "staged-mug"
@@ -90,11 +93,25 @@ func (s *beanjaminCoffee) regrabMugAt(ctx, cancelCtx context.Context, st mugStat
 	return nil
 }
 
+// mugArrivalLiftMm is how far above a station's approach the held mug arrives,
+// so it comes down onto the station on the way in instead of bumping into it.
+const mugArrivalLiftMm = 5.0
+
 func (s *beanjaminCoffee) carryMugTo(ctx, cancelCtx context.Context, st mugStation) error {
 	label := "carry_mug_to_" + st.name
-	approachStep := Step{PoseName: st.approach, PoseSwitch: s.clawsSw}
-	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
+	approach, err := s.fetchPose(ctx, s.clawsSw, st.approach)
+	if err != nil {
 		return fmt.Errorf("%s: %w", label, err)
+	}
+	moveCtx, done := mergedCancelContext(ctx, cancelCtx)
+	defer done()
+	above := &poseData{
+		pose:          spatialmath.NewPose(approach.pose.Point().Add(r3.Vector{Z: mugArrivalLiftMm}), approach.pose.Orientation()),
+		refFrame:      approach.refFrame,
+		componentName: approach.componentName,
+	}
+	if err := s.moveToRawPose(moveCtx, above, nil, nil, speedArmDefault); err != nil {
+		return fmt.Errorf("%s: above %s: %w", label, st.approach, err)
 	}
 	readyStep := Step{PoseName: st.ready, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
 		AllowedCollisions: s.scene().heldItemSurfaceCollisions(st.surface)}
