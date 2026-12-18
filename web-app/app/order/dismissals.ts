@@ -1,15 +1,17 @@
 // Who the kiosk has been told "Not me" about. A customer greeted by the wrong
 // name dismisses that match; the kiosk then stops greeting that email while the
-// same person stays at the camera. Seeing no known face for `missesToClear`
+// same person stays at the camera. Seeing no face at all for `missesToClear`
 // ticks in a row means they left, which clears every dismissal; so does
-// DISMISS_TTL_MS passing, in case the camera never sees a gap.
+// DISMISS_TTL_MS passing, in case the camera never sees a gap. A face that
+// matches nobody is not an absence: a false match is usually near the
+// threshold, so the person who dismissed it drifts above and below it.
 
 export const DISMISS_TTL_MS = 120_000;
 
 export interface Dismissals {
   /** When each dismissed email was dismissed, in ms. */
   readonly at: ReadonlyMap<string, number>;
-  /** Consecutive identify ticks that saw no known face. */
+  /** Consecutive identify ticks that saw no face at all. */
   readonly absentTicks: number;
 }
 
@@ -30,14 +32,17 @@ export function dismiss(d: Dismissals, email: string, now: number): Dismissals {
  */
 export function observe(
   d: Dismissals,
-  seen: { identified: boolean; email?: string },
+  seen: { identified: boolean; email?: string; num_detections?: number },
   now: number,
   missesToClear: number,
 ): { dismissals: Dismissals; suppressed: boolean } {
   const at = new Map(
     [...d.at].filter(([, when]) => now - when < DISMISS_TTL_MS),
   );
-  if (!seen.identified) {
+  // A reply without a face count (dev mode, an older module) can't tell an
+  // empty camera from an unknown face, so it counts as empty.
+  const faceSeen = seen.identified || (seen.num_detections ?? 0) > 0;
+  if (!faceSeen) {
     const absentTicks = d.absentTicks + 1;
     if (absentTicks >= missesToClear) {
       return { dismissals: noDismissals(), suppressed: false };
@@ -46,6 +51,6 @@ export function observe(
   }
   return {
     dismissals: { at, absentTicks: 0 },
-    suppressed: !!seen.email && at.has(seen.email),
+    suppressed: seen.identified && !!seen.email && at.has(seen.email),
   };
 }

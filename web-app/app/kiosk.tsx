@@ -155,6 +155,9 @@ export function Kiosk() {
   >();
   const dismissalsRef = useRef(noDismissals());
   const reportIdRef = useRef<string | null>(null);
+  // Bumped whenever a "Not me" visit ends, so a report reply that arrives late
+  // isn't kept for whoever comes next.
+  const reportVisitRef = useRef(0);
   const [faceStepEmail, setFaceStepEmail] = useState<string | null>(null);
   const [usuals, setUsuals] = useState<Usual[]>([]);
   const orderableUsuals = usuals.filter(
@@ -445,6 +448,7 @@ export function Kiosk() {
   }
 
   function leaveProfile() {
+    forgetReport();
     setStep("welcome");
     setName(prefillName);
     setEmail(prefillEmail);
@@ -460,9 +464,10 @@ export function Kiosk() {
   function handleNotMe() {
     const matched = email.trim();
     if (viamConn && matched) {
+      const visit = reportVisitRef.current;
       reportMisidentification(viamConn, matched, welcomeConfidence)
         .then((r) => {
-          reportIdRef.current = r.id;
+          if (reportVisitRef.current === visit) reportIdRef.current = r.id;
         })
         .catch((err) =>
           console.log("[app] misidentification report skipped:", err),
@@ -477,6 +482,12 @@ export function Kiosk() {
     setWelcomeConfidence(undefined);
     setFaceStepEmail(null);
     setUsuals([]);
+  }
+
+  // The visit that said "Not me" is over, so no later email belongs to it.
+  function forgetReport() {
+    reportVisitRef.current += 1;
+    reportIdRef.current = null;
   }
 
   // Someone who said "Not me" has told us who they really are.
@@ -503,6 +514,7 @@ export function Kiosk() {
   }
 
   function handleConfirmationDismiss() {
+    forgetReport();
     setStep("welcome");
     setName(prefillName);
     setEmail(prefillEmail);
@@ -572,7 +584,10 @@ export function Kiosk() {
         <NotMe
           onTeach={() => setStep("profile")}
           onJustOrder={startOrder}
-          onBack={() => setStep("welcome")}
+          onBack={() => {
+            forgetReport();
+            setStep("welcome");
+          }}
         />
       );
     }
@@ -680,7 +695,10 @@ export function Kiosk() {
         {!prefillEmail.trim() && (
           <button
             type="button"
-            onClick={() => setStep("profile")}
+            onClick={() => {
+              forgetReport();
+              setStep("profile");
+            }}
             disabled={!connected}
             aria-label="Edit my profile"
             title="Edit my profile"

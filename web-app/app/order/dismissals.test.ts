@@ -4,7 +4,8 @@ import { DISMISS_TTL_MS, dismiss, noDismissals, observe } from "./dismissals";
 
 const JACK = { identified: true, email: "jack@x.com" };
 const ANN = { identified: true, email: "ann@x.com" };
-const NOBODY = { identified: false };
+const NOBODY = { identified: false, num_detections: 0 };
+const STRANGER = { identified: false, num_detections: 1 };
 
 test("a dismissed email is suppressed while it keeps matching", () => {
   let d = dismiss(noDismissals(), "jack@x.com", 0);
@@ -48,4 +49,17 @@ test("dismiss and observe do not mutate their input", () => {
   observe(d, NOBODY, 1000, 1);
   assert.equal(d.at.size, 1);
   assert.equal(d.absentTicks, 0);
+});
+
+test("a face that matches nobody is not an absence", () => {
+  let d = dismiss(noDismissals(), "jack@x.com", 0);
+  for (let i = 1; i <= 5; i++) d = observe(d, STRANGER, i * 1000, 2).dismissals;
+  assert.equal(observe(d, JACK, 6000, 2).suppressed, true);
+});
+
+test("a reply without a face count counts as an absence", () => {
+  let d = dismiss(noDismissals(), "jack@x.com", 0);
+  for (let i = 1; i <= 2; i++)
+    d = observe(d, { identified: false }, i * 1000, 2).dismissals;
+  assert.equal(observe(d, JACK, 3000, 2).suppressed, false);
 });
