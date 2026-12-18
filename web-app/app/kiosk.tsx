@@ -585,6 +585,8 @@ export function Kiosk() {
           recognizedName={welcomeBack}
           recognizedEmail={email}
           onBack={leaveProfile}
+          onNotMe={handleNotMe}
+          onEmailConfirmed={confirmActualEmail}
         />
       );
     }
