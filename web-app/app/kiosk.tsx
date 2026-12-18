@@ -30,6 +30,7 @@ import { OrderConfirmation } from "./order/order-confirmation";
 import { Profile } from "./order/profile";
 import { NotMe } from "./order/not-me";
 import { dismiss, noDismissals, observe } from "./order/dismissals";
+import { nextGreeting, type Greeting } from "./order/greeting";
 import { ReportIssue } from "./order/report-issue";
 import { Refills } from "./order/refills";
 import { OrderTracker } from "./order/order-tracker";
@@ -76,7 +77,7 @@ const TRACKER_PANEL_WIDTH = "w-[min(560px,45vw)]";
 
 const DEFAULT_IDENTIFY_INTERVAL_MS = 1000;
 const MIN_IDENTIFY_INTERVAL_MS = 250;
-const DEFAULT_CLEAR_AFTER_SEC = 2;
+const DEFAULT_CLEAR_AFTER_SEC = 10;
 
 const LOST_CONNECTION_MSG =
   "Lost connection to the machine. Please wait for it to reconnect and try again.";
@@ -248,45 +249,38 @@ export function Kiosk() {
     if (step !== "welcome" || !connected || !viamConn) return;
     if (prefillEmail.trim()) return;
     let cancelled = false;
-    let greeted: string | null = null;
-    let misses = 0;
+    let held: Greeting | null = null;
     (async () => {
       while (!cancelled) {
         try {
           const id = await identifyCustomer(viamConn);
           if (cancelled) return;
-          const o = observe(
-            dismissalsRef.current,
-            id,
-            Date.now(),
-            missesToClear,
-          );
+          const now = Date.now();
+          const o = observe(dismissalsRef.current, id, now, missesToClear);
           dismissalsRef.current = o.dismissals;
-          if (o.suppressed) {
-            // Someone said "Not me" to this match and is still here.
-          } else if (id.identified && id.name) {
-            misses = 0;
-            if (greeted !== id.name) {
-              greeted = id.name;
-              setName(id.name);
-              setEmail(id.email ?? "");
-              setWelcomeBack(id.name);
-              setWelcomeConfidence(id.confidence);
-              setUsuals([]);
-              console.log("[app] welcome back:", id.name);
-              const who = id.name;
-              getUsualOrders(viamConn, id.email ?? "")
-                .then((found) => {
-                  if (!cancelled && greeted === who) setUsuals(toUsuals(found));
-                })
-                .catch((err) =>
-                  console.log("[app] usuals lookup skipped:", err),
-                );
-            }
-          } else if (greeted && ++misses >= missesToClear) {
+          const g = nextGreeting(
+            held,
+            o.suppressed ? { identified: false } : id,
+            now,
+            clearAfterSec * 1000,
+          );
+          held = g.greeting;
+          if (g.changed && held) {
+            const who = held.email;
+            setName(held.name);
+            setEmail(held.email);
+            setWelcomeBack(held.name);
+            setWelcomeConfidence(held.confidence);
+            setUsuals([]);
+            console.log("[app] welcome back:", held.name);
+            getUsualOrders(viamConn, who)
+              .then((found) => {
+                if (!cancelled && held?.email === who)
+                  setUsuals(toUsuals(found));
+              })
+              .catch((err) => console.log("[app] usuals lookup skipped:", err));
+          } else if (g.changed) {
             console.log("[app] customer left, clearing greeting");
-            greeted = null;
-            misses = 0;
             setName(prefillName);
             setEmail(prefillEmail);
             setWelcomeBack(null);
@@ -310,6 +304,7 @@ export function Kiosk() {
     prefillEmail,
     identifyIntervalMs,
     missesToClear,
+    clearAfterSec,
   ]);
 
   useEffect(() => {
