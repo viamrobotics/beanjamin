@@ -42,8 +42,6 @@ import {
   getUsualOrders,
   type UsualOrder,
   identifyCustomer,
-  reportMisidentification,
-  resolveMisidentification,
   getQueue,
   type Fulfillment,
 } from "./lib/viamClient";
@@ -151,14 +149,7 @@ export function Kiosk() {
   const [misspelled, setMisspelled] = useState("");
   const [loading, setLoading] = useState(false);
   const [welcomeBack, setWelcomeBack] = useState<string | null>(null);
-  const [welcomeConfidence, setWelcomeConfidence] = useState<
-    number | undefined
-  >();
   const dismissalsRef = useRef(noDismissals());
-  const reportIdRef = useRef<string | null>(null);
-  // Bumped whenever a "Not me" visit ends, so a report reply that arrives late
-  // isn't kept for whoever comes next.
-  const reportVisitRef = useRef(0);
   const [faceStepEmail, setFaceStepEmail] = useState<string | null>(null);
   const [usuals, setUsuals] = useState<Usual[]>([]);
   const orderableUsuals = usuals.filter(
@@ -270,7 +261,6 @@ export function Kiosk() {
             setName(held.name);
             setEmail(held.email);
             setWelcomeBack(held.name);
-            setWelcomeConfidence(held.confidence);
             setUsuals([]);
             console.log("[app] welcome back:", held.name);
             getUsualOrders(viamConn, who)
@@ -284,7 +274,6 @@ export function Kiosk() {
             setName(prefillName);
             setEmail(prefillEmail);
             setWelcomeBack(null);
-            setWelcomeConfidence(undefined);
             setUsuals([]);
           }
         } catch (err) {
@@ -443,56 +432,27 @@ export function Kiosk() {
   }
 
   function leaveProfile() {
-    forgetReport();
     setStep("welcome");
     setName(prefillName);
     setEmail(prefillEmail);
     setWelcomeBack(null);
-    setWelcomeConfidence(undefined);
     setFaceStepEmail(null);
     setUsuals([]);
   }
 
   // The welcome card (or the profile page) greeted the wrong person and they
-  // said "Not me": record it, stop greeting that match while they stay, and
-  // forget the greeting. The step is the caller's to choose.
+  // said "Not me": stop greeting that match while they stay, and forget the
+  // greeting. The step is the caller's to choose.
   function handleNotMe() {
     const matched = email.trim();
-    if (viamConn && matched) {
-      const visit = reportVisitRef.current;
-      reportMisidentification(viamConn, matched, welcomeConfidence)
-        .then((r) => {
-          if (reportVisitRef.current === visit) reportIdRef.current = r.id;
-        })
-        .catch((err) =>
-          console.log("[app] misidentification report skipped:", err),
-        );
-    }
     if (matched) {
       dismissalsRef.current = dismiss(dismissalsRef.current, matched, Date.now());
     }
     setName(prefillName);
     setEmail(prefillEmail);
     setWelcomeBack(null);
-    setWelcomeConfidence(undefined);
     setFaceStepEmail(null);
     setUsuals([]);
-  }
-
-  // The visit that said "Not me" is over, so no later email belongs to it.
-  function forgetReport() {
-    reportVisitRef.current += 1;
-    reportIdRef.current = null;
-  }
-
-  // Someone who said "Not me" has told us who they really are.
-  function confirmActualEmail(actual: string) {
-    const id = reportIdRef.current;
-    if (!id || !viamConn) return;
-    reportIdRef.current = null;
-    resolveMisidentification(viamConn, id, actual).catch((err) =>
-      console.log("[app] misidentification resolve skipped:", err),
-    );
   }
 
   function startOrder() {
@@ -509,7 +469,6 @@ export function Kiosk() {
   }
 
   function handleConfirmationDismiss() {
-    forgetReport();
     setStep("welcome");
     setName(prefillName);
     setEmail(prefillEmail);
@@ -519,7 +478,6 @@ export function Kiosk() {
     setMilk("");
     setSpice("");
     setWelcomeBack(null);
-    setWelcomeConfidence(undefined);
     setFaceStepEmail(null);
     setUsuals([]);
     setAppError(null);
@@ -579,10 +537,7 @@ export function Kiosk() {
         <NotMe
           onTeach={() => setStep("profile")}
           onJustOrder={startOrder}
-          onBack={() => {
-            forgetReport();
-            setStep("welcome");
-          }}
+          onBack={() => setStep("welcome")}
         />
       );
     }
@@ -596,7 +551,6 @@ export function Kiosk() {
           recognizedEmail={email}
           onBack={leaveProfile}
           onNotMe={handleNotMe}
-          onEmailConfirmed={confirmActualEmail}
         />
       );
     }
@@ -690,10 +644,7 @@ export function Kiosk() {
         {!prefillEmail.trim() && (
           <button
             type="button"
-            onClick={() => {
-              forgetReport();
-              setStep("profile");
-            }}
+            onClick={() => setStep("profile")}
             disabled={!connected}
             aria-label="Edit my profile"
             title="Edit my profile"

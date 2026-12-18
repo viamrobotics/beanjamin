@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   deleteFace,
@@ -51,7 +51,6 @@ export function Profile({
   recognizedEmail,
   onBack,
   onNotMe,
-  onEmailConfirmed,
 }: {
   viamConn: ViamConnection | null;
   connected: boolean;
@@ -61,8 +60,6 @@ export function Profile({
   onBack: () => void;
   /** The customer said the recognised person isn't them. */
   onNotMe?: () => void;
-  /** A typed email's profile loaded: this is who the customer says they are. */
-  onEmailConfirmed?: (email: string) => void;
 }) {
   const recognized = !!recognizedName && !!recognizedEmail.trim();
   const [phase, setPhase] = useState<Phase>(recognized ? "view" : "email");
@@ -70,12 +67,6 @@ export function Profile({
   const [typedEmail, setTypedEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [newName, setNewName] = useState("");
-  // Read through a ref so the photo load below doesn't rerun each time the
-  // kiosk re-renders with a new callback.
-  const onEmailConfirmedRef = useRef(onEmailConfirmed);
-  useEffect(() => {
-    onEmailConfirmedRef.current = onEmailConfirmed;
-  }, [onEmailConfirmed]);
 
   const [profile, setProfile] = useState<FaceProfile | null>(null);
   const [loading, setLoading] = useState(false);
@@ -95,7 +86,6 @@ export function Profile({
         if (cancelled) return;
         setProfile(p);
         setError(null);
-        if (typedEmail) onEmailConfirmedRef.current?.(email);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -109,7 +99,7 @@ export function Profile({
     return () => {
       cancelled = true;
     };
-  }, [phase, email, viamConn, reloadKey, typedEmail]);
+  }, [phase, email, viamConn, reloadKey]);
 
   function notMe() {
     if (recognized && !typedEmail) onNotMe?.();

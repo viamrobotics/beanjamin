@@ -1242,30 +1242,6 @@ Returns:
 {"deleted": "face_1793210841226970719_1.jpeg", "email": "alice@example.com", "remaining": 2}
 ```
 
-**`report_misidentification`** — Record a false match: the kiosk greeted someone by the wrong name and they tapped "Not me". Captures a frame (center-cropped and brightness-corrected, as `identify_customer` sees it) and saves it as `<data_dir>/misidentified/<id>.jpeg` with a record `<id>.json` holding `matched_email`, `matched_name`, `confidence`, `at`, and `actual_email` (empty until `resolve_misidentification`). `<id>` is the capture time in Unix nanoseconds. The directory sits outside `known_faces`, so these frames are never embedded. The records are for people tuning `confidence_threshold` or spotting confusable customers; nothing reads them automatically. `confidence` is optional and defaults to 0.
-
-```json
-{"report_misidentification": {"matched_email": "jack@example.com", "confidence": 0.62}}
-```
-
-Returns:
-
-```json
-{"id": "1797595200000000000"}
-```
-
-**`resolve_misidentification`** — Add who the person really was to a recorded false match, once they give their email. `id` must be one `report_misidentification` returned; an unknown id is an error and creates nothing.
-
-```json
-{"resolve_misidentification": {"id": "1797595200000000000", "actual_email": "joe@example.com"}}
-```
-
-Returns:
-
-```json
-{"id": "1797595200000000000", "actual_email": "joe@example.com"}
-```
-
 **`normalize_faces`** — Bring every registered photo to the standard brightness and rebuild the vision service's embeddings. Run it once after upgrading from a version that did not correct brightness. Each rewritten photo is first copied to `<data_dir>/faces_backup_<timestamp>/<email>/` (outside `known_faces`, so the matcher never reads it), a photo already at the standard brightness is left alone, and running it again changes nothing, so it is safe to repeat. The embeddings are only rebuilt when something changed.
 
 ```json

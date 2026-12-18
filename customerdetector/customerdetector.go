@@ -237,16 +237,6 @@ func (cd *customerDetector) DoCommand(ctx context.Context, cmd map[string]any) (
 		file, _ := del["file"].(string)
 		return cd.deleteFace(ctx, email, file)
 	}
-	if rep, ok := cmd["report_misidentification"].(map[string]any); ok {
-		email, _ := rep["matched_email"].(string)
-		confidence, _ := rep["confidence"].(float64)
-		return cd.reportMisidentification(ctx, email, confidence)
-	}
-	if res, ok := cmd["resolve_misidentification"].(map[string]any); ok {
-		id, _ := res["id"].(string)
-		email, _ := res["actual_email"].(string)
-		return cd.resolveMisidentification(id, email)
-	}
 	if _, ok := cmd["normalize_faces"]; ok {
 		return cd.normalizeFaces(ctx)
 	}
@@ -265,7 +255,7 @@ func (cd *customerDetector) DoCommand(ctx context.Context, cmd map[string]any) (
 			"camera_name": cd.camera.Name().ShortName(),
 		}, nil
 	}
-	return nil, fmt.Errorf("unknown command, supported: register_customer, finish_registration, cancel_registration, identify_customer, list_customers, remove_customer, list_faces, delete_face, report_misidentification, resolve_misidentification, normalize_faces, record_order, get_usual, get_info")
+	return nil, fmt.Errorf("unknown command, supported: register_customer, finish_registration, cancel_registration, identify_customer, list_customers, remove_customer, list_faces, delete_face, normalize_faces, record_order, get_usual, get_info")
 }
 
 func (cd *customerDetector) registerCustomer(ctx context.Context, name, email string, pose int) (map[string]any, error) {
