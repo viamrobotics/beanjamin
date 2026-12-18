@@ -205,6 +205,9 @@ var coffeeCommands = []commandDef{
 	{key: "place_in_delivery_cart", run: func(s *beanjaminCoffee, ctx context.Context, cmd map[string]any) (map[string]any, error) {
 		return s.placeInDeliveryCartCommand(ctx, cmd["place_in_delivery_cart"])
 	}},
+	{key: "diagnostic_scan", run: func(s *beanjaminCoffee, ctx context.Context, _ map[string]any) (map[string]any, error) {
+		return s.runDiagnosticScanCommand(ctx)
+	}},
 	{key: "send_daily_summary", run: func(s *beanjaminCoffee, ctx context.Context, _ map[string]any) (map[string]any, error) {
 		return s.sendDailySummary(ctx)
 	}},
@@ -240,7 +243,7 @@ func (s *beanjaminCoffee) DoCommand(ctx context.Context, cmd map[string]any) (ma
 		}
 	}
 
-	err := fmt.Errorf("unknown command, supported commands: cancel, cancel_order, prepare_order, execute_action, get_queue, proceed, clear_queue, cleanup_pending_clips, reset_world, run_cup_flow, action, delivery_machine_heartbeat, delivery_pending, delivery_machine_ready, delivery_handover_status, detect_delivery_slot, place_in_delivery_cart, send_daily_summary")
+	err := fmt.Errorf("unknown command, supported commands: cancel, cancel_order, prepare_order, execute_action, get_queue, proceed, clear_queue, cleanup_pending_clips, reset_world, run_cup_flow, action, delivery_machine_heartbeat, delivery_pending, delivery_machine_ready, delivery_handover_status, detect_delivery_slot, place_in_delivery_cart, send_daily_summary, diagnostic_scan")
 	s.logger.Warnw("DoCommand", "error", err)
 	return nil, err
 }

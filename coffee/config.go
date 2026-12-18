@@ -343,6 +343,11 @@ type Config struct {
 	// temperature. Requires HasSeparateBrewButtons. Unset disables it.
 	KeepAlive *KeepAlive `json:"keepalive,omitempty"`
 
+	// DiagnosticScan, when set, has the arm look around the station after each
+	// keep-alive purge and publish counts to a diagnostics sensor
+	// (diagnostic_scan.go). Unset disables it.
+	DiagnosticScan *DiagnosticScan `json:"diagnostic_scan,omitempty"`
+
 	// DoorGraspYawRatio turns the grasp orientation about world Z by ratio x
 	// theta as the door swings; see defaultDoorGraspYawRatio. A pointer because
 	// 0 and negatives are real settings, not "unset".
@@ -798,6 +803,12 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	if err := validateKeepAlive(cfg, path); err != nil {
 		return nil, nil, err
 	}
+
+	scanDeps, err := validateDiagnosticScan(cfg, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	reqDeps = append(reqDeps, scanDeps...)
 
 	if err := validateBeanOptions(path, cfg.BeanOptions); err != nil {
 		return nil, nil, err
