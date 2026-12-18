@@ -256,20 +256,6 @@ func (s *beanjaminCoffee) observeAtPose(ctx, cancelCtx context.Context, t *picku
 	return candidates, nil
 }
 
-func (s *beanjaminCoffee) areaShieldCollisions(shieldFrame string) []AllowedCollision {
-	if shieldFrame == "" {
-		return nil
-	}
-	out := []AllowedCollision{
-		{Frame1: componentClaws, Frame2: shieldFrame},
-		{Frame1: "gripper:claws", Frame2: shieldFrame},
-		{Frame1: "gripper:case-gripper", Frame2: shieldFrame},
-	}
-	return append(out, s.scene().heldItemSurfaceCollisions([]AllowedCollision{
-		{Frame1: heldItemFrameName, Frame2: shieldFrame},
-	})...)
-}
-
 func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarget, cand geom.Candidate) error {
 	centroid := cand.Centroid
 	if t.graspZFromGeom && cand.Geom != nil {
@@ -291,8 +277,7 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 	}
 
 	recover := func() { s.recoverToObserve(ctx, cancelCtx, t) }
-	collisions := s.areaShieldCollisions(t.shieldFrame)
-	if err := s.reachAndGrab(ctx, t.label, approachPD, grabPD, collisions, t.retreatSpeed, recover); err != nil {
+	if err := s.reachAndGrab(ctx, t.label, approachPD, grabPD, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed, recover); err != nil {
 		return fmt.Errorf("%s centroid (x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err)
 	}
 
@@ -300,64 +285,8 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		s.activeOrderLogger().Warnf("dynamic %s pickup: attach geometry failed, continuing untracked: %v", t.label, err)
 	}
 
-	if err := s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, collisions, t.retreatSpeed); err != nil {
+	if err := s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed); err != nil {
 		return afterCommit(fmt.Errorf("retreat with %s grabbed (centroid x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err))
-	}
-	return nil
-}
-
-// reachAndGrab plans the move to approachPD and the straight move on to grabPD
-// together before running either, so an unreachable grab fails without moving
-// the arm (planningFailedBeforeCommit). Then it opens the jaws, moves in slowly
-// and closes them, reporting errGripMissed when they close on nothing. After a
-// failed grab the claws back out to approachPD before recover runs; recover also
-// runs when the jaws fail to open at the approach.
-func (s *beanjaminCoffee) reachAndGrab(
-	ctx context.Context, label string, approachPD, grabPD *poseData,
-	grabCollisions []AllowedCollision, retreatSpeed moveSpeed, recover func(),
-) error {
-	_, fsInputs, err := s.armOnlyInputs(ctx)
-	if err != nil {
-		return err
-	}
-	approachPlan, err := s.planToRawPose(ctx, fsInputs, approachPD, nil, 0, nil)
-	if err != nil {
-		return fmt.Errorf("plan approach: %w", err)
-	}
-	approachEnd, err := s.planEndArmInputs(approachPlan)
-	if err != nil {
-		return fmt.Errorf("approach plan: %w", err)
-	}
-	grabPlan, err := s.planToRawPose(ctx, s.withArmInputs(fsInputs, approachEnd), grabPD, defaultApproachConstraint, 0, grabCollisions)
-	if err != nil {
-		return fmt.Errorf("plan grab: %w", err)
-	}
-
-	if err := s.executePlan(ctx, approachPlan, speedArmDefault); err != nil {
-		return fmt.Errorf("approach: %w", err)
-	}
-	if err := s.gripper.Open(ctx, nil); err != nil {
-		recover()
-		return fmt.Errorf("open gripper for grab: %w", err)
-	}
-	time.Sleep(gripperPause)
-
-	// The claws back out before recover closes the jaws: closing at the grab
-	// pose would catch an item a snagged grab left between them (order 66936cfa).
-	backOut := func() {
-		if err := s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, grabCollisions, retreatSpeed); err != nil {
-			s.activeOrderLogger().Warnf("%s pickup: recover: retreat to the approach pose: %v", label, err)
-			return
-		}
-		recover()
-	}
-	if err := s.executePlan(ctx, grabPlan, speedSlow); err != nil {
-		backOut()
-		return fmt.Errorf("grab: %w", err)
-	}
-	if err := s.grabAndVerifyHolding(ctx, label); err != nil {
-		backOut()
-		return fmt.Errorf("grab %s: %w", label, err)
 	}
 	return nil
 }
@@ -389,18 +318,6 @@ func (s *beanjaminCoffee) announceAndWaitForRetry(ctx, cancelCtx context.Context
 		s.activeOrderLogger().Warnf("dynamic %s pickup: return to %q before retry wait: %v", t.label, t.observeHomePose, mvErr)
 	}
 	return s.sayAndWaitForRetry(ctx, t.label, prompt)
-}
-
-func (s *beanjaminCoffee) sayAndWaitForRetry(ctx context.Context, label, prompt string) error {
-	if sayErr := s.speaker.SayAlways(ctx, prompt); sayErr != nil {
-		s.activeOrderLogger().Warnf("%s pickup: announcement failed: %v", label, sayErr)
-	}
-	select {
-	case <-time.After(noItemRetryDelay):
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("%s pickup: cancelled during retry wait: %w", label, ctx.Err())
-	}
 }
 
 type sweepResult struct {

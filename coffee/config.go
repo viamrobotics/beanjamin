@@ -244,9 +244,10 @@ type Config struct {
 	// modeled from (see ContainerDimensions). Required when can_serve_iced is set.
 	GlassDimensions *ContainerDimensions `json:"glass_dimensions,omitempty"`
 
-	// Mug drinks (Americano, hot water) are served in a mug the arm fetches by
-	// its own vision pipeline, mirroring the glass. All required when
-	// can_serve_mug_drinks is set except the two serving offsets.
+	// Mug drinks (Americano, hot water) are served in a mug the arm takes off the
+	// wall rack described by MugRack (mug_rack.go). can_serve_mug_drinks requires
+	// mug_dimensions, mug_handle_dimensions, mug_rack and
+	// hot_water_lever_grip_relative_pose.
 	CanServeMugDrinks bool                 `json:"can_serve_mug_drinks,omitempty"`
 	MugDimensions     *ContainerDimensions `json:"mug_dimensions,omitempty"`
 	// MugHandleDimensions is the known handle box (see HandleDimensions).

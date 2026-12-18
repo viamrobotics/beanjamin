@@ -97,7 +97,10 @@ func (s *beanjaminCoffee) pickMugFromRack(ctx, cancelCtx context.Context) error 
 	return fmt.Errorf("mug rack pickup: exhausted %d attempt(s): %w", maxAttempts, lastErr)
 }
 
-var errNoMugOnRack = errors.New("no mug on any rack hook")
+var (
+	errNoMugOnRack        = errors.New("no mug on any rack hook")
+	errMugRackUnreachable = errors.New("no rack hook can be reached")
+)
 
 func (s *beanjaminCoffee) closeJawsAfterMiss(ctx context.Context) {
 	if _, err := s.gripper.Grab(ctx, nil); err != nil {
@@ -133,13 +136,16 @@ func (s *beanjaminCoffee) mugRackPose(ctx context.Context) (spatialmath.Pose, er
 	return tf.(*referenceframe.PoseInFrame).Pose(), nil
 }
 
-// tryMugHooks tries each hook once, from s.nextMugHook on, and reports
-// errNoMugOnRack, wrapping the last hook's failure, when none gave a mug.
+// tryMugHooks tries each hook once, from s.nextMugHook on. When none gave a
+// mug it reports errNoMugOnRack if at least one grab closed on nothing, and
+// errMugRackUnreachable if no hook could be planned at all, which means the
+// rack's config or obstacle is off, not that the rack is empty.
 func (s *beanjaminCoffee) tryMugHooks(ctx, cancelCtx context.Context, rack spatialmath.Pose, grabs []spatialmath.Pose) (bool, error) {
 	logger := s.activeOrderLogger()
 	n := uint64(len(grabs))
 	start := s.nextMugHook.get()
 	var lastErr error
+	missed := false
 	for k := range n {
 		i := (start + k) % n
 		logger.Infof("mug rack pickup: trying hook %d (%d/%d)", i+1, k+1, n)
@@ -154,8 +160,12 @@ func (s *beanjaminCoffee) tryMugHooks(ctx, cancelCtx context.Context, rack spati
 		if !planningFailedBeforeCommit(err) && !errors.Is(err, errGripMissed) {
 			return false, fmt.Errorf("mug rack pickup: hook %d: %w", i+1, err)
 		}
+		missed = missed || errors.Is(err, errGripMissed)
 		lastErr = fmt.Errorf("hook %d: %w", i+1, err)
 		logger.Warnf("mug rack pickup: hook %d empty or unreachable — trying the next: %v", i+1, err)
+	}
+	if !missed {
+		return false, fmt.Errorf("mug rack pickup: %w; last try: %w", errMugRackUnreachable, lastErr)
 	}
 	return false, fmt.Errorf("%w; last try: %w", errNoMugOnRack, lastErr)
 }
@@ -187,7 +197,7 @@ func (s *beanjaminCoffee) takeMugOffHook(ctx, cancelCtx context.Context, rack, g
 			return afterCommit(fmt.Errorf("unhook leg %d: %w", i+1, err))
 		}
 	}
-	if err := s.moveToRawPose(ctx, inWorld(legs[len(legs)-1], levelGrasp), nil, collisions, speedArmDefault); err != nil {
+	if err := s.moveToRawPose(ctx, inWorld(legs[len(legs)-1], levelGrasp), nil, nil, speedArmDefault); err != nil {
 		return afterCommit(fmt.Errorf("turn the mug upright: %w", err))
 	}
 	return nil

@@ -3,9 +3,6 @@ package coffee
 import (
 	"context"
 	"fmt"
-
-	"github.com/golang/geo/r3"
-	"go.viam.com/rdk/spatialmath"
 )
 
 const stagedMugFrameName = "staged-mug"
@@ -21,21 +18,25 @@ func (s *beanjaminCoffee) slideMugToWater(ctx, cancelCtx context.Context) error 
 
 // mugStation is a spot where the arm sets the mug down to fill it and grabs it
 // again: approach and ready are claw poses at the same height, the jaws
-// clear of the mug and closed on it, and surface is what the held mug may
-// touch as it is set down there and lifted off.
+// clear of the mug and closed on it; arrival is where a carried mug comes in
+// from, a little above approach so the mug comes down onto the station rather
+// than bumping into it; and surface is what the held mug may touch as it is set
+// down there and lifted off.
 type mugStation struct {
-	name            string
-	approach, ready string
-	surface         []AllowedCollision
+	name                     string
+	arrival, approach, ready string
+	surface                  []AllowedCollision
 }
 
 var (
 	waterStation = mugStation{
-		name: "water", approach: clawPoseMugWaterApproach, ready: clawPoseMugReadyForWater,
+		name:    "water",
+		arrival: clawPoseMugWaterArrival, approach: clawPoseMugWaterApproach, ready: clawPoseMugReadyForWater,
 		surface: heldItemMachineCollisions,
 	}
 	chocolateStation = mugStation{
-		name: "chocolate", approach: clawPoseMugChocolateApproach, ready: clawPoseMugReadyForChocolate,
+		name:    "chocolate",
+		arrival: clawPoseMugChocolateArrival, approach: clawPoseMugChocolateApproach, ready: clawPoseMugReadyForChocolate,
 		surface: heldItemChocolateStationCollisions,
 	}
 )
@@ -93,25 +94,10 @@ func (s *beanjaminCoffee) regrabMugAt(ctx, cancelCtx context.Context, st mugStat
 	return nil
 }
 
-// mugArrivalLiftMm is how far above a station's approach the held mug arrives,
-// so it comes down onto the station on the way in instead of bumping into it.
-const mugArrivalLiftMm = 5.0
-
 func (s *beanjaminCoffee) carryMugTo(ctx, cancelCtx context.Context, st mugStation) error {
 	label := "carry_mug_to_" + st.name
-	approach, err := s.fetchPose(ctx, s.clawsSw, st.approach)
-	if err != nil {
+	if err := s.executeStep(ctx, cancelCtx, Step{PoseName: st.arrival, PoseSwitch: s.clawsSw}); err != nil {
 		return fmt.Errorf("%s: %w", label, err)
-	}
-	moveCtx, done := mergedCancelContext(ctx, cancelCtx)
-	defer done()
-	above := &poseData{
-		pose:          spatialmath.NewPose(approach.pose.Point().Add(r3.Vector{Z: mugArrivalLiftMm}), approach.pose.Orientation()),
-		refFrame:      approach.refFrame,
-		componentName: approach.componentName,
-	}
-	if err := s.moveToRawPose(moveCtx, above, nil, nil, speedArmDefault); err != nil {
-		return fmt.Errorf("%s: above %s: %w", label, st.approach, err)
 	}
 	readyStep := Step{PoseName: st.ready, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, Pause: shortPause,
 		AllowedCollisions: s.scene().heldItemSurfaceCollisions(st.surface)}

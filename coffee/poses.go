@@ -60,11 +60,13 @@ const (
 	clawPoseMugUnderMachineApproach = "mug_under_machine_approach"
 	clawPoseMugReadyForCoffee       = "mug_ready_for_coffee"
 	clawPoseMugWaterApproach        = "mug_water_approach"
+	clawPoseMugWaterArrival         = "mug_water_arrival"
 	clawPoseMugReadyForWater        = "mug_ready_for_water"
 
 	clawPoseMugRackWait = "mug_rack_wait"
 
 	clawPoseMugChocolateApproach = "mug_chocolate_approach"
+	clawPoseMugChocolateArrival  = "mug_chocolate_arrival"
 	clawPoseMugReadyForChocolate = "mug_ready_for_chocolate"
 
 	clawPoseHotWaterApproach = "hot_water_approach"
@@ -178,6 +180,7 @@ func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 			requiredPose{s.clawsSw, clawPoseMugUnderMachineApproach},
 			requiredPose{s.clawsSw, clawPoseMugReadyForCoffee},
 			requiredPose{s.clawsSw, clawPoseMugWaterApproach},
+			requiredPose{s.clawsSw, clawPoseMugWaterArrival},
 			requiredPose{s.clawsSw, clawPoseMugReadyForWater},
 			requiredPose{s.clawsSw, clawPoseMugRackWait},
 		)
@@ -186,6 +189,7 @@ func (s *beanjaminCoffee) requiredPoses() []requiredPose {
 	if s.cfg.CanServeHotChocolate {
 		poses = append(poses,
 			requiredPose{s.clawsSw, chocolateStation.approach},
+			requiredPose{s.clawsSw, chocolateStation.arrival},
 			requiredPose{s.clawsSw, chocolateStation.ready},
 		)
 		for _, side := range []leverSide{leverLeft, leverRight} {
