@@ -1,7 +1,6 @@
 package coffee
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -33,10 +32,7 @@ func TestOrDefault(t *testing.T) {
 func validMugDrinksConfig() *Config {
 	cfg := validBaseConfig()
 	cfg.CanServeMugDrinks = true
-	cfg.MugVisionServiceName = "mug-vis"
-	cfg.MugObservePoseSwitcherName = "mug-observe-switch"
-	cfg.MugApproachRelativePose = &RelativePose{}
-	cfg.MugGrabRelativePose = &RelativePose{}
+	cfg.MugRack = &MugRack{FirstGrab: &RelativePose{}, Rows: 2, HooksPerRow: 4, HookSpacingMm: 134, RowSpacingMm: 187}
 	cfg.MugDimensions = &ContainerDimensions{DiameterMm: 80, HeightMm: 97}
 	cfg.MugHandleDimensions = &HandleDimensions{DepthMm: 39, WidthMm: 15}
 	cfg.HotWaterLeverGripRelativePose = &RelativePose{}
@@ -45,10 +41,11 @@ func validMugDrinksConfig() *Config {
 
 func TestValidateMugDrinksRequiresFields(t *testing.T) {
 	for field, clear := range map[string]func(*Config){
-		"mug_vision_service_name":            func(c *Config) { c.MugVisionServiceName = "" },
-		"mug_observe_pose_switcher_name":     func(c *Config) { c.MugObservePoseSwitcherName = "" },
-		"mug_approach_relative_pose":         func(c *Config) { c.MugApproachRelativePose = nil },
-		"mug_grab_relative_pose":             func(c *Config) { c.MugGrabRelativePose = nil },
+		"mug_rack":                           func(c *Config) { c.MugRack = nil },
+		"mug_rack.first_grab":                func(c *Config) { c.MugRack.FirstGrab = nil },
+		"mug_rack.hooks_per_row":             func(c *Config) { c.MugRack.HooksPerRow = 0 },
+		"mug_rack.hook_spacing_mm":           func(c *Config) { c.MugRack.HookSpacingMm = 0 },
+		"mug_rack.row_spacing_mm":            func(c *Config) { c.MugRack.RowSpacingMm = 0 },
 		"mug_dimensions":                     func(c *Config) { c.MugDimensions = nil },
 		"mug_handle_dimensions":              func(c *Config) { c.MugHandleDimensions = nil },
 		"hot_water_lever_grip_relative_pose": func(c *Config) { c.HotWaterLeverGripRelativePose = nil },
@@ -63,14 +60,13 @@ func TestValidateMugDrinksRequiresFields(t *testing.T) {
 		})
 	}
 
-	deps, _, err := validMugDrinksConfig().Validate("path")
-	if err != nil {
+	if _, _, err := validMugDrinksConfig().Validate("path"); err != nil {
 		t.Fatalf("complete mug config: %v", err)
 	}
-	for _, want := range []string{"rdk:service:vision/mug-vis", "mug-observe-switch"} {
-		if !slices.Contains(deps, want) {
-			t.Errorf("deps %v missing %q", deps, want)
-		}
+	single := validMugDrinksConfig()
+	single.MugRack = &MugRack{FirstGrab: &RelativePose{}, Rows: 1, HooksPerRow: 1}
+	if _, _, err := single.Validate("path"); err != nil {
+		t.Fatalf("a one-hook rack needs no spacing: %v", err)
 	}
 
 	if _, _, err := validBaseConfig().Validate("path"); err != nil {
@@ -130,19 +126,5 @@ func TestValidateServingRetreatLevelForMugs(t *testing.T) {
 	base.ServingApproachRelativePose = &RelativePose{Y: -155, Z: 25}
 	if _, _, err := base.Validate("path"); err != nil {
 		t.Fatalf("mug drinks off: a raised approach needs no retreat: %v", err)
-	}
-}
-
-func TestValidateMugApproachLevelWithGrab(t *testing.T) {
-	cfg := validMugDrinksConfig()
-	cfg.MugGrabRelativePose = &RelativePose{X: -10, Z: 12}
-	cfg.MugApproachRelativePose = &RelativePose{X: -120, Z: 12.4}
-	if _, _, err := cfg.Validate("path"); err != nil {
-		t.Fatalf("approach within 0.5 mm of the grab: %v", err)
-	}
-	cfg.MugApproachRelativePose = &RelativePose{X: -120, Z: 30}
-	_, _, err := cfg.Validate("path")
-	if err == nil || !strings.Contains(err.Error(), "mug_approach_relative_pose.z") || !strings.Contains(err.Error(), "mug_grab_relative_pose.z") {
-		t.Fatalf("want an error naming both z fields, got %v", err)
 	}
 }

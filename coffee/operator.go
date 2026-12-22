@@ -24,42 +24,60 @@ func (s *beanjaminCoffee) proceedQueue(ctx context.Context) (map[string]any, err
 	if sc.heldSpice != "" {
 		s.activeOrderLogger().Warnf("proceed: forgetting that the %s shaker is off the rack — %s", sc.heldSpice, s.spicePutBackHint(sc.heldSpice))
 	}
-	doorOpenDegs, hotWaterOpenDegs := sc.doorOpenDegs, sc.hotWaterOpenDegs
-	err := s.rebuildScene(ctx, 0, 0)
+	cleared := clearedState{doorOpenDegs: sc.doorOpenDegs, hotWaterOpenDegs: sc.hotWaterOpenDegs, iceFlapOpen: sc.iceFlapOpen}
+	err := s.rebuildScene(ctx, 0, 0, false)
 	endRun()
 	s.lease.release()
 	if err != nil {
 		return nil, fmt.Errorf("proceed: %w", err)
 	}
-	if doorOpenDegs != 0 {
+	if cleared.doorOpenDegs != 0 {
 		s.logger.Warnf("proceed: forgetting a fridge door recorded open at %.0f° — if it is not actually shut, "+
-			"the next plan will route the arm straight through the panel", doorOpenDegs)
+			"the next plan will route the arm straight through the panel", cleared.doorOpenDegs)
 	}
-	if hotWaterOpenDegs != 0 {
+	if cleared.hotWaterOpenDegs != 0 {
 		s.logger.Warnf("proceed: forgetting a hot water lever recorded open at %.0f° — if the valve is not actually "+
-			"closed, the machine won't heat and the next plan will route the arm through the lever", hotWaterOpenDegs)
+			"closed, the machine won't heat and the next plan will route the arm through the lever", cleared.hotWaterOpenDegs)
 	}
+	s.warnIceFlapCleared("proceed", cleared)
 
 	if !s.lease.unpause() {
 		s.logger.Info("proceed: frame system rebuilt, queue was not paused")
-		return proceedResponse("reset", false, doorOpenDegs, hotWaterOpenDegs), nil
+		return proceedResponse("reset", false, cleared), nil
 	}
 
 	s.logger.Info("proceed: frame system rebuilt, queue resumed")
-	return proceedResponse("resumed", true, doorOpenDegs, hotWaterOpenDegs), nil
+	return proceedResponse("resumed", true, cleared), nil
 }
 
-func proceedResponse(status string, resumed bool, doorClearedDegs, hotWaterClearedDegs float64) map[string]any {
+// clearedState is what proceed and reset_world forget about the machines the
+// arm had left acted on.
+type clearedState struct {
+	doorOpenDegs, hotWaterOpenDegs float64
+	iceFlapOpen                    bool
+}
+
+func (s *beanjaminCoffee) warnIceFlapCleared(cmd string, cleared clearedState) {
+	if cleared.iceFlapOpen {
+		s.logger.Warnf("%s: forgetting that the claws were holding the ice maker's flap open — if they still are, "+
+			"jog the arm up off the flap (ice keeps falling until it closes)", cmd)
+	}
+}
+
+func proceedResponse(status string, resumed bool, cleared clearedState) map[string]any {
 	resp := map[string]any{
 		"status":             status,
 		"resumed":            resumed,
 		"frame_system_reset": true,
 	}
-	if doorClearedDegs != 0 {
-		resp["fridge_door_cleared_degs"] = doorClearedDegs
+	if cleared.doorOpenDegs != 0 {
+		resp["fridge_door_cleared_degs"] = cleared.doorOpenDegs
 	}
-	if hotWaterClearedDegs != 0 {
-		resp["hot_water_lever_cleared_degs"] = hotWaterClearedDegs
+	if cleared.hotWaterOpenDegs != 0 {
+		resp["hot_water_lever_cleared_degs"] = cleared.hotWaterOpenDegs
+	}
+	if cleared.iceFlapOpen {
+		resp["ice_flap_cleared"] = true
 	}
 	return resp
 }
@@ -95,7 +113,8 @@ func (s *beanjaminCoffee) resetWorld(ctx context.Context) (map[string]any, error
 	s.portafilterInMachine.Store(false)
 	s.portafilterHasGrounds.Store(false)
 	endRun := s.startDirectRun(ctx, context.Background(), "reset_world")
-	err := s.rebuildScene(ctx, 0, 0)
+	cleared := clearedState{iceFlapOpen: s.scene().iceFlapOpen}
+	err := s.rebuildScene(ctx, 0, 0, false)
 	endRun()
 	s.lease.release()
 	if err != nil {
@@ -104,14 +123,19 @@ func (s *beanjaminCoffee) resetWorld(ctx context.Context) (map[string]any, error
 
 	unpaused := s.lease.unpause()
 
+	s.warnIceFlapCleared("reset_world", cleared)
 	s.logger.Infof("reset_world: cancelled=%v cleared=%d unpaused=%v frame_system_reset=true",
 		cancelled, removed, unpaused)
-	return map[string]any{
+	resp := map[string]any{
 		"status":    "reset",
 		"cancelled": cancelled,
 		"cleared":   removed,
 		"unpaused":  unpaused,
-	}, nil
+	}
+	if cleared.iceFlapOpen {
+		resp["ice_flap_cleared"] = true
+	}
+	return resp, nil
 }
 
 func (s *beanjaminCoffee) signalCancel() bool {

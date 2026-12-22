@@ -25,7 +25,7 @@ func coffeeWithDoorAndLeverOpen(t *testing.T) *beanjaminCoffee {
 		}}, nil
 	}
 	s.fsSvc = fsSvc
-	if err := s.rebuildScene(context.Background(), 90, 35); err != nil {
+	if err := s.rebuildScene(context.Background(), 90, 35, false); err != nil {
 		t.Fatal(err)
 	}
 	return s

@@ -491,3 +491,57 @@ func TestStuckMotion(t *testing.T) {
 		})
 	}
 }
+
+func TestAllOrNothingDropsItsPartOfTheChunkOnFailure(t *testing.T) {
+	s := sceneCoffee(t)
+	end := s.startRun(context.Background(), context.Background(), "order", true)
+	var r recorder
+	boom := errors.New("boom")
+	if err := s.inChunk("test", func() error {
+		_ = s.handOff(context.Background(), r.move("before"))
+		if err := s.allOrNothing(func() error {
+			_ = s.handOff(context.Background(), r.move("half"))
+			setMilk(t, s, "oat")
+			return boom
+		}); !errors.Is(err, boom) {
+			t.Errorf("allOrNothing = %v, want boom", err)
+		}
+		if got := s.scene().heldMilk; got != "" {
+			t.Errorf("planned heldMilk = %q, want the stretch's edit dropped", got)
+		}
+		// What brewAndPrep does after a failed prep.
+		return s.settle()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := end(); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.got(); !slices.Equal(got, []string{"before"}) {
+		t.Errorf("ran %v, want only the move recorded before the stretch", got)
+	}
+}
+
+func TestAllOrNothingNeverFlushesPartway(t *testing.T) {
+	s, f, end := chunkCoffee(t)
+	err := s.inChunk("test", func() error {
+		return s.allOrNothing(func() error {
+			recordStepNamed(t, s, "a")
+			// Built from the arm's joints: outside the stretch this flushes
+			// "a" and runs it.
+			return s.executeStep(context.Background(), context.Background(), Step{PoseName: "in_place", PoseSwitch: s.clawsSw})
+		})
+	})
+	if err == nil {
+		t.Error("a step needing the arm's joints inside the stretch succeeded")
+	}
+	if _, err := s.expectedInputs(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := end(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.moves) != 0 {
+		t.Errorf("ran %d trajectories, want none", len(f.moves))
+	}
+}

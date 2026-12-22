@@ -321,5 +321,4 @@ const (
 	defaultEspressoBrewTime = 8 * time.Second
 	defaultLungoBrewTime    = 15 * time.Second
 	defaultGrindTimeSec     = 7.5
-	defaultIceDispenseSec   = 5.0
 )

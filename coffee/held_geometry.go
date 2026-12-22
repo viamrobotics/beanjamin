@@ -61,11 +61,15 @@ func (sc *sceneState) attachHeldItem(
 	if len(gripperLocal) != len(geomsWorld) {
 		return nil, fmt.Errorf("%d %s geometries after transform into gripper frame, want %d", len(gripperLocal), label, len(geomsWorld))
 	}
+	return gripperLocal, sc.attachHeldItemInGripper(label, gripperLocal)
+}
+
+func (sc *sceneState) attachHeldItemInGripper(label string, gripperLocal []spatialmath.Geometry) error {
 	if err := sc.addHeldItemFrame(gripperLocal); err != nil {
-		return nil, err
+		return err
 	}
 	sc.cacheHeldGeometry(label, gripperLocal)
-	return gripperLocal, nil
+	return nil
 }
 
 func (s *beanjaminCoffee) reattachGeometry(label string) error {
@@ -143,19 +147,18 @@ func (sc *sceneState) graspCentroid(at placement, grabRel *RelativePose) (r3.Vec
 	return gripPointWorld.Sub(grabOffset), nil
 }
 
-func (s *beanjaminCoffee) attachConfiguredMugGeometry(ctx context.Context) error {
-	at, err := s.expectedPlacement(ctx)
+// levelGrasp is the claws' orientation, in the frame they reach into, for a
+// level grab along that frame's +X: the grasp in which a held mug stands
+// upright with its handle to the arm's left. A held mug turns with the claws, so
+// it stands upright whenever they are back in this grasp.
+var levelGrasp = &spatialmath.OrientationVectorDegrees{OX: 1}
+
+func (s *beanjaminCoffee) attachConfiguredMugGeometry(context.Context) error {
+	geoms, err := heldMugGeometries(s.cfg)
 	if err != nil {
 		return err
 	}
-	if err := s.editScene(func(sc *sceneState) error {
-		geoms, err := sc.configuredMugGeometries(at, s.cfg)
-		if err != nil {
-			return err
-		}
-		_, err = sc.attachHeldItem(at, pickupLabelMug, geoms)
-		return err
-	}); err != nil {
+	if err := s.editScene(func(sc *sceneState) error { return sc.attachHeldItemInGripper(pickupLabelMug, geoms) }); err != nil {
 		return err
 	}
 	s.activeOrderLogger().Infof("modeled the held mug from the configured %.0f×%.0f mm body and handle for held-item tracking",
@@ -163,18 +166,32 @@ func (s *beanjaminCoffee) attachConfiguredMugGeometry(ctx context.Context) error
 	return nil
 }
 
-func (sc *sceneState) configuredMugGeometries(at placement, cfg *Config) ([]spatialmath.Geometry, error) {
-	if cfg.MugDimensions == nil || cfg.MugHandleDimensions == nil || cfg.MugGrabRelativePose == nil {
-		return nil, fmt.Errorf("mug_dimensions, mug_handle_dimensions and mug_grab_relative_pose must be configured")
+// heldMugGeometries models a held mug in grip-point coordinates, centered on the
+// claw seat (mugSeatInGripPoint) and standing upright when the claws are in
+// levelGrasp, as geom.MugGeometries builds it.
+func heldMugGeometries(cfg *Config) ([]spatialmath.Geometry, error) {
+	if cfg.MugDimensions == nil || cfg.MugHandleDimensions == nil {
+		return nil, fmt.Errorf("mug_dimensions and mug_handle_dimensions must be configured")
 	}
-	grabRel := cfg.MugGrabRelativePose
-	centroid, err := sc.graspCentroid(at, grabRel)
+	level := spatialmath.NewPoseFromOrientation(levelGrasp)
+	seat := spatialmath.Compose(level, spatialmath.NewPoseFromPoint(mugSeatInGripPoint)).Point()
+	h := cfg.MugHandleDimensions
+	upright, err := geom.MugGeometries(seat, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, geom.GraspYaw(levelGrasp), pickupLabelMug)
 	if err != nil {
 		return nil, err
 	}
-	h := cfg.MugHandleDimensions
-	return geom.MugGeometries(centroid, cfg.MugDimensions.boxDims(), h.DepthMm, h.WidthMm, containerYaw(grabRel), pickupLabelMug)
+	toGripPoint := spatialmath.PoseInverse(level)
+	out := make([]spatialmath.Geometry, len(upright))
+	for i, g := range upright {
+		out[i] = g.Transform(toGripPoint)
+	}
+	return out, nil
 }
+
+// mugSeatInGripPoint is where the closed claws hold a mug's center, in
+// grip-point coordinates: on the claws' centerline, 5 mm back toward the arm
+// along the tool axis (hardware/gripper-claws/README.md).
+var mugSeatInGripPoint = r3.Vector{Z: -5}
 
 func containerYaw(grabRel *RelativePose) float64 {
 	if grabRel == nil {
@@ -184,11 +201,9 @@ func containerYaw(grabRel *RelativePose) float64 {
 }
 
 var withGlassActions = map[string]bool{
-	"move_to_ice_dispense": true,
-	"dispense_ice":         true,
-	"stage_glass":          true,
-	"pulse_ice_pin":        true,
-	"check_ice_level":      true,
+	"ice_place_glass": true,
+	"dispense_ice":    true,
+	"stage_glass":     true,
 }
 
 func checkWithGlassAllowed(name string) error {
@@ -204,6 +219,13 @@ func checkWithGlassAllowed(name string) error {
 }
 
 func (s *beanjaminCoffee) swapFilterForGlass(ctx context.Context) (func(), error) {
+	if s.scene().stagedGlassPlaced {
+		// The held stand-in and the staged glass would both be geometries named
+		// "glass", and every plan would fail on the duplicate name.
+		return nil, fmt.Errorf("with_glass: a glass is already modeled standing where the claws set it down " +
+			"(on the ice maker's tray or the staging spot), and a second glass can't be modeled in the claws as well: " +
+			"pick the staged one back up (ice_regrab_glass, or grab_staged_glass at the staging spot) or clear the scene (reset_world)")
+	}
 	restoreFilter, err := s.dropFilter()
 	if err != nil {
 		return nil, fmt.Errorf("with_glass: %w", err)

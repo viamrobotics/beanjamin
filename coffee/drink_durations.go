@@ -144,3 +144,7 @@ func (d *drinkDurationStore) expectedWait(orders []order.Order, currentID string
 	}
 	return wait, true
 }
+
+func secondsToDuration(sec float64) time.Duration {
+	return time.Duration(sec * float64(time.Second))
+}

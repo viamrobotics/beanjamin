@@ -526,6 +526,9 @@ func stageHeldGlassAt(s *beanjaminCoffee, fsInputs referenceframe.FrameSystemInp
 	})
 }
 
+// mugGeomCount is how many geometries model a mug: the body boxes and the handle.
+const mugGeomCount = 7
+
 func testMug(t *testing.T, centroid r3.Vector) []spatialmath.Geometry {
 	t.Helper()
 	mug, err := geom.MugGeometries(centroid, r3.Vector{X: 80, Y: 80, Z: 95}, 25, 30, 0, pickupLabelMug)
@@ -566,13 +569,13 @@ func TestAttachKeepsEveryGeometry(t *testing.T) {
 		t.Fatalf("attachDetectedGeometries: %v", err)
 	}
 	geos := heldItemGeometries(t, s)
-	if len(geos) != 2 {
-		t.Fatalf("held-item frame has %d geometries, want 2", len(geos))
+	if len(geos) != mugGeomCount {
+		t.Fatalf("held-item frame has %d geometries, want %d", len(geos), mugGeomCount)
 	}
-	if got := s.scene().cachedHeldGeometry(pickupLabelMug); len(got) != 2 {
-		t.Fatalf("mug cache has %d geometries, want 2", len(got))
+	if got := s.scene().cachedHeldGeometry(pickupLabelMug); len(got) != mugGeomCount {
+		t.Fatalf("mug cache has %d geometries, want %d", len(got), mugGeomCount)
 	}
-	if got := geos[1].Label(); got != pickupLabelMug+"-handle" {
+	if got := geos[len(geos)-1].Label(); got != pickupLabelMug+"-handle" {
 		t.Fatalf("handle label = %q, want %q", got, pickupLabelMug+"-handle")
 	}
 	requireVecEqual(t, geos[0].Pose().Point(), r3.Vector{}, 1e-6)
@@ -624,8 +627,8 @@ func TestStageHeldItemShiftsHandleWithBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(staged) != 2 {
-		t.Fatalf("staged frame has %d geometries, want 2", len(staged))
+	if len(staged) != mugGeomCount {
+		t.Fatalf("staged frame has %d geometries, want %d", len(staged), mugGeomCount)
 	}
 	for i, g := range mug {
 		want := g.Pose().Point().Add(r3.Vector{Z: stagingGripZ + wantDZ})
@@ -638,24 +641,43 @@ func TestStageHeldItemShiftsHandleWithBody(t *testing.T) {
 	if s.scene().stagedMugPlaced || s.scene().fs.Frame(stagedMugFrameName) != nil {
 		t.Fatal("the staged-mug obstacle must be gone once re-grabbed")
 	}
-	if got := len(heldItemGeometries(t, s)); got != 2 {
-		t.Fatalf("re-grabbed mug has %d geometries, want 2", got)
+	if got := len(heldItemGeometries(t, s)); got != mugGeomCount {
+		t.Fatalf("re-grabbed mug has %d geometries, want %d", got, mugGeomCount)
 	}
 }
 
-func TestConfiguredMugGeometryHasHandle(t *testing.T) {
-	fs := gripPointStaticFS(t, spatialmath.NewPoseFromPoint(r3.Vector{X: 170, Y: -300, Z: 250}))
-	s := heldGeomService(t, fs)
-	s.cfg.MugDimensions = &ContainerDimensions{DiameterMm: 80, HeightMm: 90}
-	s.cfg.MugHandleDimensions = &HandleDimensions{DepthMm: 30, WidthMm: 20}
-	s.cfg.MugGrabRelativePose = &RelativePose{X: 5, Z: -30}
-
-	geoms, err := s.scene().configuredMugGeometries(placement{inputs: referenceframe.NewZeroInputs(fs)}, s.cfg)
+func TestHeldMugTurnsWithTheClaws(t *testing.T) {
+	cfg := &Config{
+		MugDimensions:       &ContainerDimensions{DiameterMm: 80, HeightMm: 90},
+		MugHandleDimensions: &HandleDimensions{DepthMm: 30, WidthMm: 20},
+	}
+	local, err := heldMugGeometries(cfg)
 	if err != nil {
-		t.Fatalf("configuredMugGeometries: %v", err)
+		t.Fatal(err)
 	}
-	if len(geoms) != 2 {
-		t.Fatalf("got %d geometries, want body + handle", len(geoms))
+	if len(local) != mugGeomCount {
+		t.Fatalf("got %d geometries, want %d", len(local), mugGeomCount)
 	}
-	requireVecEqual(t, geoms[0].Pose().Point(), r3.Vector{X: 165, Y: -300, Z: 280}, 1e-6)
+	at := r3.Vector{X: 170, Y: -300, Z: 250}
+	heading := r3.Vector{X: math.Cos(math.Pi / 6), Y: math.Sin(math.Pi / 6)}
+	left := r3.Vector{X: -heading.Y, Y: heading.X}
+	for _, c := range []struct {
+		name              string
+		grasp             spatialmath.Orientation
+		mouth, handleSide r3.Vector
+	}{
+		{"level grasp", &spatialmath.OrientationVectorDegrees{OX: heading.X, OY: heading.Y}, r3.Vector{Z: 1}, left},
+		{"rack grasp, rolled a quarter turn", &spatialmath.OrientationVectorDegrees{OX: heading.X, OY: heading.Y, Theta: 90}, left.Mul(-1), r3.Vector{Z: 1}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			gp := spatialmath.NewPose(at, c.grasp)
+			seat := at.Sub(heading.Mul(5))
+			body := local[0].Transform(gp)
+			requireVecEqual(t, body.Pose().Point(), seat, 1e-6)
+			mouth := spatialmath.Compose(spatialmath.NewPoseFromOrientation(body.Pose().Orientation()), spatialmath.NewPoseFromPoint(r3.Vector{Z: 1})).Point()
+			requireVecEqual(t, mouth, c.mouth, 1e-6)
+			handle := local[len(local)-1].Transform(gp)
+			requireVecEqual(t, handle.Pose().Point(), seat.Add(c.handleSide.Mul(40+15)), 1e-6)
+		})
+	}
 }

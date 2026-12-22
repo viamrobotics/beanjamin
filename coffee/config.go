@@ -8,7 +8,6 @@ import (
 
 	"github.com/golang/geo/r3"
 	"go.viam.com/rdk/components/arm"
-	"go.viam.com/rdk/components/board"
 	"go.viam.com/rdk/components/camera"
 	genericcomponent "go.viam.com/rdk/components/generic"
 	"go.viam.com/rdk/components/gripper"
@@ -100,49 +99,13 @@ type Config struct {
 	// there (beanNames). Remove once no config sets it.
 	CanServeDecaf bool `json:"can_serve_decaf,omitempty"`
 
-	CanServeIced         bool    `json:"can_serve_iced,omitempty"`
-	IceDispenseBoardName string  `json:"ice_board_name,omitempty"`
-	IceDispensePinName   string  `json:"ice_pin_name,omitempty"`
-	IceDispenseSec       float64 `json:"ice_dispense_sec,omitempty"`
-	PourVelDegsPerSec    float64 `json:"pour_vel_degs_per_sec,omitempty"`
-	PourAccDegsPerSec2   float64 `json:"pour_acc_degs_per_sec2,omitempty"`
-
-	// IceVisionEnabled watches the glass while ice falls and closes the pin when
-	// the surface passes IceStopRowPx, instead of dispensing for a fixed
-	// IceDispenseSec (ice_dwell.go). Off by default: the shipping stop row rests
-	// on a single observed glass seating, and check_ice_level is how a machine
-	// confirms its own value before turning this on.
-	IceVisionEnabled bool `json:"ice_vision_enabled,omitempty"`
-	// The measurement's pixel geometry. Every one of these is a raw pixel
-	// coordinate at the camera's configured resolution — reconfigure the camera
-	// to a different frame size and they all silently mean something else.
-	// IceStopRowPx is the row the ice surface has to reach; the band scanned is
-	// derived from it, never configured above it.
-	IceStopRowPx      int     `json:"ice_stop_row_px,omitempty"`
-	IceContrastWindow int     `json:"ice_contrast_window,omitempty"`
-	IceMinContrast    float64 `json:"ice_min_contrast,omitempty"`
-	IceROIX0          int     `json:"ice_roi_x0,omitempty"`
-	IceROIX1          int     `json:"ice_roi_x1,omitempty"`
-	IceROIY1          int     `json:"ice_roi_y1,omitempty"`
-	// The brightness shadow: a second read of the same frame by absolute
-	// brightness, logged beside the contrast step and never acted on.
-	// IceBrightnessThresh is the row-mean cutoff; unset, the shadow is off, and
-	// it deliberately has no default because an absolute cutoff is the one value
-	// that does not survive a change in lighting. IceBrightRun is how many
-	// consecutive rows must clear it.
-	IceBrightnessThresh float64 `json:"ice_brightness_thresh,omitempty"`
-	IceBrightRun        int     `json:"ice_bright_run,omitempty"`
-	// Dispense loop timing. IceDispenseMaxSec is the ceiling that ends a
-	// dispense the measurement never stopped; IceDispenseMinSec holds the pin
-	// open before any reading counts, since ice takes seconds to arrive.
-	// IceAfterFirstSeenMaxSec is the second ceiling, measured from the first
-	// sighting instead of from the pin opening: the absolute one has to clear a
-	// whole fill, so only this one is tight enough to bound the overflow when ice
-	// is flowing but its surface is never confirmed past the stop row.
-	IceDispenseMaxSec       float64 `json:"ice_dispense_max_sec,omitempty"`
-	IceDispenseMinSec       float64 `json:"ice_dispense_min_sec,omitempty"`
-	IceAfterFirstSeenMaxSec float64 `json:"ice_after_first_seen_max_sec,omitempty"`
-	IceCheckIntervalSec     float64 `json:"ice_check_interval_sec,omitempty"`
+	CanServeIced bool `json:"can_serve_iced,omitempty"`
+	// IceDwellSec is how long the claws hold the ice maker's flap open: ice
+	// only falls while it is pulled (coffee/ice_station.go). Defaults to
+	// defaultIceDwellSec.
+	IceDwellSec        float64 `json:"ice_dwell_sec,omitempty"`
+	PourVelDegsPerSec  float64 `json:"pour_vel_degs_per_sec,omitempty"`
+	PourAccDegsPerSec2 float64 `json:"pour_acc_degs_per_sec2,omitempty"`
 
 	// CanServeIcedLatte enables the iced_latte drink: the iced-coffee flow plus
 	// a fridge trip for milk (coffee/milk.go). It builds on can_serve_iced — the
@@ -244,15 +207,12 @@ type Config struct {
 	// modeled from (see ContainerDimensions). Required when can_serve_iced is set.
 	GlassDimensions *ContainerDimensions `json:"glass_dimensions,omitempty"`
 
-	// Mug drinks (Americano, hot water) are served in a mug the arm fetches by
-	// its own vision pipeline, mirroring the glass. All required when
-	// can_serve_mug_drinks is set except the two serving offsets.
-	CanServeMugDrinks          bool                 `json:"can_serve_mug_drinks,omitempty"`
-	MugVisionServiceName       string               `json:"mug_vision_service_name,omitempty"`
-	MugObservePoseSwitcherName string               `json:"mug_observe_pose_switcher_name,omitempty"`
-	MugApproachRelativePose    *RelativePose        `json:"mug_approach_relative_pose,omitempty"`
-	MugGrabRelativePose        *RelativePose        `json:"mug_grab_relative_pose,omitempty"`
-	MugDimensions              *ContainerDimensions `json:"mug_dimensions,omitempty"`
+	// Mug drinks (Americano, hot water) are served in a mug the arm takes off the
+	// wall rack described by MugRack (mug_rack.go). can_serve_mug_drinks requires
+	// mug_dimensions, mug_handle_dimensions, mug_rack and
+	// hot_water_lever_grip_relative_pose.
+	CanServeMugDrinks bool                 `json:"can_serve_mug_drinks,omitempty"`
+	MugDimensions     *ContainerDimensions `json:"mug_dimensions,omitempty"`
 	// MugHandleDimensions is the known handle box (see HandleDimensions).
 	MugHandleDimensions *HandleDimensions `json:"mug_handle_dimensions,omitempty"`
 	// CanServeHotChocolate enables the hot_chocolate drink: a mug set down
@@ -260,6 +220,9 @@ type Config struct {
 	// topped up with hot water (coffee/chocolate.go). Requires
 	// can_serve_mug_drinks.
 	CanServeHotChocolate bool `json:"can_serve_hot_chocolate,omitempty"`
+	// MugRack is where the mugs hang: the hooks of the wall rack the mug pickup
+	// takes them from (mug_rack.go). Required with can_serve_mug_drinks.
+	MugRack *MugRack `json:"mug_rack,omitempty"`
 
 	// Pour offsets from the center of the staged glass's rim, resolved against
 	// the staged glass in the frame system (glass_relative_poses.go). The
@@ -451,6 +414,40 @@ func (d *ContainerDimensions) validate(path, field string) error {
 	return nil
 }
 
+// MugRack is the wall rack the mugs hang on, rows × hooks_per_row hooks with
+// every mug hung the same way, so the claws grab every one the same way.
+// FirstGrab is the grip-point pose that grabs the mug on the top-left hook as
+// seen from the arm, in the frame of the mugHooksShelfFrameName obstacle (whose
+// -X faces the arm); each next hook of a row is hook_spacing_mm to the arm's
+// right, each next row row_spacing_mm lower.
+type MugRack struct {
+	FirstGrab     *RelativePose `json:"first_grab"`
+	Rows          int           `json:"rows"`
+	HooksPerRow   int           `json:"hooks_per_row"`
+	HookSpacingMm float64       `json:"hook_spacing_mm"`
+	RowSpacingMm  float64       `json:"row_spacing_mm"`
+}
+
+func (r *MugRack) validate(path string) error {
+	const field = "mug_rack"
+	if r == nil {
+		return resource.NewConfigValidationFieldRequiredError(path, field)
+	}
+	if r.FirstGrab == nil {
+		return resource.NewConfigValidationFieldRequiredError(path, field+".first_grab")
+	}
+	if r.Rows < 1 || r.HooksPerRow < 1 {
+		return fmt.Errorf("%s: %s.rows and %s.hooks_per_row must be at least 1", path, field, field)
+	}
+	if r.HooksPerRow > 1 && r.HookSpacingMm <= 0 {
+		return fmt.Errorf("%s: %s.hook_spacing_mm must be > 0 with more than one hook per row", path, field)
+	}
+	if r.Rows > 1 && r.RowSpacingMm <= 0 {
+		return fmt.Errorf("%s: %s.row_spacing_mm must be > 0 with more than one row", path, field)
+	}
+	return nil
+}
+
 // SpotOption is one container the arm fetches from a fixed spot by name: a milk
 // bottle in the fridge (milk_options) or a spice shaker on the rack
 // (spice_options).
@@ -580,7 +577,7 @@ func requireFields(path string, pairs ...any) error {
 }
 
 // Validate checks the required fields and any feature-gated requirements (e.g.
-// can_serve_iced needs the ice board and glass vision pipeline), and returns the
+// can_serve_iced needs the glass vision pipeline), and returns the
 // required and optional dependency names derived from the configured resources.
 func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	if err := requireFields(path,
@@ -655,14 +652,8 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		)
 	}
 
-	if err := validateIceVision(cfg, path); err != nil {
-		return nil, nil, err
-	}
-
 	if cfg.CanServeIced {
 		if err := requireFields(path,
-			"ice_board_name", cfg.IceDispenseBoardName,
-			"ice_pin_name", cfg.IceDispensePinName,
 			"glass_vision_service_name", cfg.GlassVisionServiceName,
 			"glass_observe_pose_switcher_name", cfg.GlassObservePoseSwitcherName,
 			"glass_approach_relative_pose", cfg.GlassApproachRelativePose,
@@ -684,17 +675,12 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 
 	if cfg.CanServeMugDrinks {
 		if err := requireFields(path,
-			"mug_vision_service_name", cfg.MugVisionServiceName,
-			"mug_observe_pose_switcher_name", cfg.MugObservePoseSwitcherName,
-			"mug_approach_relative_pose", cfg.MugApproachRelativePose,
-			"mug_grab_relative_pose", cfg.MugGrabRelativePose,
 			"hot_water_lever_grip_relative_pose", cfg.HotWaterLeverGripRelativePose,
 		); err != nil {
 			return nil, nil, err
 		}
-		if d := math.Abs(cfg.MugApproachRelativePose.Z - cfg.MugGrabRelativePose.Z); d > mugRelativePoseZToleranceMm {
-			return nil, nil, fmt.Errorf("%s: mug_approach_relative_pose.z (%.1f) must equal mug_grab_relative_pose.z (%.1f) within %.1f mm: the open jaws move straight between them and must not catch the mug's handle",
-				path, cfg.MugApproachRelativePose.Z, cfg.MugGrabRelativePose.Z, mugRelativePoseZToleranceMm)
+		if err := cfg.MugRack.validate(path); err != nil {
+			return nil, nil, err
 		}
 		if grab, retreat := cfg.ServingGrabRelativePose, cfg.ServingRetreatRelativePose; retreat == nil {
 			if d := math.Abs(cfg.ServingApproachRelativePose.Z - grab.Z); d > mugRelativePoseZToleranceMm {
@@ -711,10 +697,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		if err := cfg.MugHandleDimensions.validate(path, "mug_handle_dimensions"); err != nil {
 			return nil, nil, err
 		}
-		reqDeps = append(reqDeps,
-			vision.Named(cfg.MugVisionServiceName).String(),
-			cfg.MugObservePoseSwitcherName,
-		)
 	}
 
 	if cfg.CanServeHotChocolate && !cfg.CanServeMugDrinks {
@@ -758,16 +740,16 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		}
 	}
 
-	if cfg.IceDispenseBoardName != "" {
-		optDeps = append(optDeps, board.Named(cfg.IceDispenseBoardName).String())
-	}
-
 	if cfg.HotWaterPourSec < 0 || cfg.HotWaterPourSec > maxHotWaterPourSec ||
 		cfg.AmericanoHotWaterPourSec < 0 || cfg.AmericanoHotWaterPourSec > maxHotWaterPourSec {
 		return nil, nil, fmt.Errorf("%s: hot_water_pour_sec and americano_hot_water_pour_sec must be between 0 and %v (the machine stops the pour itself after about 30 s)", path, maxHotWaterPourSec)
 	}
 	if cfg.HotWaterOpenDegs < 0 || cfg.HotWaterOpenDegs > 90 {
 		return nil, nil, fmt.Errorf("%s: hot_water_open_degs must be between 0 and 90", path)
+	}
+
+	if err := validateIceDwell(cfg, path); err != nil {
+		return nil, nil, err
 	}
 
 	if err := validateKeepAlive(cfg, path); err != nil {

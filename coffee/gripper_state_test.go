@@ -81,6 +81,7 @@ func TestGrabAndVerifyHolding(t *testing.T) {
 }
 
 func TestOpenAndVerifyOpen(t *testing.T) {
+	stuck := errors.New("gripper did not move")
 	cases := []struct {
 		name                  string
 		successiveReads       []float64
@@ -88,27 +89,34 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 		timeoutSec            float64
 		openErr               error
 		setErr                error
+		grabErr               error
 		wantErr               bool
 		wantErrGripperNotOpen bool
 		wantReads             int
 		wantSets              int
+		wantGrabs             int
+		wantOpens             int
 	}{
-		{name: "open on first read", successiveReads: []float64{850}, wantReads: 1},
-		{name: "opens slowly", successiveReads: []float64{357, 500, 850}, timeoutSec: 5, wantReads: 3},
+		{name: "open on first read", successiveReads: []float64{850}, wantReads: 1, wantOpens: 1},
+		{name: "opens slowly", successiveReads: []float64{357, 500, 850}, timeoutSec: 5, wantReads: 3, wantOpens: 1},
 		// Orders 3cd8054b and 260531ab: the force-control open was accepted but the jaws stayed shut.
-		{name: "stuck shut recovers in position mode", successiveReads: []float64{357, 850}, timeoutSec: 0.001, wantReads: 2, wantSets: 1},
-		{name: "never opens", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 2, wantSets: 1},
-		{name: "position-mode retry errors", successiveReads: []float64{357}, timeoutSec: 0.001, setErr: errors.New("bus"), wantErr: true, wantErrGripperNotOpen: true, wantReads: 1, wantSets: 1},
+		{name: "stuck shut recovers in position mode", successiveReads: []float64{357, 850}, timeoutSec: 0.001, wantReads: 2, wantSets: 1, wantOpens: 1},
+		// Order 028d7e42: the position-mode retry left the jaws shut too.
+		{name: "stuck through position mode recovers after a grab", successiveReads: []float64{357, 357, 850}, timeoutSec: 0.001, wantReads: 3, wantSets: 1, wantGrabs: 1, wantOpens: 2},
+		{name: "never opens", successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 3, wantSets: 1, wantGrabs: 1, wantOpens: 2},
+		{name: "position-mode retry errors recovers after a grab", successiveReads: []float64{357, 850}, timeoutSec: 0.001, setErr: errors.New("bus"), wantReads: 2, wantSets: 1, wantGrabs: 1, wantOpens: 2},
+		{name: "grab errors", successiveReads: []float64{357}, timeoutSec: 0.001, grabErr: errors.New("bus"), wantErr: true, wantErrGripperNotOpen: true, wantReads: 2, wantSets: 1, wantGrabs: 1, wantOpens: 1},
 		// Order 44f8c46e: a driver that detects the ignored open fails the Open itself.
-		{name: "open errors recovers in position mode", openErr: errors.New("gripper did not move"), successiveReads: []float64{850}, wantReads: 1, wantSets: 1},
-		{name: "open errors never opens", openErr: errors.New("gripper did not move"), successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 1, wantSets: 1},
-		{name: "read error not stuck", doErr: errors.New("boom"), wantErr: true, wantErrGripperNotOpen: false, wantReads: 1},
+		{name: "open errors recovers in position mode", openErr: stuck, successiveReads: []float64{850}, wantReads: 1, wantSets: 1, wantOpens: 1},
+		{name: "open errors never opens", openErr: stuck, successiveReads: []float64{357}, timeoutSec: 0.001, wantErr: true, wantErrGripperNotOpen: true, wantReads: 1, wantSets: 1, wantGrabs: 1, wantOpens: 2},
+		{name: "read error not stuck", doErr: errors.New("boom"), wantErr: true, wantErrGripperNotOpen: false, wantReads: 1, wantOpens: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			opened, reads, sets := 0, 0, 0
+			opens, grabs, reads, sets := 0, 0, 0, 0
 			g := inject.NewGripper("g")
-			g.OpenFunc = func(context.Context, map[string]any) error { opened++; return tc.openErr }
+			g.OpenFunc = func(context.Context, map[string]any) error { opens++; return tc.openErr }
+			g.GrabFunc = func(context.Context, map[string]any) (bool, error) { grabs++; return false, tc.grabErr }
 			g.DoFunc = func(_ context.Context, cmd map[string]any) (map[string]any, error) {
 				if _, ok := cmd["set"]; ok {
 					sets++
@@ -132,8 +140,11 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 			if got := errors.Is(err, errGripperNotOpen); got != tc.wantErrGripperNotOpen {
 				t.Errorf("errors.Is(err, errGripperNotOpen) = %v, want %v (err=%v)", got, tc.wantErrGripperNotOpen, err)
 			}
-			if opened != 1 {
-				t.Errorf("Open called %d times, want exactly 1", opened)
+			if opens != tc.wantOpens {
+				t.Errorf("Open called %d times, want %d", opens, tc.wantOpens)
+			}
+			if grabs != tc.wantGrabs {
+				t.Errorf("Grab called %d times, want %d", grabs, tc.wantGrabs)
 			}
 			if sets != tc.wantSets {
 				t.Errorf("position-mode set called %d times, want %d", sets, tc.wantSets)

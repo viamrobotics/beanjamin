@@ -51,7 +51,7 @@ func TestClaimArmRefusesWhileClawsClamped(t *testing.T) {
 
 func TestLockThenGrabFilterIsRefused(t *testing.T) {
 	s := clampedCoffee(t)
-	_, err := s.executeAction(context.Background(), "grab_filter", false)
+	_, err := s.executeAction(context.Background(), "grab_filter", actionOptions{})
 	wantClampRefusal(t, "execute_action grab_filter", err)
 	if s.lease.busy() {
 		t.Error("a refused action must hand the arm back")
@@ -61,7 +61,7 @@ func TestLockThenGrabFilterIsRefused(t *testing.T) {
 func TestClampedRefusesOtherActions(t *testing.T) {
 	for _, name := range []string{"grind_coffee", "tamp_ground", "lock_portafilter", "clean_portafilter"} {
 		s := clampedCoffee(t)
-		_, err := s.executeAction(context.Background(), name, false)
+		_, err := s.executeAction(context.Background(), name, actionOptions{})
 		wantClampRefusal(t, "execute_action "+name, err)
 	}
 	s := clampedCoffee(t)
@@ -72,13 +72,13 @@ func TestClampedRefusesOtherActions(t *testing.T) {
 
 func TestClampedAllowsTheWaysOut(t *testing.T) {
 	s := clampedCoffee(t)
-	_, err := s.executeAction(context.Background(), "release_filter", false)
+	_, err := s.executeAction(context.Background(), "release_filter", actionOptions{})
 	if err == nil || errors.Is(err, errClawsClamped) || !strings.Contains(err.Error(), "no gripper") {
 		t.Errorf("release_filter while clamped: err = %v, want it past the guard (stopping at the missing gripper)", err)
 	}
 
 	s = clampedCoffee(t)
-	_, err = s.executeAction(context.Background(), "unlock_portafilter", false)
+	_, err = s.executeAction(context.Background(), "unlock_portafilter", actionOptions{})
 	if err == nil || errors.Is(err, errClawsClamped) || !strings.Contains(err.Error(), "unlock filter frame") {
 		t.Errorf("unlock_portafilter while clamped: err = %v, want it past the guard (stopping at the rebuild)", err)
 	}
@@ -116,7 +116,7 @@ func TestGrabFilterNeedsTheFilterReleased(t *testing.T) {
 	// After lock and release, execute_action grab_filter gets past both guards.
 	s := clampedCoffee(t)
 	s.scene().clawsClamped = false
-	_, err := s.executeAction(context.Background(), "grab_filter", false)
+	_, err := s.executeAction(context.Background(), "grab_filter", actionOptions{})
 	if err == nil || errors.Is(err, errClawsClamped) || !strings.Contains(err.Error(), "no gripper") {
 		t.Errorf("grab_filter after release: err = %v, want it past the guards (stopping at the missing gripper)", err)
 	}

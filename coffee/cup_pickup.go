@@ -29,7 +29,6 @@ const (
 const (
 	cleanCupAreaShieldFrameName   = "clean-cup-area-shield"
 	cleanGlassAreaShieldFrameName = "clean-glass-area-shield"
-	cleanMugAreaShieldFrameName   = "clean-mug-area-shield"
 )
 
 var errNoItemsDetected = errors.New("no items detected")
@@ -73,7 +72,6 @@ type pickupTarget struct {
 	graspZFromGeom   bool
 	shieldFrame      string
 	retreatSpeed     moveSpeed
-	handle           *HandleDimensions
 }
 
 func (s *beanjaminCoffee) cupPickupTarget() *pickupTarget {
@@ -111,33 +109,6 @@ func (s *beanjaminCoffee) glassPickupTarget() *pickupTarget {
 		shieldFrame:      cleanGlassAreaShieldFrameName,
 		retreatSpeed:     speedSlow,
 	}
-}
-
-func (s *beanjaminCoffee) mugPickupTarget() *pickupTarget {
-	return &pickupTarget{
-		label:            pickupLabelMug,
-		vision:           s.mugVision,
-		cameraName:       s.cupCameraName,
-		observeSw:        s.mugObserveSw,
-		observeHomePose:  mugPoseObserve,
-		approachRel:      s.cfg.MugApproachRelativePose,
-		grabRel:          s.cfg.MugGrabRelativePose,
-		maxAttempts:      pickupMaxAttempts(s.cfg.CupPickupMaxAttempts),
-		dims:             s.cfg.MugDimensions,
-		handle:           s.cfg.MugHandleDimensions,
-		noItemSpeak:      "I don't see a mug yet — please place one on the mug shelf. Trying again in 15 seconds.",
-		unreachableSpeak: "I can see a mug but I'm having trouble grabbing it — could you nudge it a little? Trying again in 15 seconds.",
-		shieldFrame:      cleanMugAreaShieldFrameName,
-		retreatSpeed:     speedArmDefault,
-	}
-}
-
-func (t *pickupTarget) heldGeometries(cand geom.Candidate) ([]spatialmath.Geometry, error) {
-	if t.handle == nil {
-		return []spatialmath.Geometry{cand.Geom}, nil
-	}
-	center := cand.Geom.Pose().Point().Add(r3.Vector{Y: t.grabRel.Y})
-	return geom.MugGeometries(center, t.dims.boxDims(), t.handle.DepthMm, t.handle.WidthMm, containerYaw(t.grabRel), t.label)
 }
 
 // detectObjects retries a failed detection because the RealSense intermittently refuses to build a
@@ -285,20 +256,6 @@ func (s *beanjaminCoffee) observeAtPose(ctx, cancelCtx context.Context, t *picku
 	return candidates, nil
 }
 
-func (s *beanjaminCoffee) areaShieldCollisions(shieldFrame string) []AllowedCollision {
-	if shieldFrame == "" {
-		return nil
-	}
-	out := []AllowedCollision{
-		{Frame1: componentClaws, Frame2: shieldFrame},
-		{Frame1: "gripper:claws", Frame2: shieldFrame},
-		{Frame1: "gripper:case-gripper", Frame2: shieldFrame},
-	}
-	return append(out, s.scene().heldItemSurfaceCollisions([]AllowedCollision{
-		{Frame1: heldItemFrameName, Frame2: shieldFrame},
-	})...)
-}
-
 func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarget, cand geom.Candidate) error {
 	centroid := cand.Centroid
 	if t.graspZFromGeom && cand.Geom != nil {
@@ -319,69 +276,19 @@ func (s *beanjaminCoffee) tryGrab(ctx, cancelCtx context.Context, t *pickupTarge
 		componentName: gripPoint,
 	}
 
-	_, fsInputs, err := s.armOnlyInputs(ctx)
-	if err != nil {
-		return err
-	}
-	approachPlan, err := s.planToRawPose(ctx, fsInputs, approachPD, nil, 0, nil)
-	if err != nil {
-		return fmt.Errorf("plan approach to centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
-	}
-	approachEnd, err := s.planEndArmInputs(approachPlan)
-	if err != nil {
-		return fmt.Errorf("approach plan to centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
-	}
-	grabPlan, err := s.planToRawPose(ctx, s.withArmInputs(fsInputs, approachEnd), grabPD, defaultApproachConstraint, 0, s.areaShieldCollisions(t.shieldFrame))
-	if err != nil {
-		return fmt.Errorf("plan grab of centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
+	recover := func() { s.recoverToObserve(ctx, cancelCtx, t) }
+	if err := s.reachAndGrab(ctx, t.label, approachPD, grabPD, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed, recover); err != nil {
+		return fmt.Errorf("%s centroid (x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err)
 	}
 
-	if err := s.executePlan(ctx, approachPlan, speedArmDefault); err != nil {
-		return fmt.Errorf("approach centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
-	}
-
-	if err := s.gripper.Open(ctx, nil); err != nil {
-		s.recoverToObserve(ctx, cancelCtx, t)
-		return fmt.Errorf("open gripper for grab: %w", err)
-	}
-	time.Sleep(gripperPause)
-
-	if err := s.executePlan(ctx, grabPlan, speedSlow); err != nil {
-		s.retreatAndRecoverToObserve(ctx, cancelCtx, t, approachPD)
-		return fmt.Errorf("grab centroid (x=%.1f, y=%.1f, z=%.1f): %w", centroid.X, centroid.Y, centroid.Z, err)
-	}
-
-	if err := s.grabAndVerifyHolding(ctx, t.label); err != nil {
-		s.retreatAndRecoverToObserve(ctx, cancelCtx, t, approachPD)
-		return fmt.Errorf("grab %s: %w", t.label, err)
-	}
-
-	geoms, err := t.heldGeometries(cand)
-	if err == nil {
-		err = s.attachDetectedGeometries(ctx, t.label, geoms)
-	}
-	if err != nil {
+	if err := s.attachDetectedGeometry(ctx, t.label, cand.Geom); err != nil {
 		s.activeOrderLogger().Warnf("dynamic %s pickup: attach geometry failed, continuing untracked: %v", t.label, err)
 	}
 
-	if err := s.retreatToApproach(ctx, t, approachPD); err != nil {
+	if err := s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed); err != nil {
 		return afterCommit(fmt.Errorf("retreat with %s grabbed (centroid x=%.1f, y=%.1f, z=%.1f): %w", t.label, centroid.X, centroid.Y, centroid.Z, err))
 	}
 	return nil
-}
-
-func (s *beanjaminCoffee) retreatToApproach(ctx context.Context, t *pickupTarget, approachPD *poseData) error {
-	return s.moveToRawPose(ctx, approachPD, defaultApproachConstraint, s.areaShieldCollisions(t.shieldFrame), t.retreatSpeed)
-}
-
-// The retreat runs before the jaws close: closing at the grab pose would catch
-// an item a snagged grab left between them (order 66936cfa).
-func (s *beanjaminCoffee) retreatAndRecoverToObserve(ctx, cancelCtx context.Context, t *pickupTarget, approachPD *poseData) {
-	if err := s.retreatToApproach(ctx, t, approachPD); err != nil {
-		s.activeOrderLogger().Warnf("dynamic %s pickup: recover: retreat to the approach pose: %v", t.label, err)
-		return
-	}
-	s.recoverToObserve(ctx, cancelCtx, t)
 }
 
 func (s *beanjaminCoffee) recoverToObserve(ctx, cancelCtx context.Context, t *pickupTarget) {
@@ -405,25 +312,12 @@ func (s *beanjaminCoffee) pickGlassDynamic(ctx, cancelCtx context.Context) error
 	return s.pickDynamic(ctx, cancelCtx, s.glassPickupTarget())
 }
 
-func (s *beanjaminCoffee) pickMugDynamic(ctx, cancelCtx context.Context) error {
-	return s.pickDynamic(ctx, cancelCtx, s.mugPickupTarget())
-}
-
 func (s *beanjaminCoffee) announceAndWaitForRetry(ctx, cancelCtx context.Context, t *pickupTarget, prompt string) error {
-	logger := s.activeOrderLogger()
 	recoverStep := Step{PoseName: t.observeHomePose, PoseSwitch: t.observeSw}
 	if mvErr := s.executeStep(ctx, cancelCtx, recoverStep); mvErr != nil {
-		logger.Warnf("dynamic %s pickup: return to %q before retry wait: %v", t.label, t.observeHomePose, mvErr)
+		s.activeOrderLogger().Warnf("dynamic %s pickup: return to %q before retry wait: %v", t.label, t.observeHomePose, mvErr)
 	}
-	if sayErr := s.speaker.SayAlways(ctx, prompt); sayErr != nil {
-		logger.Warnf("dynamic %s pickup: announcement failed: %v", t.label, sayErr)
-	}
-	select {
-	case <-time.After(noItemRetryDelay):
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("dynamic_%s_pickup: cancelled during retry wait: %w", t.label, ctx.Err())
-	}
+	return s.sayAndWaitForRetry(ctx, t.label, prompt)
 }
 
 type sweepResult struct {

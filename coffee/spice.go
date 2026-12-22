@@ -124,7 +124,7 @@ func (s *beanjaminCoffee) fetchSpiceShaker(ctx, cancelCtx context.Context, spice
 	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceGrabPose(spot), speedArmDefault)); err != nil {
 		return fmt.Errorf("fetch_spice: %w", err)
 	}
-	if err := s.grabAndVerifyHolding(ctx, spice+" shaker"); err != nil {
+	if err := s.closeGripper(ctx); err != nil {
 		return fmt.Errorf("fetch_spice: grab the %s shaker: %w", spice, err)
 	}
 	s.setHeldSpice(spice)

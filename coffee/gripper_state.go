@@ -113,34 +113,58 @@ func (s *beanjaminCoffee) openAndVerifyOpen(ctx context.Context) error {
 // gripperPositionModeOpenPos is the uFactory driver's own fully-open target.
 const gripperPositionModeOpenPos = 840.0
 
-func (s *beanjaminCoffee) openUntilOpen(ctx context.Context) error {
-	if err := s.gripper.Open(ctx, nil); err != nil {
-		err = fmt.Errorf("open: %w", err)
-		if ctx.Err() != nil {
-			return err
-		}
-		return s.retryOpenInPositionMode(ctx, err)
-	}
-	err := s.waitUntilOpen(ctx)
-	if !errors.Is(err, errGripperNotOpen) {
-		return err
-	}
-	return s.retryOpenInPositionMode(ctx, err)
+type openAttempt struct {
+	name string
+	run  func(ctx context.Context) error
 }
 
-// The G2's force-control open is sometimes accepted without the jaws moving, and
-// a driver that detects it fails the Open instead. The position-mode move
-// re-enables the gripper first; that has recovered it on the machine, though
-// not every time.
-func (s *beanjaminCoffee) retryOpenInPositionMode(ctx context.Context, cause error) error {
-	s.activeOrderLogger().Warnf("%v; retrying the open in position mode", cause)
-	if _, err := s.gripper.DoCommand(ctx, map[string]any{"set": gripperPositionModeOpenPos}); err != nil {
-		return fmt.Errorf("%w; position-mode retry: %w", cause, err)
+// The G2 sometimes reports an open as started and then stops with the jaws still
+// shut, or fails the Open outright. The position-mode move re-enables the gripper
+// first and has recovered it on the machine, though not every time; closing the
+// jaws before opening again has reset it when that did not.
+func (s *beanjaminCoffee) openAttempts() []openAttempt {
+	return []openAttempt{
+		{name: "open", run: func(ctx context.Context) error {
+			if err := s.gripper.Open(ctx, nil); err != nil {
+				return fmt.Errorf("open: %w", err)
+			}
+			return nil
+		}},
+		{name: "position-mode retry", run: func(ctx context.Context) error {
+			_, err := s.gripper.DoCommand(ctx, map[string]any{"set": gripperPositionModeOpenPos})
+			return err
+		}},
+		{name: "grab-then-open retry", run: func(ctx context.Context) error {
+			if _, err := s.gripper.Grab(ctx, nil); err != nil {
+				return fmt.Errorf("grab: %w", err)
+			}
+			return s.gripper.Open(ctx, nil)
+		}},
 	}
-	if err := s.waitUntilOpen(ctx); err != nil {
-		return fmt.Errorf("%v; after a position-mode retry: %w", cause, err)
+}
+
+func (s *beanjaminCoffee) openUntilOpen(ctx context.Context) error {
+	var failed error
+	for _, attempt := range s.openAttempts() {
+		if failed != nil {
+			s.activeOrderLogger().Warnf("%v; trying a %s", failed, attempt.name)
+		}
+		err := attempt.run(ctx)
+		if err == nil {
+			err = s.waitUntilOpen(ctx)
+			if !errors.Is(err, errGripperNotOpen) {
+				return err
+			}
+		} else if ctx.Err() != nil {
+			return err
+		}
+		if failed == nil {
+			failed = err
+		} else {
+			failed = fmt.Errorf("%w; after a %s: %w", failed, attempt.name, err)
+		}
 	}
-	return nil
+	return failed
 }
 
 func (s *beanjaminCoffee) waitUntilOpen(ctx context.Context) error {

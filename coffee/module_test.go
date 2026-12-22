@@ -31,8 +31,6 @@ func validBaseConfig() *Config {
 func validCanServeIcedConfig() *Config {
 	cfg := validBaseConfig()
 	cfg.CanServeIced = true
-	cfg.IceDispenseBoardName = "ice-board"
-	cfg.IceDispensePinName = "ice-pin"
 	cfg.GlassVisionServiceName = "glass-vis"
 	cfg.GlassObservePoseSwitcherName = "glass-observe-switch"
 	cfg.GlassApproachRelativePose = &RelativePose{}
@@ -352,21 +350,13 @@ func TestValidate_CanServeIced_Valid(t *testing.T) {
 	}
 }
 
-func TestValidate_CanServeIced_RequiresIceBoardName(t *testing.T) {
-	cfg := validCanServeIcedConfig()
-	cfg.IceDispenseBoardName = ""
-	_, _, err := cfg.Validate("")
-	if err == nil || !strings.Contains(err.Error(), "ice_board_name") {
-		t.Fatalf("expected ice_board_name required error, got %v", err)
-	}
-}
-
-func TestValidate_CanServeIced_RequiresIcePinName(t *testing.T) {
-	cfg := validCanServeIcedConfig()
-	cfg.IceDispensePinName = ""
-	_, _, err := cfg.Validate("")
-	if err == nil || !strings.Contains(err.Error(), "ice_pin_name") {
-		t.Fatalf("expected ice_pin_name required error, got %v", err)
+func TestValidate_IceDwellSecRange(t *testing.T) {
+	for _, sec := range []float64{-1, maxIceDwellSec + 1} {
+		cfg := validBaseConfig()
+		cfg.IceDwellSec = sec
+		if _, _, err := cfg.Validate(""); err == nil || !strings.Contains(err.Error(), "ice_dwell_sec") {
+			t.Errorf("ice_dwell_sec %v: err = %v, want it refused", sec, err)
+		}
 	}
 }
 

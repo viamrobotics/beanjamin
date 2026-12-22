@@ -34,6 +34,9 @@ type chunk struct {
 	ops   []*chunkOp
 	start referenceframe.FrameSystemInputs
 	begin *sceneState
+	// whole counts the allOrNothing stretches being recorded into the chunk;
+	// while one is, the chunk is never flushed.
+	whole int
 }
 
 func (c *chunk) add(op *chunkOp, planned *sceneState) {
@@ -105,6 +108,36 @@ func (s *beanjaminCoffee) inChunk(name string, record func() error) error {
 	return s.flushChunk()
 }
 
+// allOrNothing records a stretch of moves that must run whole or not at all,
+// such as the ice flap's hook, pull, hold and release. While it records, a
+// motion that cannot be built without the arm's joints fails instead of
+// flushing the moves recorded before it, and anything else that would flush
+// the chunk fails too. If record fails, whatever it recorded is dropped from
+// the chunk, so a caller that goes on to run the chunk's earlier moves
+// (brewAndPrep settles after a failed prep) never runs part of the stretch.
+// Outside a chunk (no run, or a sync region) the moves run as they are
+// recorded, so a caller must not rely on it there.
+func (s *beanjaminCoffee) allOrNothing(record func() error) error {
+	r := s.run
+	if r == nil || r.synced || r.chunk == nil {
+		return record()
+	}
+	c := r.chunk
+	kept, planned := len(c.ops), r.planned
+	c.whole++
+	err := record()
+	c.whole--
+	if err == nil {
+		return nil
+	}
+	c.ops = c.ops[:kept]
+	if kept == 0 {
+		c.start, c.begin = nil, nil
+	}
+	r.planned = planned
+	return err
+}
+
 func (s *beanjaminCoffee) handsOff(record func() error) (bool, error) {
 	r := s.run
 	if r == nil || r.synced || r.chunk == nil {
@@ -132,7 +165,7 @@ func (s *beanjaminCoffee) addMotion(ctx, cancelCtx context.Context, name string,
 
 func (s *beanjaminCoffee) recordMotion(r *armRun, op *chunkOp, build motionBuilder) error {
 	m, err := s.recordedMotion(r, build)
-	if err != nil && r.chunk.hasMotions() {
+	if err != nil && r.chunk.hasMotions() && r.chunk.whole == 0 {
 		if err := s.flushChunk(); err != nil {
 			return err
 		}
@@ -160,6 +193,9 @@ func (s *beanjaminCoffee) recordedMotion(r *armRun, build motionBuilder) (*motio
 }
 
 func (s *beanjaminCoffee) runMotionNow(ctx, cancelCtx context.Context, pause time.Duration, build motionBuilder) error {
+	if s.run != nil && s.run.dry != nil {
+		return errors.New("plan_only: this step moves the arm before the rest can be planned, so it cannot be planned on its own")
+	}
 	ctx, done := mergedCancelContext(ctx, cancelCtx)
 	defer done()
 	_, inputs, err := s.armOnlyInputs(ctx)
@@ -194,6 +230,9 @@ func (s *beanjaminCoffee) flushChunk() error {
 		return nil
 	}
 	c := r.chunk
+	if c.whole > 0 && r.err == nil && !r.failed.Load() {
+		return fmt.Errorf("chunk %q: something needed the arm's joints partway through a stretch that must run whole; nothing of it ran", c.name)
+	}
 	ops, start, begin := c.ops, c.start, c.begin
 	c.ops, c.start, c.begin = nil, nil, nil
 	if r.err != nil || r.failed.Load() {
@@ -263,6 +302,11 @@ func (s *beanjaminCoffee) flushChunk() error {
 }
 
 func (s *beanjaminCoffee) dispatch(r *armRun, m move) error {
+	if r.dry != nil {
+		r.dry.record(m)
+		r.ran(m)
+		return nil
+	}
 	if s.aheadRun() != nil {
 		r.queue(s, m)
 		return nil

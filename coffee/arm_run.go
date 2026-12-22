@@ -58,6 +58,10 @@ type armRun struct {
 	failed atomic.Bool
 	err    error
 	synced bool
+
+	// dry, when set, makes the run plan only: every move it would hand to the
+	// arm or gripper is recorded instead (plan_only).
+	dry *dryRun
 }
 
 func (s *beanjaminCoffee) startRun(ctx, cancelCtx context.Context, name string, planAhead bool) (end func() error) {
@@ -130,6 +134,11 @@ func (s *beanjaminCoffee) handOff(ctx context.Context, m move) error {
 	}
 	if r.chunk != nil && !r.synced {
 		r.chunk.add(&chunkOp{act: m}, r.planned)
+		return nil
+	}
+	if r.dry != nil {
+		r.dry.record(m)
+		r.ran(m)
 		return nil
 	}
 	if s.aheadRun() == nil {
