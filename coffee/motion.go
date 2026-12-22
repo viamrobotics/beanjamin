@@ -360,7 +360,7 @@ func (s *beanjaminCoffee) rebuildScene(ctx context.Context, doorOpenDegs, hotWat
 
 func (s *beanjaminCoffee) refreshFrameSystemIfClean(ctx context.Context) error {
 	sc := s.scene()
-	if sc.heldItemAttached || sc.heldMilk != "" || sc.heldSpice != "" || sc.filterFrameLocked || sc.stagedGlassPlaced || sc.stagedMugPlaced {
+	if sc.heldItemAttached || sc.heldMilk != "" || sc.heldSpice != "" || sc.filterFrameLocked || sc.clawsClamped || sc.stagedGlassPlaced || sc.stagedMugPlaced {
 		return nil
 	}
 	if err := s.resetFrameSystem(ctx); err != nil {

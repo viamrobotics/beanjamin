@@ -210,7 +210,7 @@ func (s *beanjaminCoffee) keepAliveLoop(w *keepAliveWindow) {
 		idle := st.now.Sub(st.lastActivity).Round(time.Second)
 		s.logger.Infof("keepalive: machine idle %s — purging the group head to hold brew temperature", idle)
 		err := s.runPurge(context.Background())
-		if errors.Is(err, errArmBusy) || errors.Is(err, errQueuePaused) || errors.Is(err, errServiceClosed) {
+		if errors.Is(err, errArmBusy) || errors.Is(err, errQueuePaused) || errors.Is(err, errClawsClamped) || errors.Is(err, errServiceClosed) {
 			s.logger.Debugf("keepalive: skipping this tick — %v", err)
 			continue
 		}

@@ -22,19 +22,38 @@ var (
 	errServiceClosed = errors.New("service closing")
 	errIceFlapHeld   = errors.New("the claws were left holding the ice maker's flap open, and any arm or gripper move " +
 		"would drag it — lift the claws off the flap by hand, then send 'proceed' (or 'reset_world')")
+	errClawsClamped = errors.New("the claws are still closed on the portafilter locked in the group head: " +
+		"send release_filter (or unlock_portafilter) first; if the claws were freed by hand, send 'proceed' (or 'reset_world')")
 )
 
 // claimArm claims the arm for a routine that moves the arm or the gripper:
-// every execute_action (plan_only included), the troubleshooting commands, the
-// order queue and the keepalive purge. automated claims respect the pause
+// every execute_action (plan_only included) but the two that free the claws
+// (actionsAllowedWhileClamped), the troubleshooting commands, the order queue
+// and the keepalive purge. automated claims respect the pause
 // (claimAutomated). Only proceed and reset_world, which forget the arm's
-// leftovers, claim the lease without it.
+// leftovers, claim the lease without any check.
 //
 // It is refused while the settled scene has the claws holding the ice flap
 // open (a cancel or fault mid-pull): the planner ignores collisions a move
 // starts in, so a move from there would plan straight out of the flap's box
 // and drag the flap with it.
+//
+// It is also refused while the claws are closed on the portafilter locked in
+// the group head (after lock_portafilter or grab_filter, until release_filter
+// or unlock_portafilter), for the same reason: the locked filter is a fixed
+// obstacle, and a move from there would drag the espresso machine with it.
 func (s *beanjaminCoffee) claimArm(who string, automated bool) (context.Context, error) {
+	return s.claimChecked(who, automated, true)
+}
+
+// claimToFreeClaws claims the arm for what frees the claws from the locked
+// portafilter (release_filter, unlock_portafilter, opening or closing the
+// gripper): still refused while the claws hold the ice flap open.
+func (s *beanjaminCoffee) claimToFreeClaws(who string) (context.Context, error) {
+	return s.claimChecked(who, false, false)
+}
+
+func (s *beanjaminCoffee) claimChecked(who string, automated, refuseClamped bool) (context.Context, error) {
 	claim := s.lease.claimManual
 	if automated {
 		claim = s.lease.claimAutomated
@@ -43,9 +62,14 @@ func (s *beanjaminCoffee) claimArm(who string, automated bool) (context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if sc := s.settledScene; sc != nil && sc.iceFlapOpen {
+	sc := s.settledScene
+	if sc != nil && sc.iceFlapOpen {
 		s.lease.release()
 		return nil, fmt.Errorf("%s: %w", who, errIceFlapHeld)
+	}
+	if refuseClamped && sc != nil && sc.clawsClamped {
+		s.lease.release()
+		return nil, fmt.Errorf("%s: %w", who, errClawsClamped)
 	}
 	return cancelCtx, nil
 }

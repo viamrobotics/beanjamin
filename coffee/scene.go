@@ -23,6 +23,11 @@ type sceneState struct {
 	heldSpice string
 
 	filterFrameLocked bool
+	// clawsClamped: the claws are closed on the portafilter handle while the
+	// portafilter is locked in the group head (set by lock_portafilter and
+	// grab_filter, cleared by release_filter and unlock_portafilter). While
+	// it holds, claimArm refuses every arm move but those two.
+	clawsClamped bool
 
 	stagedGlassPlaced bool
 	stagedMugPlaced   bool
@@ -74,6 +79,13 @@ func copyFrameSystem(fs *referenceframe.FrameSystem) (*referenceframe.FrameSyste
 		return nil, fmt.Errorf("copy frame system: %w", err)
 	}
 	return out, nil
+}
+
+func (s *beanjaminCoffee) setClawsClamped(clamped bool) error {
+	return s.editScene(func(sc *sceneState) error {
+		sc.clawsClamped = clamped
+		return nil
+	})
 }
 
 func (s *beanjaminCoffee) scene() *sceneState {

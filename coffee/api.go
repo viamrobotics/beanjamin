@@ -270,7 +270,10 @@ func (s *beanjaminCoffee) handleOpenGripper(ctx context.Context) (map[string]any
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	cancelCtx, err := s.claimArm("open_gripper", false)
+	// claimToFreeClaws, not claimArm (nor in close_gripper): opening the claws
+	// is what frees them from a locked portafilter, and the gripper moves
+	// nothing else.
+	cancelCtx, err := s.claimToFreeClaws("open_gripper")
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +289,7 @@ func (s *beanjaminCoffee) handleCloseGripper(ctx context.Context) (map[string]an
 	if s.gripper == nil {
 		return nil, fmt.Errorf("no gripper configured")
 	}
-	cancelCtx, err := s.claimArm("close_gripper", false)
+	cancelCtx, err := s.claimToFreeClaws("close_gripper")
 	if err != nil {
 		return nil, err
 	}

@@ -124,6 +124,13 @@ func (s *beanjaminCoffee) actionFuncs() map[string]func(ctx, cancelCtx context.C
 	return actions
 }
 
+// actionsAllowedWhileClamped are the actions claimArm lets run while the
+// claws are closed on the locked portafilter: the two that free them.
+var actionsAllowedWhileClamped = map[string]bool{
+	"release_filter":     true,
+	"unlock_portafilter": true,
+}
+
 // iceActions are the ice maker's steps (coffee/ice_station.go), each of
 // which accepts plan_only.
 func (s *beanjaminCoffee) iceActions() map[string]func(ctx, cancelCtx context.Context) error {
@@ -187,7 +194,12 @@ func (s *beanjaminCoffee) executeAction(ctx context.Context, name string, opts a
 		ctx = withIceDwell(ctx, opts.iceDwell)
 	}
 
-	cancelCtx, err := s.claimArm("execute_action "+name, false)
+	who := "execute_action " + name
+	claim := s.claimArm
+	if actionsAllowedWhileClamped[name] {
+		claim = func(who string, _ bool) (context.Context, error) { return s.claimToFreeClaws(who) }
+	}
+	cancelCtx, err := claim(who, false)
 	if err != nil {
 		return nil, err
 	}

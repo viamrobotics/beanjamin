@@ -2,6 +2,7 @@ package coffee
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -76,12 +77,21 @@ func (s *beanjaminCoffee) lockPortaFilter(ctx, cancelCtx context.Context) error 
 	if err := s.lockFilterFrame(ctx); err != nil {
 		return fmt.Errorf("lock filter frame: %w", err)
 	}
-	return nil
+	return s.setClawsClamped(true)
 }
 
 func (s *beanjaminCoffee) unlockPortaFilter(ctx, cancelCtx context.Context) error {
+	// The rebuild below forgets the clamp along with the lock; keep it until
+	// the portafilter is out of the group head, so a failed pivot still
+	// leaves only release_filter and unlock_portafilter able to move the arm.
+	clamped := s.scene().clawsClamped
 	if err := s.unlockFilterFrame(ctx); err != nil {
 		return fmt.Errorf("unlock filter frame: %w", err)
+	}
+	if clamped {
+		if err := s.setClawsClamped(true); err != nil {
+			return err
+		}
 	}
 	steps := []Step{
 		{PoseName: filterPoseCoffeeIn, PoseSwitch: s.filterSw, PivotFromPose: filterPoseCoffeeLockedFinal, PivotDegreesPerStep: 5,
@@ -107,7 +117,10 @@ func (s *beanjaminCoffee) unlockPortaFilter(ctx, cancelCtx context.Context) erro
 	} else {
 		withdraw.AllowedCollisions = coffeeBrewingCollisions
 	}
-	return s.runSteps(ctx, cancelCtx, "unlock_portafilter", append(steps, withdraw)...)
+	if err := s.runSteps(ctx, cancelCtx, "unlock_portafilter", append(steps, withdraw)...); err != nil {
+		return err
+	}
+	return s.setClawsClamped(false)
 }
 
 func (s *beanjaminCoffee) moveGripperToPoseWithVerify(ctx, cancelCtx context.Context, poseName string) error {
@@ -133,12 +146,15 @@ func (s *beanjaminCoffee) releaseFilter(ctx, cancelCtx context.Context) error {
 	if err := s.moveGripperToPoseWithVerify(ctx, cancelCtx, clawPoseFilterReleased); err != nil {
 		return fmt.Errorf("release_filter: %w", err)
 	}
-	return nil
+	return s.setClawsClamped(false)
 }
 
 func (s *beanjaminCoffee) grabFilter(ctx, cancelCtx context.Context) error {
 	if s.gripper == nil {
 		return fmt.Errorf("grab_filter: no gripper configured")
+	}
+	if err := s.checkFilterReleased(); err != nil {
+		return fmt.Errorf("grab_filter: %w", err)
 	}
 
 	approachStep := Step{PoseName: clawPoseFilterReleased, PoseSwitch: s.clawsSw}
@@ -150,6 +166,24 @@ func (s *beanjaminCoffee) grabFilter(ctx, cancelCtx context.Context) error {
 		return fmt.Errorf("grab_filter: %w", err)
 	}
 	s.handOffEffect(func() { s.portafilterInMachine.Store(false) })
+	return s.setClawsClamped(true)
+}
+
+// checkFilterReleased refuses grab_filter unless the portafilter was locked
+// into the group head and the claws let go of it: its first move takes the
+// open claws to filter_released, which drags the machine if they are still
+// closed on the handle. It reads the planned scene, not portafilterInMachine,
+// because an order plans grab_filter before its arm may have reached the
+// release.
+func (s *beanjaminCoffee) checkFilterReleased() error {
+	sc := s.scene()
+	if sc.clawsClamped {
+		return errClawsClamped
+	}
+	if !sc.filterFrameLocked {
+		return errors.New("the portafilter is not locked in the group head with the claws released: " +
+			"send lock_portafilter, then release_filter")
+	}
 	return nil
 }
 

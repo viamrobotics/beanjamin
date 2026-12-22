@@ -68,6 +68,8 @@ func (s *beanjaminCoffee) waitForArm() (context.Context, bool) {
 		switch {
 		case errors.Is(err, errQueuePaused):
 			reason = "paused"
+		case errors.Is(err, errClawsClamped):
+			reason = "clamped"
 		case errors.Is(err, errIceFlapHeld):
 			reason = "ice flap"
 		}
