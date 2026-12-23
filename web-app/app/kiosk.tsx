@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -28,6 +28,9 @@ const FaceRegister = dynamic(
 );
 import { OrderConfirmation } from "./order/order-confirmation";
 import { Profile } from "./order/profile";
+import { NotMe } from "./order/not-me";
+import { dismiss, noDismissals, observe } from "./order/dismissals";
+import { nextGreeting, type Greeting } from "./order/greeting";
 import { ReportIssue } from "./order/report-issue";
 import { Refills } from "./order/refills";
 import { OrderTracker } from "./order/order-tracker";
@@ -63,7 +66,8 @@ type Step =
   | "confirmation"
   | "profile"
   | "report"
-  | "refills";
+  | "refills"
+  | "not-me";
 
 type TrackerMode = "hidden" | "auto" | "manual";
 
@@ -71,7 +75,7 @@ const TRACKER_PANEL_WIDTH = "w-[min(560px,45vw)]";
 
 const DEFAULT_IDENTIFY_INTERVAL_MS = 1000;
 const MIN_IDENTIFY_INTERVAL_MS = 250;
-const DEFAULT_CLEAR_AFTER_SEC = 2;
+const DEFAULT_CLEAR_AFTER_SEC = 10;
 
 const LOST_CONNECTION_MSG =
   "Lost connection to the machine. Please wait for it to reconnect and try again.";
@@ -145,6 +149,7 @@ export function Kiosk() {
   const [misspelled, setMisspelled] = useState("");
   const [loading, setLoading] = useState(false);
   const [welcomeBack, setWelcomeBack] = useState<string | null>(null);
+  const dismissalsRef = useRef(noDismissals());
   const [faceStepEmail, setFaceStepEmail] = useState<string | null>(null);
   const [usuals, setUsuals] = useState<Usual[]>([]);
   const orderableUsuals = usuals.filter(
@@ -235,35 +240,37 @@ export function Kiosk() {
     if (step !== "welcome" || !connected || !viamConn) return;
     if (prefillEmail.trim()) return;
     let cancelled = false;
-    let greeted: string | null = null;
-    let misses = 0;
+    let held: Greeting | null = null;
     (async () => {
       while (!cancelled) {
         try {
           const id = await identifyCustomer(viamConn);
           if (cancelled) return;
-          if (id.identified && id.name) {
-            misses = 0;
-            if (greeted !== id.name) {
-              greeted = id.name;
-              setName(id.name);
-              setEmail(id.email ?? "");
-              setWelcomeBack(id.name);
-              setUsuals([]);
-              console.log("[app] welcome back:", id.name);
-              const who = id.name;
-              getUsualOrders(viamConn, id.email ?? "")
-                .then((found) => {
-                  if (!cancelled && greeted === who) setUsuals(toUsuals(found));
-                })
-                .catch((err) =>
-                  console.log("[app] usuals lookup skipped:", err),
-                );
-            }
-          } else if (greeted && ++misses >= missesToClear) {
+          const now = Date.now();
+          const o = observe(dismissalsRef.current, id, now, missesToClear);
+          dismissalsRef.current = o.dismissals;
+          const g = nextGreeting(
+            held,
+            o.suppressed ? { identified: false } : id,
+            now,
+            clearAfterSec * 1000,
+          );
+          held = g.greeting;
+          if (g.changed && held) {
+            const who = held.email;
+            setName(held.name);
+            setEmail(held.email);
+            setWelcomeBack(held.name);
+            setUsuals([]);
+            console.log("[app] welcome back:", held.name);
+            getUsualOrders(viamConn, who)
+              .then((found) => {
+                if (!cancelled && held?.email === who)
+                  setUsuals(toUsuals(found));
+              })
+              .catch((err) => console.log("[app] usuals lookup skipped:", err));
+          } else if (g.changed) {
             console.log("[app] customer left, clearing greeting");
-            greeted = null;
-            misses = 0;
             setName(prefillName);
             setEmail(prefillEmail);
             setWelcomeBack(null);
@@ -286,6 +293,7 @@ export function Kiosk() {
     prefillEmail,
     identifyIntervalMs,
     missesToClear,
+    clearAfterSec,
   ]);
 
   useEffect(() => {
@@ -432,6 +440,30 @@ export function Kiosk() {
     setUsuals([]);
   }
 
+  // The welcome card (or the profile page) greeted the wrong person and they
+  // said "Not me": stop greeting that match while they stay, and forget the
+  // greeting. The step is the caller's to choose.
+  function handleNotMe() {
+    const matched = email.trim();
+    if (matched) {
+      dismissalsRef.current = dismiss(dismissalsRef.current, matched, Date.now());
+    }
+    setName(prefillName);
+    setEmail(prefillEmail);
+    setWelcomeBack(null);
+    setFaceStepEmail(null);
+    setUsuals([]);
+  }
+
+  function startOrder() {
+    setSelectedDrink(null);
+    setSelectedBeans(REGULAR_BEANS);
+    setFulfillment("pickup");
+    setMilk("");
+    setSpice("");
+    setStep("drink");
+  }
+
   function leaveReport() {
     setStep("welcome");
   }
@@ -500,6 +532,16 @@ export function Kiosk() {
       );
     }
 
+    if (step === "not-me") {
+      return (
+        <NotMe
+          onTeach={() => setStep("profile")}
+          onJustOrder={startOrder}
+          onBack={() => setStep("welcome")}
+        />
+      );
+    }
+
     if (step === "profile") {
       return (
         <Profile
@@ -508,6 +550,7 @@ export function Kiosk() {
           recognizedName={welcomeBack}
           recognizedEmail={email}
           onBack={leaveProfile}
+          onNotMe={handleNotMe}
         />
       );
     }
@@ -737,6 +780,18 @@ export function Kiosk() {
                 ][Math.floor(Math.random() * 5)]
               }
             </p>
+            {!prefillEmail.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleNotMe();
+                  setStep("not-me");
+                }}
+                className="mt-3 text-sm text-neutral-500 underline underline-offset-4 hover:text-neutral-900 transition-colors"
+              >
+                Not {welcomeBack}?
+              </button>
+            )}
           </div>
         )}
 
@@ -779,14 +834,7 @@ export function Kiosk() {
         )}
 
         <button
-          onClick={() => {
-            setSelectedDrink(null);
-            setSelectedBeans(REGULAR_BEANS);
-            setFulfillment("pickup");
-            setMilk("");
-            setSpice("");
-            setStep("drink");
-          }}
+          onClick={startOrder}
           disabled={!connected}
           className="anim-in-hero press px-12 sm:px-20 py-4 text-lg font-medium whitespace-nowrap bg-neutral-900 text-white rounded-full transition-colors hover:bg-neutral-800 disabled:bg-neutral-300 disabled:cursor-not-allowed disabled:hover:bg-neutral-300"
           style={{ animationDelay: welcomeBack ? "1400ms" : "1200ms" }}

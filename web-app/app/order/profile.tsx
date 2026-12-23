@@ -50,6 +50,7 @@ export function Profile({
   recognizedName,
   recognizedEmail,
   onBack,
+  onNotMe,
 }: {
   viamConn: ViamConnection | null;
   connected: boolean;
@@ -57,12 +58,15 @@ export function Profile({
   recognizedName: string | null;
   recognizedEmail: string;
   onBack: () => void;
+  /** The customer said the recognised person isn't them. */
+  onNotMe?: () => void;
 }) {
   const recognized = !!recognizedName && !!recognizedEmail.trim();
   const [phase, setPhase] = useState<Phase>(recognized ? "view" : "email");
   const [email, setEmail] = useState(recognized ? recognizedEmail.trim() : "");
   const [typedEmail, setTypedEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
+  const [newName, setNewName] = useState("");
 
   const [profile, setProfile] = useState<FaceProfile | null>(null);
   const [loading, setLoading] = useState(false);
@@ -98,7 +102,9 @@ export function Profile({
   }, [phase, email, viamConn, reloadKey]);
 
   function notMe() {
+    if (recognized && !typedEmail) onNotMe?.();
     setProfile(null);
+    setNewName("");
     setEmail("");
     setEmailInput("");
     setError(null);
@@ -135,10 +141,11 @@ export function Profile({
     }
   }
 
-  if (phase === "add" && profile?.name) {
+  const enrollName = profile?.name || newName.trim();
+  if (phase === "add" && enrollName) {
     return (
       <FaceRegister
-        name={profile.name}
+        name={enrollName}
         email={email}
         viamConn={viamConn}
         onBack={() => setPhase("view")}
@@ -161,7 +168,7 @@ export function Profile({
               What&apos;s your email?
             </h1>
             <p className="anim-in text-neutral-500 text-center text-sm">
-              The one you gave when we first took your photos.
+              The one you use when you order here.
             </p>
           </div>
           <input
@@ -209,9 +216,29 @@ export function Profile({
             </h1>
             <p className="text-neutral-500 text-sm break-all">{email}</p>
             <p className="text-neutral-500 text-sm">
-              Photos are saved when you place an order with an email and say
-              yes to &ldquo;remember your face&rdquo;.
+              Add your name and a few photos and I&apos;ll recognise you next
+              time.
             </p>
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) =>
+                e.key === "Enter" && newName.trim() && setPhase("add")
+              }
+              placeholder="Your name"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              className="w-full px-5 py-3 bg-neutral-50 border-2 border-neutral-200 rounded-2xl text-neutral-900 text-base outline-none focus:border-neutral-400 transition-colors font-sans"
+            />
+            <button
+              onClick={() => setPhase("add")}
+              disabled={!newName.trim() || !connected}
+              className="press w-full py-5 text-base font-medium bg-black text-white rounded-full hover:bg-neutral-800 transition-colors disabled:opacity-30"
+            >
+              Set one up
+            </button>
             <button
               onClick={notMe}
               className="press px-8 py-3 text-base font-medium bg-neutral-100 text-neutral-700 rounded-full hover:bg-neutral-200 transition-colors"
