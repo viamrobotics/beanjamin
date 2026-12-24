@@ -114,7 +114,7 @@ func (s *beanjaminCoffee) glassPickupTarget() *pickupTarget {
 // detectObjects retries a failed detection because the RealSense intermittently refuses to build a
 // point cloud from a color frame older than ~1 s ("no recent color frame"), while the next frame is
 // usually fresh.
-func detectObjects(ctx context.Context, svc vision.Service, logger logging.Logger) ([]*viz.Object, error) {
+func (s *beanjaminCoffee) detectObjects(ctx context.Context, svc vision.Service, logger logging.Logger) ([]*viz.Object, error) {
 	var err error
 	for attempt := 1; attempt <= detectAttempts; attempt++ {
 		var objects []*viz.Object
@@ -129,7 +129,7 @@ func detectObjects(ctx context.Context, svc vision.Service, logger logging.Logge
 		select {
 		case <-ctx.Done():
 			return nil, errors.Join(err, ctx.Err())
-		case <-time.After(detectRetryDelay):
+		case <-s.after(detectRetryDelay):
 		}
 	}
 	return nil, fmt.Errorf("after %d attempts: %w", detectAttempts, err)
@@ -141,7 +141,7 @@ func (s *beanjaminCoffee) observeVantage(ctx context.Context, t *pickupTarget) (
 	// Pass an empty camera name so the vision service falls back to its own
 	// configured default camera. t.cameraName is still used below to transform
 	// detection centroids from the camera frame into world coords.
-	objects, err := detectObjects(ctx, t.vision, logger)
+	objects, err := s.detectObjects(ctx, t.vision, logger)
 	if err != nil {
 		return nil, fmt.Errorf("detect: %w", err)
 	}
@@ -296,7 +296,7 @@ func (s *beanjaminCoffee) recoverToObserve(ctx, cancelCtx context.Context, t *pi
 	if _, err := s.gripper.Grab(ctx, nil); err != nil {
 		logger.Warnf("dynamic %s pickup: recover: close gripper: %v", t.label, err)
 	}
-	time.Sleep(gripperPause)
+	<-s.after(gripperPause)
 
 	observeStep := Step{PoseName: t.observeHomePose, PoseSwitch: t.observeSw}
 	if err := s.executeStep(ctx, cancelCtx, observeStep); err != nil {

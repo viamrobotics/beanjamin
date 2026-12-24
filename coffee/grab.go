@@ -3,7 +3,6 @@ package coffee
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 // areaShieldCollisions lets the claws, and the held item if one is attached at
@@ -57,7 +56,7 @@ func (s *beanjaminCoffee) reachAndGrab(
 		recover()
 		return fmt.Errorf("open gripper for grab: %w", err)
 	}
-	time.Sleep(gripperPause)
+	<-s.after(gripperPause)
 
 	// The claws back out before recover closes the jaws: closing at the grab
 	// pose would catch an item a snagged grab left between them (order 66936cfa).
@@ -84,7 +83,7 @@ func (s *beanjaminCoffee) sayAndWaitForRetry(ctx context.Context, label, prompt 
 		s.activeOrderLogger().Warnf("%s pickup: announcement failed: %v", label, sayErr)
 	}
 	select {
-	case <-time.After(noItemRetryDelay):
+	case <-s.after(noItemRetryDelay):
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("%s pickup: cancelled during retry wait: %w", label, ctx.Err())

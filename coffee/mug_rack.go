@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/golang/geo/r3"
 	"go.viam.com/rdk/module/trace"
@@ -106,7 +105,7 @@ func (s *beanjaminCoffee) closeJawsAfterMiss(ctx context.Context) {
 	if _, err := s.gripper.Grab(ctx, nil); err != nil {
 		s.activeOrderLogger().Warnf("mug rack pickup: close the jaws after a miss: %v", err)
 	}
-	time.Sleep(gripperPause)
+	<-s.after(gripperPause)
 }
 
 // cycleMugs takes a mug off the rack and serves it, over and over, until it is

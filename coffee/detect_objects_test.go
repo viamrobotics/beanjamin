@@ -37,7 +37,7 @@ func TestDetectObjectsRetriesCameraErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			objects, err := detectObjects(context.Background(), visionFailingFirst(tc.failures, &calls), logging.NewTestLogger(t))
+			objects, err := (&beanjaminCoffee{}).detectObjects(context.Background(), visionFailingFirst(tc.failures, &calls), logging.NewTestLogger(t))
 			if calls != tc.wantCalls {
 				t.Fatalf("calls = %d, want %d", calls, tc.wantCalls)
 			}
@@ -64,7 +64,7 @@ func TestDetectObjectsStopsWhenCancelled(t *testing.T) {
 		return nil, errStaleFrame
 	}
 
-	_, err := detectObjects(ctx, svc, logging.NewTestLogger(t))
+	_, err := (&beanjaminCoffee{}).detectObjects(ctx, svc, logging.NewTestLogger(t))
 	if calls != 1 {
 		t.Fatalf("calls = %d, want 1", calls)
 	}
