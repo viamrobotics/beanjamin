@@ -82,6 +82,7 @@ type beanjaminCoffee struct {
 	issueSink             issueSink
 	usageSensor           sensor.Sensor
 	machineActivity       *machineActivityStore
+	keepAliveWindow       *keepAliveWindow
 	drinkDurations        *drinkDurationStore
 	cupVision             vision.Service
 	cupCameraName         string
@@ -342,13 +343,13 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 	}
 
 	if conf.KeepAlive != nil {
-		window, err := newKeepAliveWindow(conf.KeepAlive)
+		s.keepAliveWindow, err = newKeepAliveWindow(conf.KeepAlive)
 		if err != nil {
 			cancelFunc()
 			return nil, fmt.Errorf("keepalive: %w", err)
 		}
 		s.machineActivity = newMachineActivityStore(logger)
-		go s.keepAliveLoop(window)
+		go s.keepAliveLoop()
 	}
 
 	s.slotDisplays = newSlotDisplays(deps, conf.ServingSlotDisplays, logger)

@@ -530,7 +530,8 @@ Returns:
   "iced_available": true,
   "mug_drinks_available": true,
   "hot_chocolate_available": false,
-  "spice_options": ["cinnamon", "nutmeg"]
+  "spice_options": ["cinnamon", "nutmeg"],
+  "within_keepalive_hours": true
 }
 ```
 
@@ -539,6 +540,8 @@ Returns:
 `iced_available` is `can_serve_iced`: whether `prepare_order` accepts the iced drinks. The kiosk greys them out when it is `false`. The ice maker has no connection of its own to check: the arm works it.
 
 `mug_drinks_available` is `can_serve_mug_drinks`: whether `prepare_order` accepts `americano` and `hot_water`. The kiosk greys both out when it is `false` or absent. `hot_chocolate_available` is `can_serve_hot_chocolate`, and gates `hot_chocolate` the same way.
+
+`within_keepalive_hours` is whether the machine's clock is inside the `keepalive` window (its `days`, `auto_start` to `end`, in its `timezone`). It is absent when `keepalive` is not configured. It says nothing about whether the espresso machine is actually on. When it is `false`, the kiosk asks the customer to confirm the machine is on and warm before it places the order; `prepare_order` itself accepts orders at any hour.
 
 `bean_options` lists the beans an order may name, `regular` first, so a client can offer the choice. `can_serve_decaf` (whether `decaf` is among them) and the legacy `drink` ids are kept for older clients; see "Legacy decaf ids" under `prepare_order`.
 
