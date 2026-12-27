@@ -149,16 +149,16 @@ func TestPauseBlocksOnlyAutomatedClaims(t *testing.T) {
 	if s.lease.busy() {
 		t.Fatal("a refused claim must not take the arm")
 	}
-	if _, err := s.lease.claimManual("reset_world"); err != nil {
+	claimCtx, err := s.lease.claimManual("reset_world")
+	if err != nil {
 		t.Fatalf("manual claim while paused: %v, want it allowed", err)
 	}
 	if _, err := s.lease.claimAutomated("keepalive purge"); !errors.Is(err, errArmBusy) {
 		t.Errorf("automated claim while held: err = %v, want errArmBusy", err)
 	}
-	s.lease.release()
 
-	if !s.lease.unpause() {
-		t.Fatal("unpause should report the pause it lifted")
+	if wasPaused, err := s.lease.releaseAndUnpause(claimCtx); err != nil || !wasPaused {
+		t.Fatalf("releaseAndUnpause = %v, %v, want it to report the pause it lifted", wasPaused, err)
 	}
 	if _, err := s.lease.claimAutomated("order queue"); err != nil {
 		t.Fatalf("automated claim after proceed: %v", err)

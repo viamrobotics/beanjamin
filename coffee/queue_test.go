@@ -48,7 +48,10 @@ func newTestCoffee(t *testing.T, cfg *Config) (*beanjaminCoffee, *fakeSpeech) {
 		cfg = &Config{BeanOptions: []BeanOption{{Name: "decaf"}}}
 	}
 	sp := &fakeSpeech{}
+	cancelCtx, cancelFunc := context.WithCancel(context.Background())
+	t.Cleanup(cancelFunc)
 	return &beanjaminCoffee{
+		lease:    armLease{cancelCtx: cancelCtx, cancelFunc: cancelFunc},
 		logger:   logging.NewTestLogger(t),
 		cfg:      cfg,
 		queue:    order.NewQueue(),

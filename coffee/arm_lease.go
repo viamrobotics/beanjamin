@@ -14,12 +14,16 @@ type armLease struct {
 	holder     string
 	paused     bool
 	closed     bool
+
+	pauseSaveMu sync.Mutex
+	pauseFile   string
 }
 
 var (
 	errArmBusy       = errors.New("a sequence is already running")
 	errQueuePaused   = errors.New("the queue is paused — send 'proceed' to resume")
 	errServiceClosed = errors.New("service closing")
+	errCancelled     = errors.New("cancelled before it finished — the queue stays paused")
 	errIceFlapHeld   = errors.New("the claws were left holding the ice maker's flap open, and any arm or gripper move " +
 		"would drag it — lift the claws off the flap by hand, then send 'proceed' (or 'reset_world')")
 )
@@ -80,12 +84,32 @@ func (l *armLease) pause() {
 	l.paused = true
 }
 
-func (l *armLease) unpause() bool {
+// releaseAndUnpause gives the arm back and lifts the pause in one step. It
+// leaves the pause alone when claimCtx, from the holder's claim, was cancelled:
+// that cancel is newer than the request to resume.
+func (l *armLease) releaseAndUnpause(claimCtx context.Context) (wasPaused bool, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	was := l.paused
+	l.holder = ""
+	if claimCtx.Err() != nil {
+		return false, errCancelled
+	}
+	wasPaused = l.paused
 	l.paused = false
-	return was
+	return wasPaused, nil
+}
+
+// savePause brings the pause file in line with paused. It reads paused itself,
+// under its own lock, so that of two racing saves the last one writes the
+// latest state. It never holds mu while on the disk: a slow disk must not hold
+// up a cancel.
+func (l *armLease) savePause() error {
+	l.pauseSaveMu.Lock()
+	defer l.pauseSaveMu.Unlock()
+	if l.pauseFile == "" {
+		return nil
+	}
+	return writePause(l.pauseFile, l.isPaused())
 }
 
 func (l *armLease) shutdown() (held bool) {
