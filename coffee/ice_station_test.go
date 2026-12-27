@@ -534,7 +534,7 @@ func TestIceFlapLeftOpenRefusesArmMotionUntilProceed(t *testing.T) {
 		},
 		// cancel pauses the queue; a fault in a manual action does not.
 		"queue, unpaused": func() error {
-			s.lease.unpause()
+			s.lease.paused = false
 			defer s.lease.pause()
 			_, err := s.claimArm("order queue", true)
 			return err

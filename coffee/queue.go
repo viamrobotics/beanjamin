@@ -98,7 +98,7 @@ func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Or
 	defer func() {
 		if r := recover(); r != nil {
 			execErr = fmt.Errorf("panic: %v", r)
-			s.lease.pause()
+			s.pauseQueue(logger)
 			logger.Errorf("panic while processing order for %s: %v — queue paused; %s. "+
 				"The queue will still save video and order reading", o.CustomerName, r, recoverByHand)
 		}

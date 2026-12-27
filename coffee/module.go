@@ -294,6 +294,7 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 	}
 
 	cancelCtx, cancelFunc := context.WithCancel(context.Background())
+	paused, pauseFile := loadPause(logger)
 
 	s := &beanjaminCoffee{
 		name:               name,
@@ -320,7 +321,7 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		primaryOrgID:       os.Getenv("VIAM_PRIMARY_ORG_ID"),
 		clips:              clips.NewSaver(camStorage, pendingOrderClipsDir, logger),
 		gripper:            gripperComp,
-		lease:              armLease{cancelCtx: cancelCtx, cancelFunc: cancelFunc},
+		lease:              armLease{cancelCtx: cancelCtx, cancelFunc: cancelFunc, paused: paused, pauseFile: pauseFile},
 		queue:              order.NewQueue(),
 		drinkDurations:     newDrinkDurationStore(logger),
 		queueStop:          make(chan struct{}),
