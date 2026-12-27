@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -11,10 +13,16 @@ import (
 	"testing"
 	"time"
 
+	"beanjamin/coffee/icelevel"
+	"beanjamin/coffee/order"
+
 	"github.com/golang/geo/r3"
 	"go.viam.com/rdk/components/arm/kinematics"
+	"go.viam.com/rdk/components/camera"
+	"go.viam.com/rdk/data"
 	"go.viam.com/rdk/logging"
 	"go.viam.com/rdk/referenceframe"
+	"go.viam.com/rdk/resource"
 	"go.viam.com/rdk/robot/framesystem"
 	"go.viam.com/rdk/spatialmath"
 	"go.viam.com/rdk/testutils/inject"
@@ -33,12 +41,17 @@ func xarm6FS(t *testing.T) *referenceframe.FrameSystem {
 	return fs
 }
 
-func TestIceDwellValidation(t *testing.T) {
-	if err := validateIceDwell(&Config{IceDwellSec: 5}, ""); err != nil {
+func TestIceHoldValidation(t *testing.T) {
+	if err := validateIceHold(&Config{IceDwellSec: 5}, ""); err != nil {
 		t.Errorf("5 s refused: %v", err)
 	}
-	if err := validateIceDwell(&Config{IceDwellSec: maxIceDwellSec + 1}, ""); err == nil {
+	if err := validateIceHold(&Config{IceDwellSec: maxIceDwellSec + 1}, ""); err == nil {
 		t.Error("a dwell over the cap was accepted")
+	}
+	for px, ok := range map[int]bool{0: true, 450: true, icelevel.MinStopPx - 1: false, icelevel.MaxStopPx + 1: false} {
+		if err := validateIceHold(&Config{IceStopPx: px}, ""); (err == nil) != ok {
+			t.Errorf("ice_stop_px %d: err = %v, want accepted = %v", px, err, ok)
+		}
 	}
 }
 
@@ -559,5 +572,95 @@ func TestIceFlapLeftOpenRefusesArmMotionUntilProceed(t *testing.T) {
 	}
 	if gripperCalls.Load() != grips+1 {
 		t.Error("open_gripper after proceed did not open the gripper")
+	}
+}
+
+// watchIce makes the hold watch a camera that serves the icelevel fixtures in
+// frames in turn, repeating the last; "" is a failed read.
+func watchIce(t *testing.T, s *beanjaminCoffee, frames ...string) {
+	t.Helper()
+	var images []camera.NamedImage
+	for _, name := range frames {
+		if name == "" {
+			images = append(images, camera.NamedImage{})
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join("icelevel", "testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := camera.NamedImageFromBytes(raw, iceCameraSource, "image/jpeg", data.Annotations{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		images = append(images, img)
+	}
+	calls := 0
+	cam := inject.NewCamera("cam")
+	cam.ImagesFunc = func(context.Context, []string, map[string]any) ([]camera.NamedImage, resource.ResponseMetadata, error) {
+		i := min(calls, len(images)-1)
+		calls++
+		if frames[i] == "" {
+			return nil, resource.ResponseMetadata{}, errors.New("camera down")
+		}
+		return images[i : i+1], resource.ResponseMetadata{}, nil
+	}
+	s.iceCamera = cam
+	s.cfg.IceStopPx = 440
+}
+
+func TestHoldUntilIceLevel(t *testing.T) {
+	const fallback = 1200 * time.Millisecond
+	for name, tc := range map[string]struct {
+		frames   []string
+		min, max time.Duration
+	}{
+		"stops once the ice is confirmed at the level": {[]string{"empty.jpg", "low.jpg", "mid.jpg", "high.jpg"}, 500 * time.Millisecond, 1100 * time.Millisecond},
+		"one high reading is not enough":               {[]string{"mid.jpg", "low.jpg"}, 2 * time.Second, 3 * time.Second},
+		"no ice runs to the cap":                       {[]string{"empty.jpg"}, 2 * time.Second, 3 * time.Second},
+		"an unreadable level holds the fixed dwell":    {[]string{""}, fallback, 1900 * time.Millisecond},
+		"a frame from elsewhere holds the fixed dwell": {[]string{"flap_closed.jpg"}, fallback, 1900 * time.Millisecond},
+		"a passing camera error is ridden out":         {[]string{"", "", "mid.jpg"}, 500 * time.Millisecond, 1100 * time.Millisecond},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := &beanjaminCoffee{cfg: &Config{IceDwellMaxSec: 2}, logger: logging.NewTestLogger(t), queue: order.NewQueue()}
+			watchIce(t, s, tc.frames...)
+			start := time.Now()
+			if err := s.holdUntilIceLevel(context.Background(), fallback); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took < tc.min || took > tc.max {
+				t.Errorf("held for %s, want %s-%s", took, tc.min, tc.max)
+			}
+		})
+	}
+}
+
+func TestHoldUntilIceLevelIsCancelled(t *testing.T) {
+	s := &beanjaminCoffee{cfg: &Config{}, logger: logging.NewTestLogger(t), queue: order.NewQueue()}
+	watchIce(t, s, "empty.jpg")
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := s.holdUntilIceLevel(ctx, time.Second); err == nil {
+		t.Error("a cancelled hold reported success")
+	}
+}
+
+func TestPullFlapWatchesTheLevelUnlessGivenADwell(t *testing.T) {
+	s, f := iceTestCoffee(t)
+	watchIce(t, s, "high.jpg")
+	end := s.startRun(context.Background(), context.Background(), "ice_pull_flap", false)
+	if err := s.icePullFlap(context.Background(), context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := end(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.moves) != 5 || s.settledScene.iceFlapOpen {
+		t.Errorf("ran %d moves, flap open = %v; want 5 moves and the flap let go", len(f.moves), s.settledScene.iceFlapOpen)
+	}
+	if hold := s.iceHold(withIceDwell(context.Background(), time.Second), "test"); hold.sleep != time.Second {
+		t.Errorf("a call's own ice_dwell_sec held for %s, want 1s", hold.sleep)
 	}
 }

@@ -6,21 +6,34 @@ import (
 	"slices"
 	"time"
 
+	"beanjamin/coffee/icelevel"
+
+	"go.viam.com/rdk/components/camera"
 	"go.viam.com/rdk/referenceframe"
+	"go.viam.com/rdk/resource"
 )
 
 // The COSTWAY countertop ice maker (hardware/costway-ice/) only pours while
 // the flap at the top of its front panel is held pulled open, so the arm sets
 // the glass down on the drip tray, hooks the flap's top edge with the notch
-// between the closed claws' prongs, holds it open for the dwell, lets go and
-// picks the glass back up. Ported from the Cocktails robot's dispenseIce.
+// between the closed claws' prongs, holds it open until the camera sees enough
+// ice (or for a fixed dwell), lets go and picks the glass back up. Ported from
+// the Cocktails robot's dispenseIce.
 
 const (
 	frameIceMaker      = "ice-maker"
 	frameIceMakerLever = "ice-maker-lever"
 
+	iceCameraSource = "color"
+
 	defaultIceDwellSec = 5.0
 	maxIceDwellSec     = 30.0
+
+	defaultIceDwellMaxSec = 15.0
+	iceLevelInterval      = 200 * time.Millisecond
+	iceLevelReadTimeout   = time.Second
+	iceLevelConfirmations = 2
+	iceLevelMaxFailures   = 3
 )
 
 func iceLeverCollisions() []AllowedCollision {
@@ -46,9 +59,15 @@ var heldItemIceTrayCollisions = []AllowedCollision{
 	{Frame1: heldItemFrameName, Frame2: frameIceMaker},
 }
 
-func validateIceDwell(cfg *Config, path string) error {
+func validateIceHold(cfg *Config, path string) error {
 	if cfg.IceDwellSec < 0 || cfg.IceDwellSec > maxIceDwellSec {
 		return fmt.Errorf("%s: ice_dwell_sec must be between 0 and %v", path, maxIceDwellSec)
+	}
+	if cfg.IceDwellMaxSec < 0 || cfg.IceDwellMaxSec > maxIceDwellSec {
+		return fmt.Errorf("%s: ice_dwell_max_sec must be between 0 and %v", path, maxIceDwellSec)
+	}
+	if cfg.IceStopPx != 0 && (cfg.IceStopPx < icelevel.MinStopPx || cfg.IceStopPx > icelevel.MaxStopPx) {
+		return fmt.Errorf("%s: ice_stop_px must be between %d and %d, or omitted to hold the flap for ice_dwell_sec", path, icelevel.MinStopPx, icelevel.MaxStopPx)
 	}
 	return nil
 }
@@ -61,11 +80,101 @@ func withIceDwell(ctx context.Context, d time.Duration) context.Context {
 	return context.WithValue(ctx, iceDwellKey{}, d)
 }
 
-func (s *beanjaminCoffee) iceDwell(ctx context.Context) time.Duration {
-	if d, ok := ctx.Value(iceDwellKey{}).(time.Duration); ok {
-		return d
+// iceHold is the move that holds the flap open. A dwell given for this one
+// call always runs as asked; otherwise ice_stop_px picks between watching the
+// level and the configured dwell.
+func (s *beanjaminCoffee) iceHold(ctx context.Context, action string) move {
+	dwell, overridden := ctx.Value(iceDwellKey{}).(time.Duration)
+	if !overridden {
+		dwell = secondsToDuration(orDefault(s.cfg.IceDwellSec, defaultIceDwellSec))
 	}
-	return secondsToDuration(orDefault(s.cfg.IceDwellSec, defaultIceDwellSec))
+	count := func(ctx context.Context) {
+		s.incrementSensorReading(ctx, s.usageSensor, "ice machine", "ice_dispenses", 1)
+	}
+	if overridden || s.cfg.IceStopPx == 0 {
+		return move{name: "hold the ice flap open", sleep: dwell, run: func(ctx context.Context) error {
+			s.activeOrderLogger().Infof("%s: holding the ice flap open for %s", action, dwell)
+			count(ctx)
+			return nil
+		}}
+	}
+	return move{name: "hold the ice flap open until the ice is high enough", run: func(ctx context.Context) error {
+		s.activeOrderLogger().Infof("%s: holding the ice flap open until the ice reaches column %d", action, s.cfg.IceStopPx)
+		count(ctx)
+		return s.holdUntilIceLevel(ctx, dwell)
+	}}
+}
+
+// holdUntilIceLevel returns once the ice has reached ice_stop_px, or after
+// ice_dwell_max_sec. When the level can't be read it falls back to a hold of
+// fallback in all. Only a cancel is an error.
+func (s *beanjaminCoffee) holdUntilIceLevel(ctx context.Context, fallback time.Duration) error {
+	const waiting = "watch the ice level"
+	logger := s.activeOrderLogger()
+	start := time.Now()
+	maxHold := secondsToDuration(orDefault(s.cfg.IceDwellMaxSec, defaultIceDwellMaxSec))
+	level, reached, failures := 0, 0, 0
+	for time.Since(start) < maxHold {
+		px, err := s.readIceLevel(ctx)
+		if ctx.Err() != nil {
+			return fmt.Errorf("cancelled during %q: %w", waiting, ctx.Err())
+		}
+		if err != nil {
+			reached = 0
+			failures++
+			logger.Warnf("ice level: reading %d of %d failed: %v", failures, iceLevelMaxFailures, err)
+			if failures == iceLevelMaxFailures {
+				logger.Warnf("ice level: can't be read; holding the flap for ice_dwell_sec (%s) in all", fallback)
+				return sleepCtx(ctx, fallback-time.Since(start), waiting)
+			}
+		} else {
+			failures = 0
+			level = px
+			if level >= s.cfg.IceStopPx {
+				reached++
+			} else {
+				reached = 0
+			}
+			if reached == iceLevelConfirmations {
+				logger.Infof("ice level: reached column %d after %s", level, time.Since(start).Round(time.Millisecond))
+				return nil
+			}
+		}
+		if err := sleepCtx(ctx, iceLevelInterval, waiting); err != nil {
+			return err
+		}
+	}
+	logger.Warnf("ice level: only at column %d of %d after %s; serving the glass as it is (is the ice maker out of ice?)", level, s.cfg.IceStopPx, maxHold)
+	return nil
+}
+
+func (s *beanjaminCoffee) readIceLevel(ctx context.Context) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, iceLevelReadTimeout)
+	defer cancel()
+	images, _, err := s.iceCamera.Images(ctx, []string{iceCameraSource}, nil)
+	if err != nil {
+		return 0, fmt.Errorf("get camera image: %w", err)
+	}
+	if len(images) == 0 {
+		return 0, fmt.Errorf("camera returned no %q image", iceCameraSource)
+	}
+	img, err := images[0].Image(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("decode camera image: %w", err)
+	}
+	return icelevel.Measure(img)
+}
+
+// iceCameraFromDeps is the arm camera when ice_stop_px needs it, else nil.
+func iceCameraFromDeps(deps resource.Dependencies, conf *Config) (camera.Camera, error) {
+	if conf.IceStopPx == 0 {
+		return nil, nil
+	}
+	cam, err := camera.FromProvider(deps, conf.SrcCameraName)
+	if err != nil {
+		return nil, fmt.Errorf("ice_stop_px needs src_camera_name %q: %w", conf.SrcCameraName, err)
+	}
+	return cam, nil
 }
 
 func (s *beanjaminCoffee) requireIceStation(action string) error {
@@ -272,7 +381,7 @@ func (st *iceStation) placeGlass() error {
 }
 
 // pullFlap starts at ice_lever_hover with the claws closed: straight down
-// onto the flap's top edge, pull it open, hold it for the dwell, let it close
+// onto the flap's top edge, pull it open, hold it (iceHold), let it close
 // and rise back to the hover. Its poses are resolved before the visit, it is
 // recorded allOrNothing (a failure while recording it drops all of it, and
 // nothing in it can make the chunk run what it has recorded so far), and its
@@ -299,14 +408,9 @@ func (st *iceStation) recordFlapPull() error {
 		AllowedCollisions: lever}); err != nil {
 		return err
 	}
-	dwell := s.iceDwell(st.ctx)
-	dwellCtx, done := mergedCancelContext(st.ctx, st.cancelCtx)
+	holdCtx, done := mergedCancelContext(st.ctx, st.cancelCtx)
 	defer done()
-	if err := s.handOff(dwellCtx, move{name: "hold the ice flap open", sleep: dwell, run: func(ctx context.Context) error {
-		s.activeOrderLogger().Infof("%s: holding the ice flap open for %s", st.action, dwell)
-		s.incrementSensorReading(ctx, s.usageSensor, "ice machine", "ice_dispenses", 1)
-		return nil
-	}}); err != nil {
+	if err := s.handOff(holdCtx, s.iceHold(st.ctx, st.action)); err != nil {
 		return err
 	}
 	if err := st.move(Step{PoseName: clawPoseIceLeverEngage, LinearConstraint: defaultApproachConstraint, Speed: speedSlow,

@@ -9,7 +9,8 @@ Cocktails robot uses ([`viam-labs/cocktail-bot`](https://github.com/viam-labs/co
 Ice falls only while the dark flap at the top of the front panel is pulled
 open; it stops the moment the flap closes. The round ON/OFF button below the
 flap is not the trigger. So the claws hold the flap open for the whole dwell
-(`ice_dwell_sec`, default 5 s; 7 s on Cappuccina), and anything that stops the arm while it holds
+(`ice_dwell_sec`, default 5 s; 7 s on Cappuccina; or until the arm camera sees
+the ice reach `ice_stop_px`), and anything that stops the arm while it holds
 the flap (a cancel, an e-stop, a fault) leaves ice pouring until someone lifts
 the claws off. The coffee service records the flap as held open for that
 stretch and lists it in a fault's stranded state; `proceed` and `reset_world`

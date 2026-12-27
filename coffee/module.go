@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.viam.com/rdk/components/arm"
+	"go.viam.com/rdk/components/camera"
 	"go.viam.com/rdk/components/gripper"
 	"go.viam.com/rdk/components/sensor"
 	toggleswitch "go.viam.com/rdk/components/switch"
@@ -85,6 +86,7 @@ type beanjaminCoffee struct {
 	drinkDurations        *drinkDurationStore
 	cupVision             vision.Service
 	cupCameraName         string
+	iceCamera             camera.Camera
 	glassVision           vision.Service
 	glassObserveSw        toggleswitch.Switch
 	servingSlot           *persistedUint
@@ -195,6 +197,11 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 
 	cupVision, cameraObserveSw, err := visionPickup(deps, logger, "cup",
 		conf.CupVisionServiceName, conf.CameraObservePoseSwitcherName, conf.SrcCameraName)
+	if err != nil {
+		return nil, err
+	}
+
+	iceCamera, err := iceCameraFromDeps(deps, conf)
 	if err != nil {
 		return nil, err
 	}
@@ -329,6 +336,7 @@ func NewCoffee(ctx context.Context, deps resource.Dependencies, name resource.Na
 		usageSensor:        usageSensor,
 		cupVision:          cupVision,
 		cupCameraName:      conf.SrcCameraName,
+		iceCamera:          iceCamera,
 		glassVision:        glassVision,
 		glassObserveSw:     glassObserveSw,
 
