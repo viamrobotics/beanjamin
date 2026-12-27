@@ -42,7 +42,7 @@ func (s *beanjaminCoffee) approachBrewedVessel(ctx, cancelCtx context.Context, v
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if err := s.openAndVerifyOpen(ctx); err != nil {
+	if err := s.openAndVerifyOpen(ctx, "take the brewed "+v.label); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
@@ -56,7 +56,7 @@ func (s *beanjaminCoffee) graspBrewedInPlace(ctx, cancelCtx context.Context, v v
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	if err := s.grabAndVerifyHolding(ctx, "brewed "+v.label); err != nil {
-		return fmt.Errorf("%s: grab gripper: %w", name, err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	if err := s.reattachGeometry(v.label); err != nil {
 		s.activeOrderLogger().Warnf("%s: reattach %s geometry failed, continuing untracked: %v", name, v.label, err)

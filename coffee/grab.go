@@ -74,7 +74,7 @@ func (s *beanjaminCoffee) reachAndGrab(
 	}
 	if err := s.grabAndVerifyHolding(ctx, label); err != nil {
 		backOut()
-		return fmt.Errorf("grab %s: %w", label, err)
+		return err
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -330,6 +331,7 @@ func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][]
 		m.req.PlannerOptions = withPlanTimeout(m.req.PlannerOptions)
 		reqs[i] = m.req
 	}
+	chunkStart := motions[0].req.StartState
 	began := time.Now()
 	ctx, cancel := context.WithTimeout(s.run.ctx, chunkPlanTimeout)
 	plans, metas, planErr := armplanning.PlanMotionSequence(ctx, logger, reqs,
@@ -349,16 +351,24 @@ func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][]
 	}
 	if planErr != nil {
 		at, err := solved, planErr
-		switch {
-		case timedOut:
-			at = stuckMotion(metas, solved)
-			err = fmt.Errorf("ran out of planning time (%d backtracks)", totalBacktracks(metas))
-			if at > 0 && metas[at-1] != nil && metas[at-1].BacktrackCounter > 0 {
-				err = fmt.Errorf("ran out of planning time: it could not be planned from where %q ended (%d backtracks)",
-					motions[at-1].name, totalBacktracks(metas))
+		if sequenceFailed {
+			at = neverPlanned(plans)
+			if timedOut {
+				err = fmt.Errorf("ran out of planning time (%d backtracks)", totalBacktracks(metas))
 			}
-		case sequenceFailed:
-			at = stuckMotion(metas, solved)
+			// PlanMotionSequence clears the start states when it gives up.
+			reqs[0].StartState = chunkStart
+			if at > 0 {
+				before := plans[at-1].Trajectory()
+				reqs[at].StartState = armplanning.NewPlanState(nil, before[len(before)-1])
+			}
+			if reason := s.stuckMotionReason(s.run.ctx, reqs[at]); reason != nil {
+				if timedOut {
+					err = fmt.Errorf("%w: %w", err, reason)
+				} else {
+					err = reason
+				}
+			}
 		}
 		s.saveChunkPlans(name, began, motions, plans, solved, err)
 		return nil, fmt.Errorf("%w (chunk %q, at %q, motion %d of %d, after %s): %w",
@@ -433,17 +443,10 @@ func chunkPlanFileName(began time.Time, chunk string, i, n int, label string) st
 	return fmt.Sprintf("%s_chunk_%s_%0*dof%d_%s", began.Format(planStampLayout), slugify(chunk), width, i+1, n, label)
 }
 
-func stuckMotion(metas []*armplanning.PlanMeta, solved int) int {
-	most, at := 0, -1
-	for i, m := range metas {
-		if m != nil && m.BacktrackCounter > most {
-			most, at = m.BacktrackCounter, i
-		}
-	}
-	if at >= 0 && at+1 < len(metas) {
-		return at + 1
-	}
-	return max(min(solved, len(metas)-1), 0)
+// neverPlanned is the first motion no attempt at the sequence solved. The one
+// backtracked over most is no guide: it is an earlier motion that did plan.
+func neverPlanned(plans []motionplan.Plan) int {
+	return slices.IndexFunc(plans, func(p motionplan.Plan) bool { return p == nil })
 }
 
 func totalBacktracks(metas []*armplanning.PlanMeta) int {

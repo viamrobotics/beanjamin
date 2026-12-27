@@ -79,13 +79,16 @@ func (s *beanjaminCoffee) gripperPos(ctx context.Context) (float64, error) {
 
 func (s *beanjaminCoffee) grabAndVerifyHolding(ctx context.Context, item string) error {
 	return s.handOff(ctx, move{name: "grab " + item, run: func(ctx context.Context) error {
-		return s.grabHolding(ctx, item)
+		if err := s.grabHolding(ctx, item); err != nil {
+			return fmt.Errorf("grab the %s: %w", item, err)
+		}
+		return nil
 	}})
 }
 
 func (s *beanjaminCoffee) grabHolding(ctx context.Context, item string) error {
 	if _, err := s.gripper.Grab(ctx, nil); err != nil {
-		return fmt.Errorf("grab: %w", err)
+		return err
 	}
 	if err := sleepCtx(ctx, gripperPause, "grab "+item); err != nil {
 		return err
@@ -106,8 +109,16 @@ func (s *beanjaminCoffee) grabHolding(ctx context.Context, item string) error {
 	return nil
 }
 
-func (s *beanjaminCoffee) openAndVerifyOpen(ctx context.Context) error {
-	return s.handOff(ctx, move{name: "open gripper", run: s.openUntilOpen})
+// openAndVerifyOpen opens the jaws and checks that they did. purpose completes
+// "open the gripper to …" in the error: an order runs the open later than it
+// hands it off, so the caller's own wrapping does not reach that error.
+func (s *beanjaminCoffee) openAndVerifyOpen(ctx context.Context, purpose string) error {
+	return s.handOff(ctx, move{name: "open gripper", run: func(ctx context.Context) error {
+		if err := s.openUntilOpen(ctx); err != nil {
+			return fmt.Errorf("open the gripper to %s: %w", purpose, err)
+		}
+		return nil
+	}})
 }
 
 // gripperPositionModeOpenPos is the uFactory driver's own fully-open target.

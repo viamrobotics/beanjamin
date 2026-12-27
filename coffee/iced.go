@@ -162,7 +162,7 @@ func (s *beanjaminCoffee) grabStagedGlass(ctx, cancelCtx context.Context) error 
 		return fmt.Errorf("grab_staged_glass: %w", err)
 	}
 	if err := s.grabAndVerifyHolding(ctx, "staged glass"); err != nil {
-		return fmt.Errorf("grab_staged_glass: grab gripper: %w", err)
+		return fmt.Errorf("grab_staged_glass: %w", err)
 	}
 	if err := s.regrabStagedGlass(ctx); err != nil {
 		s.activeOrderLogger().Warnf("grab_staged_glass: reattach glass geometry failed, continuing untracked: %v", err)

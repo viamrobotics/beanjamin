@@ -81,7 +81,7 @@ func (s *beanjaminCoffee) regrabMugAt(ctx, cancelCtx context.Context, st mugStat
 		return fmt.Errorf("%s: %w", label, err)
 	}
 	if err := s.grabAndVerifyHolding(ctx, "mug at "+st.name); err != nil {
-		return fmt.Errorf("%s: grab gripper: %w", label, err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	if err := s.regrabStagedMug(ctx); err != nil {
 		s.activeOrderLogger().Warnf("%s: reattach mug geometry failed, continuing untracked: %v", label, err)

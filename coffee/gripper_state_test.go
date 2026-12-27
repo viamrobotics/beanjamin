@@ -3,6 +3,7 @@ package coffee
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"go.viam.com/rdk/logging"
@@ -73,6 +74,9 @@ func TestGrabAndVerifyHolding(t *testing.T) {
 			if got := errors.Is(err, errGripMissed); got != tc.wantErrGripMissed {
 				t.Errorf("errors.Is(err, errGripMissed) = %v, want %v (err=%v)", got, tc.wantErrGripMissed, err)
 			}
+			if err != nil && !strings.Contains(err.Error(), "grab the cup") {
+				t.Errorf("grabAndVerifyHolding err = %v, want it to name the cup", err)
+			}
 			if opened != tc.wantOpenCalled {
 				t.Errorf("Open called = %v, want %v", opened, tc.wantOpenCalled)
 			}
@@ -133,12 +137,15 @@ func TestOpenAndVerifyOpen(t *testing.T) {
 				gripper: g,
 				logger:  logging.NewTestLogger(t),
 			}
-			err := s.openAndVerifyOpen(context.Background())
+			err := s.openAndVerifyOpen(context.Background(), "let go of the cup")
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("openAndVerifyOpen err = %v, wantErr = %v", err, tc.wantErr)
 			}
 			if got := errors.Is(err, errGripperNotOpen); got != tc.wantErrGripperNotOpen {
 				t.Errorf("errors.Is(err, errGripperNotOpen) = %v, want %v (err=%v)", got, tc.wantErrGripperNotOpen, err)
+			}
+			if err != nil && !strings.Contains(err.Error(), "let go of the cup") {
+				t.Errorf("openAndVerifyOpen err = %v, want it to say what the open was for", err)
 			}
 			if opens != tc.wantOpens {
 				t.Errorf("Open called %d times, want %d", opens, tc.wantOpens)
@@ -169,7 +176,7 @@ func TestOpenAndVerifyOpenHonorsCancel(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.openAndVerifyOpen(ctx); !errors.Is(err, context.Canceled) {
+	if err := s.openAndVerifyOpen(ctx, "let go of the cup"); !errors.Is(err, context.Canceled) {
 		t.Errorf("openAndVerifyOpen err = %v, want context.Canceled", err)
 	}
 }
