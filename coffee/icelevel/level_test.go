@@ -39,9 +39,9 @@ func TestMeasureReadsTheRecordedOrders(t *testing.T) {
 	}{
 		{"empty.jpg", 380, 380},
 		{"falling_ice.jpg", 380, 380}, // cubes in the air, almost none settled
-		{"low.jpg", 420, 440},         // about a third full
-		{"mid.jpg", 450, 470},         // about 60% full
-		{"high.jpg", 480, 500},        // about 75% full
+		{"low.jpg", 420, 440},         // ends up about 50% full
+		{"mid.jpg", 450, 470},         // ends up about 80% full
+		{"high.jpg", 480, 500},        // ends up about 84% full
 	} {
 		for _, gain := range []float64{0.6, 1, 1.4} {
 			got, err := Measure(dimmed{fixture(t, tc.file), gain})

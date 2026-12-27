@@ -29,7 +29,7 @@ const (
 	// first is the glass's own thick base; right of the second the pile is
 	// seen through the rim and reads unreliably.
 	MinStopPx = 400
-	MaxStopPx = 480
+	MaxStopPx = 490
 
 	sliceWidth = 10
 

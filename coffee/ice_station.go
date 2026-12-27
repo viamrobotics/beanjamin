@@ -34,6 +34,9 @@ const (
 	iceLevelReadTimeout   = time.Second
 	iceLevelConfirmations = 2
 	iceLevelMaxFailures   = 3
+	iceWarningTimeout     = time.Second
+
+	lightOnIceWarning = "I couldn't get the glass full of ice, so this one might be light on ice."
 )
 
 func iceLeverCollisions() []AllowedCollision {
@@ -145,6 +148,12 @@ func (s *beanjaminCoffee) holdUntilIceLevel(ctx context.Context, fallback time.D
 		}
 	}
 	logger.Warnf("ice level: only at column %d of %d after %s; serving the glass as it is (is the ice maker out of ice?)", level, s.cfg.IceStopPx, maxHold)
+	// Ice keeps falling until this returns, so a slow speech service must not hold it up.
+	sayCtx, cancel := context.WithTimeout(ctx, iceWarningTimeout)
+	defer cancel()
+	if err := s.speaker.SayAlways(sayCtx, lightOnIceWarning); err != nil {
+		logger.Warnf("ice level: announcing the light glass failed: %v", err)
+	}
 	return nil
 }
 

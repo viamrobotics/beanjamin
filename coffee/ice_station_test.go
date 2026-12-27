@@ -15,6 +15,7 @@ import (
 
 	"beanjamin/coffee/icelevel"
 	"beanjamin/coffee/order"
+	"beanjamin/coffee/speech"
 
 	"github.com/golang/geo/r3"
 	"go.viam.com/rdk/components/arm/kinematics"
@@ -614,24 +615,35 @@ func TestHoldUntilIceLevel(t *testing.T) {
 	for name, tc := range map[string]struct {
 		frames   []string
 		min, max time.Duration
+		warned   bool
 	}{
-		"stops once the ice is confirmed at the level": {[]string{"empty.jpg", "low.jpg", "mid.jpg", "high.jpg"}, 500 * time.Millisecond, 1100 * time.Millisecond},
-		"one high reading is not enough":               {[]string{"mid.jpg", "low.jpg"}, 2 * time.Second, 3 * time.Second},
-		"no ice runs to the cap":                       {[]string{"empty.jpg"}, 2 * time.Second, 3 * time.Second},
-		"an unreadable level holds the fixed dwell":    {[]string{""}, fallback, 1900 * time.Millisecond},
-		"a frame from elsewhere holds the fixed dwell": {[]string{"flap_closed.jpg"}, fallback, 1900 * time.Millisecond},
-		"a passing camera error is ridden out":         {[]string{"", "", "mid.jpg"}, 500 * time.Millisecond, 1100 * time.Millisecond},
+		"stops once the ice is confirmed at the level": {[]string{"empty.jpg", "low.jpg", "mid.jpg", "high.jpg"}, 500 * time.Millisecond, 1100 * time.Millisecond, false},
+		"one high reading is not enough":               {[]string{"mid.jpg", "low.jpg"}, 2 * time.Second, 3 * time.Second, true},
+		"no ice runs to the cap":                       {[]string{"empty.jpg"}, 2 * time.Second, 3 * time.Second, true},
+		"an unreadable level holds the fixed dwell":    {[]string{""}, fallback, 1900 * time.Millisecond, false},
+		"a frame from elsewhere holds the fixed dwell": {[]string{"flap_closed.jpg"}, fallback, 1900 * time.Millisecond, false},
+		"a passing camera error is ridden out":         {[]string{"", "", "mid.jpg"}, 500 * time.Millisecond, 1100 * time.Millisecond, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := &beanjaminCoffee{cfg: &Config{IceDwellMaxSec: 2}, logger: logging.NewTestLogger(t), queue: order.NewQueue()}
 			watchIce(t, s, tc.frames...)
+			var said []string
+			voice := inject.NewGenericService("speech")
+			voice.DoFunc = func(_ context.Context, cmd map[string]any) (map[string]any, error) {
+				said = append(said, fmt.Sprint(cmd["say_async"]))
+				return nil, nil
+			}
+			s.speaker = speech.NewSpeaker(voice, false)
 			start := time.Now()
 			if err := s.holdUntilIceLevel(context.Background(), fallback); err != nil {
 				t.Fatal(err)
 			}
 			if took := time.Since(start); took < tc.min || took > tc.max {
 				t.Errorf("held for %s, want %s-%s", took, tc.min, tc.max)
+			}
+			if warned := slices.Equal(said, []string{lightOnIceWarning}); warned != tc.warned || (!warned && len(said) > 0) {
+				t.Errorf("said %q, want the light-on-ice warning = %v", said, tc.warned)
 			}
 		})
 	}
