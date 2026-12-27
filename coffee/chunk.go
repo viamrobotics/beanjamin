@@ -331,7 +331,6 @@ func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][]
 		m.req.PlannerOptions = withPlanTimeout(m.req.PlannerOptions)
 		reqs[i] = m.req
 	}
-	chunkStart := motions[0].req.StartState
 	began := time.Now()
 	ctx, cancel := context.WithTimeout(s.run.ctx, chunkPlanTimeout)
 	plans, metas, planErr := armplanning.PlanMotionSequence(ctx, logger, reqs,
@@ -354,20 +353,7 @@ func (s *beanjaminCoffee) planChunk(name string, motions []*motionRequest) ([][]
 		if sequenceFailed {
 			at = neverPlanned(plans)
 			if timedOut {
-				err = fmt.Errorf("ran out of planning time (%d backtracks)", totalBacktracks(metas))
-			}
-			// PlanMotionSequence clears the start states when it gives up.
-			reqs[0].StartState = chunkStart
-			if at > 0 {
-				before := plans[at-1].Trajectory()
-				reqs[at].StartState = armplanning.NewPlanState(nil, before[len(before)-1])
-			}
-			if reason := s.stuckMotionReason(s.run.ctx, reqs[at]); reason != nil {
-				if timedOut {
-					err = fmt.Errorf("%w: %w", err, reason)
-				} else {
-					err = reason
-				}
+				err = fmt.Errorf("ran out of planning time (%d backtracks): %w", totalBacktracks(metas), planErr)
 			}
 		}
 		s.saveChunkPlans(name, began, motions, plans, solved, err)

@@ -1721,12 +1721,9 @@ which makes a plan that will never succeed indistinguishable from one still
 searching, and holds the brew cycle open long past the point where the drink is
 worth serving.
 
-A plan that fails reports `motion planning failed (<label>, after <duration>)` and
-the reason: the parts that would collide (`glass and ice-maker-platform would
-collide`), or that the target can be reached but not along the straight or level
-path the move must keep. Finding the reason plans the failed motion again, for at
-most 3 seconds each time (`planDiagnosisTimeout`). Every successful plan logs
-`planned <label> in <duration>`. A timeout is almost always an unreachable goal rather
+A plan that overruns fails with `motion planning failed (<label>, after
+<duration>)`, and every successful plan logs `planned <label> in <duration>`, so
+the logs say which it was. A timeout is almost always an unreachable goal rather
 than a planner that needed longer; if a legitimately hard plan starts hitting the
 cap, raise the constant rather than working around it per call site.
 

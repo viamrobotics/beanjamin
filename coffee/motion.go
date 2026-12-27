@@ -84,7 +84,7 @@ func (s *beanjaminCoffee) planMotion(ctx context.Context, req *armplanning.PlanR
 	plan, meta, err := armplanning.PlanMotion(ctx, logger, req)
 	s.savePlanRequestAndResponse(req, plan, label, err)
 	if err != nil {
-		return nil, fmt.Errorf("%w (%s, after %s): %w", errMotionPlanning, label, planDuration(meta), s.planFailureReason(ctx, req, err))
+		return nil, fmt.Errorf("%w (%s, after %s): %w", errMotionPlanning, label, planDuration(meta), err)
 	}
 	logger.Infof("planned %s in %s", label, planDuration(meta))
 	return plan, nil
