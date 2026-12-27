@@ -34,8 +34,9 @@ const (
 	sliceWidth = 10
 
 	// iceOverTray is how much brighter than the steel drip tray a slice must
-	// be to count as ice. Over the recorded orders ice reads 1.25-1.7 times
-	// the tray, and empty glass or cubes falling through it at most 1.05.
+	// be to count as ice. Over the recorded orders settled ice mostly reads
+	// 1.3-1.7 times the tray, and empty glass or cubes falling through it
+	// under 1.1.
 	iceOverTray = 1.2
 	// iceCoverage is the share of a slice that has to be that bright.
 	iceCoverage = 0.75
