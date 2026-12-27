@@ -118,8 +118,8 @@ func (s *beanjaminCoffee) fetchSpiceShaker(ctx, cancelCtx context.Context, spice
 	if err := s.executeStep(ctx, cancelCtx, approachStep); err != nil {
 		return fmt.Errorf("fetch_spice: %w", err)
 	}
-	if err := s.openAndVerifyOpen(ctx); err != nil {
-		return fmt.Errorf("fetch_spice: open gripper: %w", err)
+	if err := s.openAndVerifyOpen(ctx, "take the "+spice+" shaker"); err != nil {
+		return fmt.Errorf("fetch_spice: %w", err)
 	}
 	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceGrabPose(spot), speedArmDefault)); err != nil {
 		return fmt.Errorf("fetch_spice: %w", err)
@@ -189,8 +189,8 @@ func (s *beanjaminCoffee) returnSpiceShaker(ctx, cancelCtx context.Context) erro
 	if err := s.executeStep(ctx, cancelCtx, s.rackLinearStep(spiceGrabPose(spot), speedSlow)); err != nil {
 		return fmt.Errorf("return_spice: set the shaker on the rack: %w", err)
 	}
-	if err := s.openAndVerifyOpen(ctx); err != nil {
-		return fmt.Errorf("return_spice: release the shaker: %w", err)
+	if err := s.openAndVerifyOpen(ctx, "let go of the spice shaker"); err != nil {
+		return fmt.Errorf("return_spice: %w", err)
 	}
 	s.detachHeldGeometry()
 	s.setHeldSpice("")

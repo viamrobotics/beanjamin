@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"go.viam.com/rdk/referenceframe"
 	"go.viam.com/rdk/testutils/inject"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func runCoffee(t *testing.T) (*beanjaminCoffee, func() error) {
@@ -189,16 +192,58 @@ func TestEndRunReportsAQueuedFailure(t *testing.T) {
 	}
 }
 
-func TestArmNear(t *testing.T) {
-	want := []referenceframe.Input{0, 1, 2}
-	if !armNear([]referenceframe.Input{0.005, 1, 1.995}, want) {
-		t.Error("within tolerance should be near")
+func TestAwayFromStart(t *testing.T) {
+	start := []referenceframe.Input{0, 1, 2}
+	for _, tc := range []struct {
+		name string
+		now  []referenceframe.Input
+		want string
+	}{
+		{name: "within tolerance", now: []referenceframe.Input{0.005, 1, 1.995}},
+		{name: "two joints off", now: []referenceframe.Input{0.05, 1, 1.9}, want: "joint 1 is +2.9° off, joint 3 is -5.7° off"},
+		{name: "joint count differs", now: []referenceframe.Input{0, 1}, want: "arm reports 2 joints, the plan starts with 3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { requireErrSaying(t, awayFromStart(tc.now, start), tc.want) })
 	}
-	if armNear([]referenceframe.Input{0.05, 1, 2}, want) {
-		t.Error("one joint past tolerance should not be near")
+}
+
+func TestStoppedFromOutside(t *testing.T) {
+	live := context.Background()
+	cancelled, cancel := context.WithCancel(live)
+	cancel()
+	stopped := status.Error(codes.Canceled, "context canceled")
+	for _, tc := range []struct {
+		name        string
+		ctx         context.Context
+		err         error
+		wantOutside bool
+	}{
+		{name: "the run was not cancelled", ctx: live, err: fmt.Errorf("revolution 6: %w", stopped), wantOutside: true},
+		{name: "the run was cancelled", ctx: cancelled, err: stopped},
+		{name: "another failure", ctx: live, err: status.Error(codes.Unknown, "servo error")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := stoppedFromOutside(tc.ctx, tc.err)
+			if !errors.Is(got, tc.err) {
+				t.Errorf("stoppedFromOutside = %v, want it to wrap %v", got, tc.err)
+			}
+			if outside := strings.Contains(got.Error(), "outside this run"); outside != tc.wantOutside {
+				t.Errorf("stoppedFromOutside = %v, want outside = %v", got, tc.wantOutside)
+			}
+		})
 	}
-	if armNear([]referenceframe.Input{0, 1}, want) {
-		t.Error("a different joint count should not be near")
+}
+
+func requireErrSaying(t *testing.T, err error, want string) {
+	t.Helper()
+	if want == "" {
+		if err != nil {
+			t.Fatalf("err = %v, want nil", err)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want it to say %q", err, want)
 	}
 }
 

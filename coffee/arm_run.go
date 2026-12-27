@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"go.viam.com/rdk/components/arm"
 	"go.viam.com/rdk/module/trace"
 	"go.viam.com/rdk/referenceframe"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -250,7 +254,7 @@ func (s *beanjaminCoffee) runMove(ctx context.Context, m move) error {
 	}
 	if m.positions != nil {
 		if err := s.runTrajectory(ctx, m); err != nil {
-			return fmt.Errorf("move to %q failed: %w", m.name, err)
+			return fmt.Errorf("move to %q failed: %w", m.name, stoppedFromOutside(ctx, err))
 		}
 	}
 	switch m.gripper {
@@ -280,21 +284,35 @@ func (s *beanjaminCoffee) runTrajectory(ctx context.Context, m move) error {
 	if err != nil {
 		return fmt.Errorf("get current inputs: %w", err)
 	}
-	if !armNear(now, m.start) {
-		return fmt.Errorf("arm is at %v, not where the plan starts (%v)", now, m.start)
+	if err := awayFromStart(now, m.start); err != nil {
+		return err
 	}
 	s.activeOrderLogger().Infof("moving to %q", m.name)
 	return s.runPositions(ctx, m.name, m.positions, m.speed, m.repeatFor)
 }
 
-func armNear(got, want []referenceframe.Input) bool {
-	if len(got) != len(want) {
-		return false
+func awayFromStart(now, start []referenceframe.Input) error {
+	if len(now) != len(start) {
+		return fmt.Errorf("arm reports %d joints, the plan starts with %d", len(now), len(start))
 	}
-	for i := range got {
-		if d := got[i] - want[i]; d > planAheadStartToleranceRad || d < -planAheadStartToleranceRad {
-			return false
+	var off []string
+	for i := range now {
+		if d := now[i] - start[i]; math.Abs(d) > planAheadStartToleranceRad {
+			off = append(off, fmt.Sprintf("joint %d is %+.1f° off", i+1, radToDeg(d)))
 		}
 	}
-	return true
+	if len(off) == 0 {
+		return nil
+	}
+	return fmt.Errorf("arm is not where the plan starts: %s; the move before it stopped short, or something else moved the arm",
+		strings.Join(off, ", "))
+}
+
+// stoppedFromOutside rewords an arm call that was cancelled while ctx was not:
+// neither this order nor its operator asked for that stop.
+func stoppedFromOutside(ctx context.Context, err error) error {
+	if ctx.Err() != nil || status.Code(err) != codes.Canceled {
+		return err
+	}
+	return fmt.Errorf("stopped by something outside this run, such as another command to the arm or its connection closing: %w", err)
 }

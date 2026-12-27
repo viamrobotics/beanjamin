@@ -334,7 +334,7 @@ func (st *iceStation) regrabGlass() error {
 		return err
 	}
 	if err := s.grabAndVerifyHolding(st.ctx, "glass of ice"); err != nil {
-		return fmt.Errorf("%s: grab the glass: %w", st.action, err)
+		return fmt.Errorf("%s: %w", st.action, err)
 	}
 	if err := s.regrabStagedGlass(st.ctx); err != nil {
 		return fmt.Errorf("%s: re-attach the glass: %w", st.action, err)

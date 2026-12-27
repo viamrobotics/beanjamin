@@ -110,9 +110,9 @@ func (s *beanjaminCoffee) unlockPortaFilter(ctx, cancelCtx context.Context) erro
 	return s.runSteps(ctx, cancelCtx, "unlock_portafilter", append(steps, withdraw)...)
 }
 
-func (s *beanjaminCoffee) moveGripperToPoseWithVerify(ctx, cancelCtx context.Context, poseName string) error {
-	if err := s.openAndVerifyOpen(ctx); err != nil {
-		return fmt.Errorf("open gripper: %w", err)
+func (s *beanjaminCoffee) moveGripperToPoseWithVerify(ctx, cancelCtx context.Context, poseName, purpose string) error {
+	if err := s.openAndVerifyOpen(ctx, purpose); err != nil {
+		return err
 	}
 	step := Step{PoseName: poseName, PoseSwitch: s.clawsSw, LinearConstraint: defaultApproachConstraint, AllowedCollisions: filterGrabCollisions,
 		Speed: speedSlow}
@@ -130,7 +130,7 @@ func (s *beanjaminCoffee) releaseFilter(ctx, cancelCtx context.Context) error {
 		return fmt.Errorf("release_filter: no gripper configured")
 	}
 	s.handOffEffect(func() { s.portafilterInMachine.Store(true) })
-	if err := s.moveGripperToPoseWithVerify(ctx, cancelCtx, clawPoseFilterReleased); err != nil {
+	if err := s.moveGripperToPoseWithVerify(ctx, cancelCtx, clawPoseFilterReleased, "let go of the portafilter"); err != nil {
 		return fmt.Errorf("release_filter: %w", err)
 	}
 	return nil
@@ -146,7 +146,7 @@ func (s *beanjaminCoffee) grabFilter(ctx, cancelCtx context.Context) error {
 		return fmt.Errorf("grab_filter: %w", err)
 	}
 
-	if err := s.moveGripperToPoseWithVerify(ctx, cancelCtx, clawPoseCoffeeLockedFinal); err != nil {
+	if err := s.moveGripperToPoseWithVerify(ctx, cancelCtx, clawPoseCoffeeLockedFinal, "take the portafilter"); err != nil {
 		return fmt.Errorf("grab_filter: %w", err)
 	}
 	s.handOffEffect(func() { s.portafilterInMachine.Store(false) })

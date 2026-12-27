@@ -23,9 +23,11 @@ func blockingGripper() *inject.Gripper {
 
 func TestDirectRunGripperCallsStopOnOperatorCancel(t *testing.T) {
 	cases := map[string]func(s *beanjaminCoffee, ctx context.Context) error{
-		"openGripper":          func(s *beanjaminCoffee, ctx context.Context) error { return s.openGripper(ctx) },
-		"closeGripper":         func(s *beanjaminCoffee, ctx context.Context) error { return s.closeGripper(ctx) },
-		"openAndVerifyOpen":    func(s *beanjaminCoffee, ctx context.Context) error { return s.openAndVerifyOpen(ctx) },
+		"openGripper":  func(s *beanjaminCoffee, ctx context.Context) error { return s.openGripper(ctx) },
+		"closeGripper": func(s *beanjaminCoffee, ctx context.Context) error { return s.closeGripper(ctx) },
+		"openAndVerifyOpen": func(s *beanjaminCoffee, ctx context.Context) error {
+			return s.openAndVerifyOpen(ctx, "let go of the cup")
+		},
 		"grabAndVerifyHolding": func(s *beanjaminCoffee, ctx context.Context) error { return s.grabAndVerifyHolding(ctx, "cup") },
 	}
 	for name, call := range cases {
