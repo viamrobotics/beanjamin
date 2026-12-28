@@ -148,3 +148,57 @@ func TestCancelDuringResumeKeepsThePause(t *testing.T) {
 		})
 	}
 }
+
+func TestRestartMidOrderStartsPaused(t *testing.T) {
+	o := order.NewOrder("espresso", "Alice", "", "")
+	for name, stop := range map[string]func(*beanjaminCoffee){
+		"crash": func(*beanjaminCoffee) {},
+		"shutdown": func(s *beanjaminCoffee) {
+			s.lease.shutdown()
+			s.endOrder(s.logger)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("VIAM_MODULE_DATA", t.TempDir())
+			first := restarted(t)
+			first.beginOrder(first.logger, o)
+			if first.lease.isPaused() {
+				t.Fatal("the queue must not read as paused while an order runs")
+			}
+			stop(first)
+
+			again := restarted(t)
+			if !again.lease.isPaused() {
+				t.Fatal("a service that stopped mid-order must start paused")
+			}
+			if _, err := again.proceedQueue(context.Background()); err != nil {
+				t.Fatalf("proceed: %v", err)
+			}
+			if restarted(t).lease.isPaused() {
+				t.Error("proceed must clear the interrupted order too")
+			}
+		})
+	}
+}
+
+func TestRestartAfterAnOrder(t *testing.T) {
+	for name, tc := range map[string]struct {
+		during func(*beanjaminCoffee)
+		paused bool
+	}{
+		"finished":  {during: func(*beanjaminCoffee) {}},
+		"faulted":   {during: func(s *beanjaminCoffee) { s.pauseOnFault(s.logger, errors.New("boom")) }, paused: true},
+		"cancelled": {during: func(s *beanjaminCoffee) { s.signalCancel() }, paused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("VIAM_MODULE_DATA", t.TempDir())
+			s := restarted(t)
+			s.beginOrder(s.logger, order.NewOrder("espresso", "Alice", "", ""))
+			tc.during(s)
+			s.endOrder(s.logger)
+			if got := restarted(t).lease.isPaused(); got != tc.paused {
+				t.Errorf("paused after a restart = %v, want %v", got, tc.paused)
+			}
+		})
+	}
+}

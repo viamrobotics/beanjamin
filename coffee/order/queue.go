@@ -8,7 +8,7 @@ import (
 
 // RecentDisplayDuration is how long a completed order stays visible in
 // List() / Status() before it is pruned. The frontend renders these as
-// "Ready!" green cards, identical to the in-flight cleanup state.
+// "Ready!" green cards, or as failed, by the order's Outcome.
 const RecentDisplayDuration = 15 * time.Second
 
 // Queue is a thread-safe order queue. An order moves through three
@@ -135,9 +135,9 @@ func (q *Queue) Remove(id string) (Order, error) {
 }
 
 // Complete retires the current order into the recent buffer with
-// CompletedAt = time.Now(), leaving the queue idle. This is the canonical
-// "the espresso routine finished" transition. No-op when nothing is current.
-func (q *Queue) Complete() {
+// CompletedAt = time.Now() and the given outcome, leaving the queue idle. This
+// is the canonical "the espresso routine ended" transition. No-op when nothing is current.
+func (q *Queue) Complete(outcome Outcome) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.current == nil {
@@ -145,6 +145,7 @@ func (q *Queue) Complete() {
 	}
 	o := *q.current
 	o.CompletedAt = time.Now()
+	o.Outcome = outcome
 	q.current = nil
 	q.recent = append(q.recent, o)
 }

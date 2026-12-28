@@ -39,7 +39,7 @@ func (s *beanjaminCoffee) prepareHotWater(ctx, cancelCtx context.Context, o orde
 		return err
 	}
 	mugLabel, mugKey := cupCounter(drink)
-	s.countUsage(ctx, mugLabel, mugKey, 1)
+	s.countUsage(mugLabel, mugKey, 1)
 
 	if drink == order.HotChocolate {
 		if err := runPhase(stepAddingChocolate, "adding_chocolate", "adding chocolate", s.chocolateIntoMug); err != nil {
@@ -51,7 +51,7 @@ func (s *beanjaminCoffee) prepareHotWater(ctx, cancelCtx context.Context, o orde
 	if err := runPhase(stepAddingHotWater, "adding_hot_water", "adding hot water", addHotWater); err != nil {
 		return err
 	}
-	s.countUsage(ctx, "water", "water_used", waterDelta(drink))
+	s.countUsage("water", "water_used", waterDelta(drink))
 
 	servedSlot := -1
 	serve := func(ctx, cancelCtx context.Context) (err error) {
@@ -61,7 +61,7 @@ func (s *beanjaminCoffee) prepareHotWater(ctx, cancelCtx context.Context, o orde
 	if err := runPhase(stepServing, "serving", "serving mug", serve); err != nil {
 		return err
 	}
-	s.handOffEffect(func() {
+	s.handOffCall(func(ctx context.Context) {
 		s.slotDisplays.show(servedSlot, o.DisplayName(), o.Label())
 		if err := s.speaker.SayAlways(ctx, speech.DrinkReady(o.Label(), o.DisplayName(), o.BatchIndex, o.BatchSize)); err != nil {
 			logger.Warnf("failed to say drink-ready: %v", err)

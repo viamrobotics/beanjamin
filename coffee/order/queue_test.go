@@ -132,7 +132,7 @@ func TestQueue_Complete_MovesCurrentToRecentWithTimestamp(t *testing.T) {
 	q.Start()
 	q.SetCurrentStep("Brewing")
 
-	q.Complete()
+	q.Complete(OutcomeDone)
 
 	if got := q.Len(); got != 0 {
 		t.Errorf("Len after Complete = %d, want 0 (nothing left to make)", got)
@@ -147,6 +147,9 @@ func TestQueue_Complete_MovesCurrentToRecentWithTimestamp(t *testing.T) {
 	if got[0].CompletedAt.IsZero() {
 		t.Error("CompletedAt should be set after Complete")
 	}
+	if got[0].Outcome != OutcomeDone {
+		t.Errorf("Outcome = %q, want %q", got[0].Outcome, OutcomeDone)
+	}
 	if got[0].RawStep != "Brewing" {
 		t.Errorf("RawStep should be preserved through Complete, got %q", got[0].RawStep)
 	}
@@ -157,7 +160,7 @@ func TestQueue_Complete_IdleQueueIsNoOp(t *testing.T) {
 	o := NewOrder("espresso", "Ale", "", "")
 	q.Enqueue(o)
 
-	q.Complete()
+	q.Complete(OutcomeDone)
 
 	if got := q.Len(); got != 1 {
 		t.Errorf("Len = %d, want 1 (Complete on an idle queue is a no-op)", got)
@@ -179,10 +182,10 @@ func TestQueue_List_RendersRecentThenCurrentThenBacklog(t *testing.T) {
 	q.Enqueue(d)
 
 	q.Start()
-	q.Complete()
+	q.Complete(OutcomeDone)
 	time.Sleep(2 * time.Millisecond)
 	q.Start()
-	q.Complete()
+	q.Complete(OutcomeDone)
 	q.Start()
 
 	got := q.List()
@@ -202,7 +205,7 @@ func TestQueue_List_PrunesExpiredRecent(t *testing.T) {
 	o := NewOrder("espresso", "Ale", "", "")
 	q.Enqueue(o)
 	q.Start()
-	q.Complete()
+	q.Complete(OutcomeDone)
 
 	q.mu.Lock()
 	q.recent[0].CompletedAt = time.Now().Add(-2 * RecentDisplayDuration)
@@ -222,7 +225,7 @@ func TestQueue_Len_ExcludesRecent(t *testing.T) {
 	q.Enqueue(b)
 
 	q.Start()
-	q.Complete()
+	q.Complete(OutcomeDone)
 
 	if got := q.Len(); got != 1 {
 		t.Errorf("Len = %d, want 1 (recent excluded)", got)
@@ -243,7 +246,7 @@ func TestQueue_Clear_ClearsEveryStage(t *testing.T) {
 	q.Enqueue(b)
 	q.Enqueue(c)
 	q.Start()
-	q.Complete()
+	q.Complete(OutcomeDone)
 	q.Start()
 
 	n := q.Clear()
@@ -267,7 +270,7 @@ func TestQueue_SetCurrentStep_AfterCompleteIsDropped(t *testing.T) {
 	q.Enqueue(o)
 	q.Start()
 	q.SetCurrentStep("Brewing")
-	q.Complete()
+	q.Complete(OutcomeDone)
 
 	q.SetCurrentStep("AfterComplete")
 
@@ -303,7 +306,7 @@ func TestQueue_ClearPending_SparesCurrentAndRecent(t *testing.T) {
 		q.Enqueue(o)
 	}
 	q.Start()
-	q.Complete()
+	q.Complete(OutcomeDone)
 	q.Start()
 
 	removed, currentID := q.ClearPending()
@@ -327,7 +330,7 @@ func TestQueue_ClearPending_SparesCurrentAndRecent(t *testing.T) {
 	}
 
 	q.SetCurrentStep("Brewing")
-	q.Complete()
+	q.Complete(OutcomeDone)
 	if got := q.Len(); got != 0 {
 		t.Errorf("Len after completing the spared order = %d, want 0", got)
 	}
@@ -444,7 +447,7 @@ func TestQueue_Remove_AfterCompleteReportsCompleted(t *testing.T) {
 	a := NewOrder("espresso", "Alice", "", "")
 	q.Enqueue(a)
 	q.Start()
-	q.Complete()
+	q.Complete(OutcomeDone)
 
 	if _, err := q.Remove(a.ID); !errors.Is(err, ErrCompleted) {
 		t.Errorf("Remove(completed) error = %v, want ErrCompleted", err)

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"beanjamin/coffee/order"
 	"beanjamin/coffee/speech"
 
 	"go.viam.com/rdk/logging"
+	"go.viam.com/rdk/testutils/inject"
 )
 
 func newStatusService(t *testing.T, cfg *Config) *beanjaminCoffee {
@@ -161,5 +163,55 @@ func TestDoCommandNonStringActionFallsThrough(t *testing.T) {
 		if _, err := s.DoCommand(ctx, map[string]any{key: 123}); err == nil {
 			t.Errorf("%s with a non-string value should fall through to the unknown-command error", key)
 		}
+	}
+}
+
+func TestStatusReportsHowAnOrderEnded(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cancel bool
+		want   order.Outcome
+	}{
+		{name: "failed", want: order.OutcomeFailed},
+		{name: "cancelled", cancel: true, want: order.OutcomeCancelled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := coffeeWithDirtyWorld(t, nil)
+			freshLease(s)
+			g := inject.NewGripper("g")
+			g.DoFunc = func(context.Context, map[string]any) (map[string]any, error) {
+				if tc.cancel {
+					s.signalCancel()
+				}
+				return nil, errors.New("gripper unreachable")
+			}
+			s.gripper = g
+			s.queueStop = make(chan struct{})
+			go s.processQueue()
+			t.Cleanup(func() { close(s.queueStop) })
+			s.queue.Enqueue(order.NewOrder("espresso", "Alice", "", ""))
+
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				st, err := s.Status(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				o := st["orders"].([]any)[0].(map[string]any)
+				if o["completed_at"] != "" {
+					if o["outcome"] != string(tc.want) {
+						t.Errorf("outcome = %v, want %q", o["outcome"], tc.want)
+					}
+					return
+				}
+				if o["outcome"] != "" {
+					t.Fatalf("outcome = %v before the order ended", o["outcome"])
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the order never ended")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 	}
 }

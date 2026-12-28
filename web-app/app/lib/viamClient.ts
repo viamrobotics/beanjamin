@@ -300,6 +300,12 @@ export interface QueueOrder {
    */
   completed_at: string;
   /**
+   * How the order ended; empty until it has, and absent from older modules.
+   * "failed" and "cancelled" include orders stopped during the cleanup, after
+   * the drink was served (see endedWithoutDrink).
+   */
+  outcome?: "" | "done" | "failed" | "cancelled";
+  /**
    * Whether `cancelOrder` would be accepted for this order: true for orders
    * still waiting, false for the one being made and for completed ones. The
    * backend owns the rule — the front order is not "being made" while the

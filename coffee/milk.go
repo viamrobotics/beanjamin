@@ -211,7 +211,7 @@ func (s *beanjaminCoffee) pourMilk(ctx, cancelCtx context.Context) error {
 		return fmt.Errorf("pour_milk: %w", err)
 	}
 	if milk := s.scene().heldMilk; milk != "" {
-		s.countUsage(ctx, milk+"_milk", milkPourCounter(milk), 1)
+		s.countUsage(milk+"_milk", milkPourCounter(milk), 1)
 	}
 	return nil
 }

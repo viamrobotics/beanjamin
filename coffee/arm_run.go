@@ -28,6 +28,9 @@ const (
 type move struct {
 	name     string
 	bookkeep func()
+	// call reaches a service outside the arm. Unlike bookkeep it gets the run's
+	// context, so a cancel interrupts it.
+	call func(ctx context.Context)
 
 	positions [][]referenceframe.Input
 	start     []referenceframe.Input
@@ -163,7 +166,15 @@ func (r *armRun) queue(s *beanjaminCoffee, m move) {
 }
 
 func (s *beanjaminCoffee) handOffEffect(effect func()) {
-	if err := s.handOff(context.Background(), move{bookkeep: effect}); err != nil {
+	s.handOffEffectMove(move{bookkeep: effect})
+}
+
+func (s *beanjaminCoffee) handOffCall(call func(ctx context.Context)) {
+	s.handOffEffectMove(move{call: call})
+}
+
+func (s *beanjaminCoffee) handOffEffectMove(m move) {
+	if err := s.handOff(context.Background(), m); err != nil {
 		s.activeOrderLogger().Debugf("effect skipped after an earlier failure: %v", err)
 	}
 }
@@ -247,6 +258,9 @@ func (s *beanjaminCoffee) runMoveRecovered(ctx context.Context, m move) (err err
 func (s *beanjaminCoffee) runMove(ctx context.Context, m move) error {
 	if m.bookkeep != nil {
 		m.bookkeep()
+	}
+	if m.call != nil {
+		m.call(ctx)
 	}
 	if m.positions != nil {
 		if err := s.runTrajectory(ctx, m); err != nil {

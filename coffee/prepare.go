@@ -79,7 +79,7 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		if err := runPhase(stepGrinding, grindSpan, "grinding "+order.DrinkLabel("coffee", beans), grind); err != nil {
 			return err
 		}
-		s.countUsage(ctx, order.DrinkLabel("grinder", beans), grindCounter(beans), 1)
+		s.countUsage(order.DrinkLabel("grinder", beans), grindCounter(beans), 1)
 		if err := runPhase(stepTamping, "tamping", "tamping ground", s.tampGround); err != nil {
 			return err
 		}
@@ -135,8 +135,8 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 			return err
 		}
 		cupLabel, cupKey := cupCounter(drink)
-		s.countUsage(ctx, cupLabel, cupKey, 1)
-		s.handOffEffect(func() {
+		s.countUsage(cupLabel, cupKey, 1)
+		s.handOffCall(func(ctx context.Context) {
 			if err := s.speaker.Say(ctx, speech.AlmostReady()); err != nil {
 				logger.Warnf("failed to say almost-ready: %v", err)
 			}
@@ -144,8 +144,8 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		if err := runPhase(stepBrewing, "brewing", brewDetail, brewPhase); err != nil {
 			return err
 		}
-		s.countUsage(ctx, "water", "water_used", waterDelta(drink))
-		s.countUsage(ctx, "drip tray", "drip_tray_brews", 1)
+		s.countUsage("water", "water_used", waterDelta(drink))
+		s.countUsage("drip tray", "drip_tray_brews", 1)
 		return nil
 	}); err != nil {
 		return err
@@ -200,7 +200,7 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 	}
 	o.PickupPosition = servedSlot
 	served, servedInCart := o, inCart
-	s.handOffEffect(func() {
+	s.handOffCall(func(ctx context.Context) {
 		if !servedInCart {
 			s.slotDisplays.show(served.PickupPosition, customerName, served.Label())
 		}
@@ -226,7 +226,7 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 		if err := runPhase(stepCleaning, "cleaning", "cleaning portafilter", s.cleanPortafilter); err != nil {
 			return err
 		}
-		s.countUsage(ctx, "cleaner", "cleaner_pucks", 1)
+		s.countUsage("cleaner", "cleaner_pucks", 1)
 		s.setStep(stepFinishingUp)
 		logger.Info(drinkPhases.progress(stepFinishingUp, "moving to home pose"))
 		return s.executeStep(ctx, cancelCtx, Step{PoseName: filterPoseHome, PoseSwitch: s.filterSw})

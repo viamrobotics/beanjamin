@@ -14,6 +14,8 @@ type armLease struct {
 	holder     string
 	paused     bool
 	closed     bool
+	// runningOrder describes the order on the arm, empty between orders.
+	runningOrder string
 
 	pauseSaveMu sync.Mutex
 	pauseFile   string
@@ -99,7 +101,32 @@ func (l *armLease) releaseAndUnpause(claimCtx context.Context) (wasPaused bool, 
 	return wasPaused, nil
 }
 
-// savePause brings the pause file in line with paused. It reads paused itself,
+func (l *armLease) setRunningOrder(order string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.runningOrder = order
+}
+
+// clearRunningOrder forgets the order on the arm, reporting whether it did. It
+// keeps it once the service is closing: that shutdown may be what ended the
+// order, and the next instance may already own the pause file.
+func (l *armLease) clearRunningOrder() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false
+	}
+	l.runningOrder = ""
+	return true
+}
+
+func (l *armLease) savedPause() (paused bool, runningOrder string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.paused || l.runningOrder != "", l.runningOrder
+}
+
+// savePause brings the pause file in line with savedPause. It reads that itself,
 // under its own lock, so that of two racing saves the last one writes the
 // latest state. It never holds mu while on the disk: a slow disk must not hold
 // up a cancel.
@@ -109,7 +136,8 @@ func (l *armLease) savePause() error {
 	if l.pauseFile == "" {
 		return nil
 	}
-	return writePause(l.pauseFile, l.isPaused())
+	paused, runningOrder := l.savedPause()
+	return writePause(l.pauseFile, paused, runningOrder)
 }
 
 func (l *armLease) shutdown() (held bool) {
