@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"go.viam.com/rdk/logging"
 )
 
 func (s *beanjaminCoffee) proceedQueue(ctx context.Context) (map[string]any, error) {
-	if _, err := s.lease.claimManual("proceed"); err != nil {
+	claimCtx, err := s.lease.claimManual("proceed")
+	if err != nil {
 		return nil, fmt.Errorf("proceed: %w — wait for it to stop, or cancel it first", err)
 	}
 	endRun := s.startDirectRun(ctx, context.Background(), "proceed")
@@ -25,9 +28,13 @@ func (s *beanjaminCoffee) proceedQueue(ctx context.Context) (map[string]any, err
 		s.activeOrderLogger().Warnf("proceed: forgetting that the %s shaker is off the rack — %s", sc.heldSpice, s.spicePutBackHint(sc.heldSpice))
 	}
 	cleared := clearedState{doorOpenDegs: sc.doorOpenDegs, hotWaterOpenDegs: sc.hotWaterOpenDegs, iceFlapOpen: sc.iceFlapOpen}
-	err := s.rebuildScene(ctx, 0, 0, false)
+	err = s.rebuildScene(ctx, 0, 0, false)
 	endRun()
-	s.lease.release()
+	if err != nil {
+		s.lease.release()
+		return nil, fmt.Errorf("proceed: %w", err)
+	}
+	resumed, err := s.resumeQueue(claimCtx)
 	if err != nil {
 		return nil, fmt.Errorf("proceed: %w", err)
 	}
@@ -41,13 +48,31 @@ func (s *beanjaminCoffee) proceedQueue(ctx context.Context) (map[string]any, err
 	}
 	s.warnIceFlapCleared("proceed", cleared)
 
-	if !s.lease.unpause() {
+	if !resumed {
 		s.logger.Info("proceed: frame system rebuilt, queue was not paused")
 		return proceedResponse("reset", false, cleared), nil
 	}
 
 	s.logger.Info("proceed: frame system rebuilt, queue resumed")
 	return proceedResponse("resumed", true, cleared), nil
+}
+
+func (s *beanjaminCoffee) resumeQueue(claimCtx context.Context) (wasPaused bool, err error) {
+	wasPaused, err = s.lease.releaseAndUnpause(claimCtx)
+	if err != nil {
+		return false, err
+	}
+	if err := s.lease.savePause(); err != nil {
+		s.logger.Error(err)
+	}
+	return wasPaused, nil
+}
+
+func (s *beanjaminCoffee) pauseQueue(logger logging.Logger) {
+	s.lease.pause()
+	if err := s.lease.savePause(); err != nil {
+		logger.Error(err)
+	}
 }
 
 // clearedState is what proceed and reset_world forget about the machines the
@@ -97,13 +122,17 @@ func (s *beanjaminCoffee) clearQueue() (map[string]any, error) {
 
 func (s *beanjaminCoffee) resetWorld(ctx context.Context) (map[string]any, error) {
 	cancelled := s.signalCancel()
+	if err := s.lease.savePause(); err != nil {
+		s.logger.Error(err)
+	}
 	if cancelled {
 		if err := s.waitForIdle(ctx, resetCancelWaitTimeout); err != nil {
 			return nil, fmt.Errorf("reset_world: %w", err)
 		}
 	}
 
-	if _, err := s.lease.claimManual("reset_world"); err != nil {
+	claimCtx, err := s.lease.claimManual("reset_world")
+	if err != nil {
 		return nil, fmt.Errorf("reset_world: another sequence started before reset could take over — try again: %w", err)
 	}
 
@@ -114,14 +143,17 @@ func (s *beanjaminCoffee) resetWorld(ctx context.Context) (map[string]any, error
 	s.portafilterHasGrounds.Store(false)
 	endRun := s.startDirectRun(ctx, context.Background(), "reset_world")
 	cleared := clearedState{iceFlapOpen: s.scene().iceFlapOpen}
-	err := s.rebuildScene(ctx, 0, 0, false)
+	err = s.rebuildScene(ctx, 0, 0, false)
 	endRun()
-	s.lease.release()
 	if err != nil {
+		s.lease.release()
 		return nil, fmt.Errorf("reset_world: %w", err)
 	}
 
-	unpaused := s.lease.unpause()
+	unpaused, err := s.resumeQueue(claimCtx)
+	if err != nil {
+		return nil, fmt.Errorf("reset_world: %w", err)
+	}
 
 	s.warnIceFlapCleared("reset_world", cleared)
 	s.logger.Infof("reset_world: cancelled=%v cleared=%d unpaused=%v frame_system_reset=true",
@@ -174,10 +206,11 @@ func (s *beanjaminCoffee) cancel(ctx context.Context) (map[string]any, error) {
 			logger.Warnf("cancel: failed to stop the arm: %v", err)
 		}
 	}
+	saveErr := s.lease.savePause()
 
 	if cancelled {
 		if err := s.waitForIdle(ctx, resetCancelWaitTimeout); err != nil {
-			return nil, fmt.Errorf("cancel: %w", err)
+			return nil, fmt.Errorf("cancel: %w", errors.Join(err, saveErr))
 		}
 		if err := s.speaker.SayAlways(ctx, cancelAnnouncement); err != nil {
 			logger.Warnf("cancel: failed to announce cancellation: %v", err)
@@ -189,6 +222,9 @@ func (s *beanjaminCoffee) cancel(ctx context.Context) (map[string]any, error) {
 		logger.Info("cancel: sequence stopped and queue paused — " + recoverByHand)
 	} else {
 		logger.Info("cancel: nothing was running — queue paused, send 'proceed' to resume")
+	}
+	if saveErr != nil {
+		return nil, fmt.Errorf("cancel: everything has stopped; %w", saveErr)
 	}
 	return map[string]any{
 		"status":    "cancelled",

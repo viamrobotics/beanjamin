@@ -239,7 +239,7 @@ func (s *beanjaminCoffee) prepareDrink(ctx, cancelCtx context.Context, o order.O
 }
 
 func (s *beanjaminCoffee) pauseOnFault(logger logging.Logger, fault error) {
-	s.lease.pause()
+	s.pauseQueue(logger)
 	left := "no mid-cycle state recorded"
 	if stranded := s.strandedState(); len(stranded) > 0 {
 		left = "state left behind: " + strings.Join(stranded, ", ")
