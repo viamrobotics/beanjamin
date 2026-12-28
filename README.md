@@ -538,7 +538,7 @@ Returns:
 }
 ```
 
-`expected_wait_sec` estimates how long a new order would wait before the arm starts on it: the remaining time of the order on the arm plus the full time of each pending order. Each drink's time is the average of its last 10 successful orders (or of every stored order, for a drink never made yet), measured from the order leaving the queue to its routine finishing. The history is kept in `VIAM_MODULE_DATA/drink-durations.json` so it survives reconfigures; the field is absent until a drink has been made. It does not account for the queue being paused.
+`expected_wait_sec` estimates how long a new order would wait before the arm starts on it: the remaining time of the order on the arm plus the full time of each pending order. Each drink's time is the average of its last 10 successful orders (or of every stored order, for a drink never made yet), measured from the order leaving the queue to its routine finishing. The history is kept in `VIAM_MODULE_DATA/drink-durations.json` so it survives reconfigures; the field is absent until a drink has been made. It does not account for the queue being paused; the kiosk says it is paused instead of showing the estimate.
 
 `iced_available` is `can_serve_iced`: whether `prepare_order` accepts the iced drinks. The kiosk greys them out when it is `false`. The ice maker has no connection of its own to check: the arm works it.
 

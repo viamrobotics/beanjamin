@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { QueueOrder } from "../lib/viamClient";
-import { endedWithoutDrink } from "./order-state";
+import { endedWithoutDrink, isBeingMade } from "./order-state";
 
 const order = (over: Partial<QueueOrder>): QueueOrder => ({
   id: "1",
@@ -33,4 +33,13 @@ test("an order still being made has not ended", () => {
     endedWithoutDrink(order({ completed_at: "", outcome: "", raw_step: "Brewing" })),
     false,
   );
+});
+
+test("the first order waits while the queue is paused, unless it is on the arm", () => {
+  const waiting = order({ completed_at: "", raw_step: "", cancellable: true });
+  const onArm = order({ completed_at: "", raw_step: "Brewing", cancellable: false });
+  assert.equal(isBeingMade(waiting, true, false), true);
+  assert.equal(isBeingMade(waiting, true, true), false);
+  assert.equal(isBeingMade(onArm, true, true), true);
+  assert.equal(isBeingMade(waiting, false, false), false);
 });

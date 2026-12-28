@@ -141,7 +141,8 @@ export function Kiosk() {
   const [milk, setMilk] = useState("");
   const chosenMilk = milkOptions.includes(milk) ? milk : (milkOptions[0] ?? "");
   const [expectedWaitSec, setExpectedWaitSec] = useState<number | undefined>();
-  const waitLabel = waitTimeLabel(expectedWaitSec);
+  const [paused, setPaused] = useState(false);
+  const waitLabel = waitTimeLabel(expectedWaitSec, paused);
   const [spiceOptions, setSpiceOptions] = useState<string[]>([]);
   const [spice, setSpice] = useState("");
   const [issueReportsAvailable, setIssueReportsAvailable] = useState(false);
@@ -214,6 +215,7 @@ export function Kiosk() {
         const milks = q.milk_options ?? [];
         setMilkOptions((prev) => (prev.join() === milks.join() ? prev : milks));
         setExpectedWaitSec(q.expected_wait_sec);
+        setPaused(q.is_paused);
         setIssueReportsAvailable(q.issue_reports_available === true);
         setUnavailableDrinks(unavailableDrinksOf(q));
         const spices = q.spice_options ?? [];
@@ -577,6 +579,7 @@ export function Kiosk() {
           beans={chosenBeans}
           milk={chosenMilk}
           spice={hasSpiceChoice(selectedDrink ?? "") ? chosenSpice : ""}
+          paused={paused}
           onDismiss={handleConfirmationDismiss}
           showBack={!kioskMode}
         />

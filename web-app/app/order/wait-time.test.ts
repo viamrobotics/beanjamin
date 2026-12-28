@@ -18,3 +18,9 @@ test("waitTimeLabel rounds minutes up", () => {
   assert.equal(waitTimeLabel(61), "About 2 min wait");
   assert.equal(waitTimeLabel(310), "About 6 min wait");
 });
+
+test("waitTimeLabel says paused instead of an estimate", () => {
+  const paused = "Paused — I'll make new orders once I'm back";
+  assert.equal(waitTimeLabel(0, true), paused);
+  assert.equal(waitTimeLabel(undefined, true), paused);
+});

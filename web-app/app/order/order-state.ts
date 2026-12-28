@@ -28,3 +28,16 @@ export function endedWithoutDrink(order: QueueOrder): boolean {
     !isReadyDuringCleanup(order)
   );
 }
+
+/**
+ * Whether the arm is on this order, given the first one not yet completed. The
+ * first order waits like the others while the queue is paused; `cancellable`
+ * is false only for an order already on the arm.
+ */
+export function isBeingMade(
+  order: QueueOrder,
+  isFirstPending: boolean,
+  paused: boolean,
+): boolean {
+  return isFirstPending && (!paused || order.cancellable === false);
+}

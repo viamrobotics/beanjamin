@@ -20,6 +20,7 @@ interface OrderConfirmationProps {
   beans?: string;
   milk?: string;
   spice?: string;
+  paused?: boolean;
   onDismiss: () => void;
   showBack?: boolean;
 }
@@ -31,6 +32,7 @@ export function OrderConfirmation({
   beans,
   milk,
   spice,
+  paused = false,
   onDismiss,
   showBack = true,
 }: OrderConfirmationProps) {
@@ -104,7 +106,9 @@ export function OrderConfirmation({
           className="anim-in text-neutral-500 text-sm text-center mb-10"
           style={{ animationDelay: "500ms" }}
         >
-          Your order is in! Watch the board &rarr;
+          {paused
+            ? "Your order is in! I'm paused, so I'll start it once I'm back"
+            : "Your order is in! Watch the board →"}
         </p>
         <button
           onClick={onDismiss}

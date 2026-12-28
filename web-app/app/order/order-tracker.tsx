@@ -19,6 +19,7 @@ import { orderLabel } from "./drinks";
 import { DrinkName } from "./drink-name";
 import {
   endedWithoutDrink,
+  isBeingMade,
   isCompleted,
   isReadyDuringCleanup,
 } from "./order-state";
@@ -78,6 +79,7 @@ interface OrderTrackerProps {
 
 export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTrackerProps) {
   const [orders, setOrders] = useState<QueueOrder[]>([]);
+  const [paused, setPaused] = useState(false);
   const [cancelling, setCancelling] = useState<Map<string, number>>(new Map());
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +90,7 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
     try {
       const q = await getQueue(viamConn);
       setOrders(q.orders);
+      setPaused(q.is_paused);
       setCancelling((prev) => {
         if (prev.size === 0) return prev;
         const cutoff = Date.now() - CANCEL_HIDE_MS;
@@ -184,6 +187,16 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
         </p>
       )}
 
+      {paused && (
+        <p
+          role="status"
+          className="mb-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2 text-xs font-mono text-amber-700"
+        >
+          I&apos;m paused. Waiting orders keep their place and start once
+          I&apos;m back.
+        </p>
+      )}
+
       {visible.length === 0 ? (
         <div className="flex-1 flex items-center justify-center">
           <p className="text-sm font-mono text-neutral-400 uppercase tracking-widest">
@@ -193,7 +206,7 @@ export function OrderTracker({ viamConn, onEmpty, persistent, onClose }: OrderTr
       ) : (
         <div className="flex-1 overflow-y-auto space-y-3">
           {visible.map((order, i) => {
-            const card = renderCard(order, i, firstPendingIdx);
+            const card = renderCard(order, i, firstPendingIdx, paused);
             if (!isCancellable(order, i, firstPendingIdx)) {
               return <div key={order.id}>{card}</div>;
             }
@@ -219,6 +232,7 @@ function renderCard(
   order: QueueOrder,
   i: number,
   firstPendingIdx: number,
+  paused: boolean,
 ): ReactNode {
   if (endedWithoutDrink(order)) {
     return (
@@ -252,7 +266,7 @@ function renderCard(
       />
     );
   }
-  if (i === firstPendingIdx) {
+  if (isBeingMade(order, i === firstPendingIdx, paused)) {
     return (
       <OrderCard
         order={order}
