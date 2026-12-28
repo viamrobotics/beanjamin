@@ -187,8 +187,15 @@ func TestStatusReportsHowAnOrderEnded(t *testing.T) {
 			}
 			s.gripper = g
 			s.queueStop = make(chan struct{})
-			go s.processQueue()
-			t.Cleanup(func() { close(s.queueStop) })
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				s.processQueue()
+			}()
+			t.Cleanup(func() {
+				close(s.queueStop)
+				<-stopped
+			})
 			s.queue.Enqueue(order.NewOrder("espresso", "Alice", "", ""))
 
 			deadline := time.Now().Add(5 * time.Second)
