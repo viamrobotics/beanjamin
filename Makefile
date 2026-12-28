@@ -61,6 +61,18 @@ LIMIT ?= 20
 orders: $(CLI_BINARY)
 	$(CLI_BINARY) orders --limit $(LIMIT) $(ORDERS_FLAGS)
 
+# Runs a recorded order again on the checked-out code (see the README's
+# "Replay an order on new code"). RECORDING is a recording file or an order
+# directory from fetch-order.
+# Usage: make replay RECORDING=<order-id> [REPLAY_FLAGS="-motions -v"]
+replay: $(CLI_BINARY)
+	@test -n "$(RECORDING)" || { echo 'usage: make replay RECORDING=<recording file or order directory>'; exit 1; }
+	$(CLI_BINARY) replay $(REPLAY_FLAGS) $(RECORDING)
+
+# Replays every recording in coffee/testdata/replays; each must still complete.
+replay-test:
+	go test -tags replay -run TestReplayCorpus -timeout 60m -v ./coffee
+
 web-app-install:
 	cd web-app && npm ci
 

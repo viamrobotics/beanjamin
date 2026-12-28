@@ -234,12 +234,12 @@ func (s *beanjaminCoffee) brew(ctx, cancelCtx context.Context, drink string) err
 	return nil
 }
 
-func waitOutBrew(ctx, cancelCtx context.Context, d time.Duration) error {
+func (s *beanjaminCoffee) waitOutBrew(ctx, cancelCtx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return nil
 	}
 	select {
-	case <-time.After(d):
+	case <-s.after(d):
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("cancelled during brew wait: %w", ctx.Err())

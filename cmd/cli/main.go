@@ -33,6 +33,10 @@ func realMain() error {
 		return runFetchOrder(os.Args[2:])
 	case "orders":
 		return runOrders(os.Args[2:])
+	case "replay":
+		return runReplay(os.Args[2:])
+	case "replay-add":
+		return runReplayAdd(os.Args[2:])
 	default:
 		printUsage()
 		return fmt.Errorf("unknown command: %s", os.Args[1])
@@ -46,6 +50,8 @@ func printUsage() {
 	fmt.Println("  say          Say text aloud via the speech service")
 	fmt.Println("  fetch-order  Download one order's plan requests into ./<order-id>/")
 	fmt.Println("  orders       Show the most recent orders and how they ended")
+	fmt.Println("  replay       Run recorded orders again on this build's code")
+	fmt.Println("  replay-add   Add a recorded order to the replay tests, customer details removed")
 }
 
 type connFlags struct {
