@@ -103,7 +103,14 @@ type Config struct {
 	// IceDwellSec is how long the claws hold the ice maker's flap open: ice
 	// only falls while it is pulled (coffee/ice_station.go). Defaults to
 	// defaultIceDwellSec.
-	IceDwellSec        float64 `json:"ice_dwell_sec,omitempty"`
+	IceDwellSec float64 `json:"ice_dwell_sec,omitempty"`
+	// IceStopPx, when set, lets go of the flap once the arm camera sees the
+	// ice reach this image column (coffee/icelevel) instead of after
+	// IceDwellSec, which then only applies when the level can't be read.
+	IceStopPx int `json:"ice_stop_px,omitempty"`
+	// IceDwellMaxSec caps a hold that watches the level. Defaults to
+	// defaultIceDwellMaxSec.
+	IceDwellMaxSec     float64 `json:"ice_dwell_max_sec,omitempty"`
 	PourVelDegsPerSec  float64 `json:"pour_vel_degs_per_sec,omitempty"`
 	PourAccDegsPerSec2 float64 `json:"pour_acc_degs_per_sec2,omitempty"`
 
@@ -748,7 +755,7 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 		return nil, nil, fmt.Errorf("%s: hot_water_open_degs must be between 0 and 90", path)
 	}
 
-	if err := validateIceDwell(cfg, path); err != nil {
+	if err := validateIceHold(cfg, path); err != nil {
 		return nil, nil, err
 	}
 

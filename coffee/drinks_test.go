@@ -34,8 +34,8 @@ func TestGrindAndIceDurations(t *testing.T) {
 	if got := def.grindDurationSec(); got != defaultGrindTimeSec {
 		t.Errorf("default grindDurationSec = %v, want %v", got, defaultGrindTimeSec)
 	}
-	if got := def.iceDwell(context.Background()); got != secondsToDuration(defaultIceDwellSec) {
-		t.Errorf("default iceDwell = %v, want %vs", got, defaultIceDwellSec)
+	if got := def.iceHold(context.Background(), "test").sleep; got != secondsToDuration(defaultIceDwellSec) {
+		t.Errorf("default ice hold = %v, want %vs", got, defaultIceDwellSec)
 	}
 	if got := def.milkPourDwell(); got != time.Duration(defaultMilkPourSec*float64(time.Second)) {
 		t.Errorf("default milkPourDwell = %v, want %vs", got, defaultMilkPourSec)
@@ -58,10 +58,10 @@ func TestGrindAndIceDurations(t *testing.T) {
 	if got := set.buttonPressHold(); got != 1250*time.Millisecond {
 		t.Errorf("configured buttonPressHold = %v, want 1.25s", got)
 	}
-	if got := set.iceDwell(context.Background()); got != 9*time.Second {
+	if got := set.iceHold(context.Background(), "test").sleep; got != 9*time.Second {
 		t.Errorf("configured iceDwell = %v, want 9s", got)
 	}
-	if got := set.iceDwell(withIceDwell(context.Background(), 1500*time.Millisecond)); got != 1500*time.Millisecond {
+	if got := set.iceHold(withIceDwell(context.Background(), 1500*time.Millisecond), "test").sleep; got != 1500*time.Millisecond {
 		t.Errorf("iceDwell with a per-call override = %v, want 1.5s", got)
 	}
 	if got := set.milkPourDwell(); got != 6500*time.Millisecond {
