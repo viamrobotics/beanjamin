@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"beanjamin/coffee/order"
 	"beanjamin/coffee/speech"
@@ -97,6 +98,35 @@ func TestStatusReportsMugDrinksAvailable(t *testing.T) {
 		if got, ok := st["mug_drinks_available"].(bool); !ok || got != want {
 			t.Errorf("mug_drinks_available = %v, want %v", st["mug_drinks_available"], want)
 		}
+	}
+}
+
+func TestStatusReportsWithinKeepAliveHours(t *testing.T) {
+	everyDay := map[time.Weekday]bool{}
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		everyDay[d] = true
+	}
+	tests := []struct {
+		name   string
+		window *keepAliveWindow
+		want   any
+	}{
+		{"always open", &keepAliveWindow{loc: time.UTC, endMin: 24 * 60, days: everyDay}, true},
+		{"no open days", &keepAliveWindow{loc: time.UTC, endMin: 24 * 60}, false},
+		{"keepalive not configured", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStatusService(t, nil)
+			s.keepAliveWindow = tt.window
+			st, err := s.Status(context.Background())
+			if err != nil {
+				t.Fatalf("Status error: %v", err)
+			}
+			if got := st["within_keepalive_hours"]; got != tt.want {
+				t.Errorf("within_keepalive_hours = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

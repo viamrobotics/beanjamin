@@ -354,6 +354,11 @@ export interface QueueStatus {
    * is set). Absent from older modules.
    */
   issue_reports_available?: boolean;
+  /**
+   * Whether the machine is inside its keepalive hours, when it is kept warm.
+   * Absent when it has no keepalive configured, and from older modules.
+   */
+  within_keepalive_hours?: boolean;
 }
 
 /**
@@ -437,6 +442,8 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
       hot_chocolate_available: true,
       spice_options: ["cinnamon", "nutmeg"],
       issue_reports_available: true,
+      within_keepalive_hours:
+        new URLSearchParams(window.location.search).get("outsideHours") !== "1",
     };
   }
 

@@ -29,6 +29,7 @@ const FaceRegister = dynamic(
 import { OrderConfirmation } from "./order/order-confirmation";
 import { Profile } from "./order/profile";
 import { NotMe } from "./order/not-me";
+import { OutsideHours } from "./order/outside-hours";
 import { dismiss, noDismissals, observe } from "./order/dismissals";
 import { nextGreeting, type Greeting } from "./order/greeting";
 import { ReportIssue } from "./order/report-issue";
@@ -67,7 +68,8 @@ type Step =
   | "profile"
   | "report"
   | "refills"
-  | "not-me";
+  | "not-me"
+  | "outside-hours";
 
 type TrackerMode = "hidden" | "auto" | "manual";
 
@@ -145,6 +147,9 @@ export function Kiosk() {
   const [spiceOptions, setSpiceOptions] = useState<string[]>([]);
   const [spice, setSpice] = useState("");
   const [issueReportsAvailable, setIssueReportsAvailable] = useState(false);
+  const [outsideHours, setOutsideHours] = useState(false);
+  const [outsideHoursBackStep, setOutsideHoursBackStep] =
+    useState<Step>("name");
   const chosenSpice = spiceOptions.includes(spice) ? spice : "";
   const [misspelled, setMisspelled] = useState("");
   const [loading, setLoading] = useState(false);
@@ -215,6 +220,7 @@ export function Kiosk() {
         setMilkOptions((prev) => (prev.join() === milks.join() ? prev : milks));
         setExpectedWaitSec(q.expected_wait_sec);
         setIssueReportsAvailable(q.issue_reports_available === true);
+        setOutsideHours(q.within_keepalive_hours === false);
         setUnavailableDrinks(unavailableDrinksOf(q));
         const spices = q.spice_options ?? [];
         setSpiceOptions((prev) =>
@@ -321,18 +327,29 @@ export function Kiosk() {
     beans = chosenBeans,
     fulfillmentOverride?: Fulfillment,
   ): Promise<void> {
-    console.log("[app] placing order for:", misspelledName);
     setMisspelled(misspelledName);
     setAppError(null);
+    if (step === "face-register") setFaceStepEmail(email.trim());
 
-    const rewindToNameAfterFailure = () => {
-      if (step === "face-register") setFaceStepEmail(email.trim());
-      setStep("name");
-    };
+    if (outsideHours) {
+      setOutsideHoursBackStep(step === "welcome" ? "welcome" : "name");
+      setStep("outside-hours");
+      return;
+    }
+    await submitOrder(misspelledName, drink, beans, fulfillmentOverride);
+  }
+
+  async function submitOrder(
+    misspelledName: string,
+    drink = selectedDrink,
+    beans = chosenBeans,
+    fulfillmentOverride?: Fulfillment,
+  ): Promise<void> {
+    console.log("[app] placing order for:", misspelledName);
 
     if (!connected || !viamConn) {
       setAppError(LOST_CONNECTION_MSG);
-      rewindToNameAfterFailure();
+      setStep("name");
       return;
     }
 
@@ -355,7 +372,16 @@ export function Kiosk() {
       console.error("prepare_order failed:", err);
       const msg = err instanceof Error ? err.message : String(err);
       setAppError(`Could not place order: ${msg}`);
-      rewindToNameAfterFailure();
+      setStep("name");
+    }
+  }
+
+  async function confirmOutsideHours() {
+    setLoading(true);
+    try {
+      await submitOrder(misspelled);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -538,6 +564,17 @@ export function Kiosk() {
           onTeach={() => setStep("profile")}
           onJustOrder={startOrder}
           onBack={() => setStep("welcome")}
+        />
+      );
+    }
+
+    if (step === "outside-hours") {
+      return (
+        <OutsideHours
+          loading={loading}
+          connected={connected}
+          onConfirm={confirmOutsideHours}
+          onBack={() => setStep(outsideHoursBackStep)}
         />
       );
     }

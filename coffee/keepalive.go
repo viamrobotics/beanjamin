@@ -176,7 +176,7 @@ func (s *beanjaminCoffee) recordMachineActivity() {
 	s.machineActivity.record(s.logger, time.Now())
 }
 
-func (s *beanjaminCoffee) keepAliveLoop(w *keepAliveWindow) {
+func (s *beanjaminCoffee) keepAliveLoop() {
 	ka := s.cfg.KeepAlive
 	interval := ka.checkInterval()
 	threshold := ka.idleThreshold()
@@ -201,7 +201,7 @@ func (s *beanjaminCoffee) keepAliveLoop(w *keepAliveWindow) {
 			paused:       s.lease.isPaused(),
 			queued:       s.queue.Len(),
 		}
-		ok, why := shouldPurge(w, threshold, st)
+		ok, why := shouldPurge(s.keepAliveWindow, threshold, st)
 		if !ok {
 			s.logger.Debugf("keepalive: skipping this tick — %s", why)
 			continue

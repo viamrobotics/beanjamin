@@ -18,6 +18,7 @@ Customer-facing kiosk UI for the Beanjamin espresso robot. Built with Next.js an
 - `clearAfterSec` — how long, in seconds, the greeted customer may go unrecognised on the welcome screen before the "Welcome back" greeting and the prefilled name and email clear. Defaults to 10. While a greeting holds, someone else takes it over only with a match at least 0.1 more confident; a weaker match counts as not seeing the greeted customer. The same window decides when a "Not me" dismissal ends: that many seconds with no face in front of the camera, counted in camera checks (see `identifyIntervalMs`) and so rounded up to a whole number of them.
 - `identifyIntervalMs` — how often, in milliseconds, the welcome screen asks the machine who is at the camera. Defaults to 1000, minimum 250. Each check captures a frame and runs the face model, so a smaller value means more load on the machine.
 - `mock=1` / `mock=0` — see dev-mode rules below.
+- `outsideHours=1` — dev/mock mode only: the simulated machine reports it is outside its keepalive hours, so placing an order asks for confirmation first.
 
 ## Running locally
 

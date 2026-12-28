@@ -85,6 +85,9 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 	if len(s.cfg.SpiceOptions) > 0 {
 		resp["spice_options"] = stringsToAny(s.cfg.spiceNames())
 	}
+	if s.keepAliveWindow != nil {
+		resp["within_keepalive_hours"] = s.keepAliveWindow.contains(time.Now())
+	}
 	s.logger.Debugw("Status", "response", resp)
 	return resp, nil
 }
