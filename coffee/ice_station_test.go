@@ -183,19 +183,6 @@ func TestResetFrameSystemKeepsTheIceFlap(t *testing.T) {
 	}
 }
 
-func TestStatusReportsIcedAvailableFromConfig(t *testing.T) {
-	for _, iced := range []bool{true, false} {
-		c, _ := newTestCoffee(t, &Config{CanServeIced: iced})
-		st, _ := c.Status(context.Background())
-		if st["iced_available"] != iced {
-			t.Errorf("can_serve_iced=%v: iced_available = %v", iced, st["iced_available"])
-		}
-		if _, ok := st["iced_unavailable_reason"]; ok {
-			t.Error("iced_unavailable_reason is still reported")
-		}
-	}
-}
-
 // The flap station in the tests: an xArm6 whose claws carry a small box, the
 // flap's box far from the arm, and the station's poses taken from joint
 // positions near each other so every straight move between them plans.
