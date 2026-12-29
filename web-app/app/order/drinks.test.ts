@@ -5,7 +5,54 @@ import {
   orderParts,
   splitDrink,
   spokenOrder,
+  unavailableDrinksOf,
 } from "./drinks";
+import type { MenuStatus } from "../lib/viamClient";
+
+// A menu with every drink the machine knows available, except those named.
+function menuWithout(...unavailable: string[]): MenuStatus {
+  const ids = [
+    "espresso",
+    "lungo",
+    "iced_coffee",
+    "iced_latte",
+    "americano",
+    "hot_water",
+    "hot_chocolate",
+  ];
+  return {
+    drinks: ids.map((id) => ({ id, available: !unavailable.includes(id) })),
+    beans: ["regular"],
+    milks: [],
+    spices: [],
+  };
+}
+
+// An 86'd drink must grey out on its own, without taking its neighbours with
+// it, and a drink the machine stopped listing must not stay orderable.
+test("the menu decides which grid drinks are unavailable", () => {
+  assert.deepEqual(unavailableDrinksOf({ menu: menuWithout() }), []);
+  assert.deepEqual(unavailableDrinksOf({ menu: menuWithout("iced_latte") }), [
+    "iced_latte",
+  ]);
+  const unlisted = menuWithout();
+  unlisted.drinks = unlisted.drinks.filter((d) => d.id !== "hot_chocolate");
+  unlisted.drinks.push({ id: "matcha", available: true });
+  assert.deepEqual(unavailableDrinksOf({ menu: unlisted }), ["hot_chocolate"]);
+});
+
+// A kiosk that updates before the coffee module must still take orders.
+test("with no menu, nothing is unavailable", () => {
+  assert.deepEqual(unavailableDrinksOf({}), []);
+});
+
+// A new array on every poll would re-render the drink screen every second.
+test("equal menus give the same array", () => {
+  assert.equal(
+    unavailableDrinksOf({ menu: menuWithout("iced_latte") }),
+    unavailableDrinksOf({ menu: menuWithout("iced_latte") }),
+  );
+});
 
 test("legacy decaf ids split into a drink and beans", () => {
   assert.deepEqual(splitDrink("decaf"), { drink: "espresso", beans: "decaf" });
