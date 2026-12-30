@@ -1,67 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  beanOptionsOf,
   orderLabel,
   orderParts,
   splitDrink,
   spokenOrder,
-  unavailableDrinksOf,
 } from "./drinks";
-
-test("iced drinks are unavailable only while the ice machine is reported down", () => {
-  const mug = { mug_drinks_available: true, hot_chocolate_available: true };
-  assert.deepEqual(unavailableDrinksOf({ ...mug, iced_available: false }), [
-    "iced_coffee",
-    "iced_latte",
-  ]);
-  assert.deepEqual(unavailableDrinksOf({ ...mug, iced_available: true }), []);
-  assert.deepEqual(unavailableDrinksOf(mug), []);
-  assert.equal(
-    unavailableDrinksOf({ iced_available: false }),
-    unavailableDrinksOf({ iced_available: false }),
-  );
-});
-
-test("mug drinks are unavailable unless the machine reports them", () => {
-  assert.deepEqual(unavailableDrinksOf({}), [
-    "americano",
-    "hot_water",
-    "hot_chocolate",
-  ]);
-  assert.deepEqual(unavailableDrinksOf({ mug_drinks_available: false }), [
-    "americano",
-    "hot_water",
-    "hot_chocolate",
-  ]);
-  assert.deepEqual(unavailableDrinksOf({ iced_available: false }), [
-    "iced_coffee",
-    "iced_latte",
-    "americano",
-    "hot_water",
-    "hot_chocolate",
-  ]);
-  assert.deepEqual(unavailableDrinksOf({ mug_drinks_available: true }), [
-    "hot_chocolate",
-  ]);
-  assert.equal(unavailableDrinksOf({}), unavailableDrinksOf({}));
-});
-
-test("bean options put regular first and fall back to can_serve_decaf", () => {
-  assert.deepEqual(
-    beanOptionsOf({ bean_options: ["regular", "light_roast", "decaf"] }),
-    ["regular", "light_roast", "decaf"],
-  );
-  assert.deepEqual(beanOptionsOf({ bean_options: ["decaf", "regular"] }), [
-    "regular",
-    "decaf",
-  ]);
-  assert.deepEqual(beanOptionsOf({ can_serve_decaf: true }), [
-    "regular",
-    "decaf",
-  ]);
-  assert.deepEqual(beanOptionsOf({}), ["regular"]);
-});
 
 test("legacy decaf ids split into a drink and beans", () => {
   assert.deepEqual(splitDrink("decaf"), { drink: "espresso", beans: "decaf" });

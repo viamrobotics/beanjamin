@@ -5,7 +5,6 @@ import { useState } from "react";
 import {
   COMING_SOON_DRINKS,
   GRID_DRINKS,
-  ICED_DRINK_IDS,
   beansLabel,
   brewsCoffee,
   drinkLabel,
@@ -233,7 +232,9 @@ export function ChooseDrink({
           )}
         </div>
 
-        {ICED_DRINK_IDS.some((id) => unavailableDrinks.includes(id)) && (
+        {/* Iced coffee is off only with the ice maker; the iced latte can be
+            off on its own, so it says nothing about the ice. */}
+        {unavailableDrinks.includes("iced_coffee") && (
           <p
             className="anim-in -mt-3 text-neutral-500 text-sm"
             aria-live="polite"
