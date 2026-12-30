@@ -159,7 +159,7 @@ func (s *beanjaminCoffee) shakeSpice(ctx, cancelCtx context.Context) error {
 		}
 	}
 	if spice := s.scene().heldSpice; spice != "" {
-		s.countUsage(ctx, spice+" dashes", spiceDashCounter(spice), 1)
+		s.countUsage(spice+" dashes", spiceDashCounter(spice), 1)
 	}
 	return nil
 }

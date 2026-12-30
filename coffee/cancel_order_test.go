@@ -102,7 +102,7 @@ func TestStatus_CancellableFlag(t *testing.T) {
 	bob := order.NewOrder("lungo", "Bob", "", "")
 	c.queue.Enqueue(done)
 	c.queue.Start()
-	c.queue.Complete()
+	c.queue.Complete(order.OutcomeDone)
 	c.queue.Enqueue(alice)
 	c.queue.Enqueue(bob)
 	c.queue.Start()

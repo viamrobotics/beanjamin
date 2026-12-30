@@ -16,6 +16,17 @@ const (
 	FulfillmentDelivery = "delivery"
 )
 
+// Outcome is how an order's attempt ended.
+type Outcome string
+
+// Valid values for Order.Outcome. An order that failed or was cancelled during
+// the cleanup after its drink was served still counts as failed or cancelled.
+const (
+	OutcomeDone      Outcome = "done"
+	OutcomeFailed    Outcome = "failed"
+	OutcomeCancelled Outcome = "cancelled"
+)
+
 // StepEntry records the start of a single processing step for an order.
 type StepEntry struct {
 	Step      string    `json:"step"`
@@ -26,7 +37,7 @@ type StepEntry struct {
 //
 // The identity/greeting fields are fixed once the order is enqueued (most by
 // NewOrder; CustomerEmail by the coffee service's enqueueOrder) and never
-// change. RawStep, StepHistory and CompletedAt are mutated as the order moves
+// change. RawStep, StepHistory, CompletedAt and Outcome are mutated as the order moves
 // through the espresso routine; all are guarded by Queue.mu and must only be
 // updated through Queue methods.
 type Order struct {
@@ -75,10 +86,13 @@ type Order struct {
 	StartedAt   time.Time   `json:"started_at"`
 	RawStep     string      `json:"raw_step"`
 	StepHistory []StepEntry `json:"step_history"`
-	// CompletedAt is set by Complete() when the espresso routine finishes.
+	// CompletedAt is set by Complete() when the espresso routine ends,
+	// whether or not it made the drink.
 	// The order then sits in Queue.recent for RecentDisplayDuration
 	// before being pruned. Zero value means the order is still pending.
 	CompletedAt time.Time `json:"completed_at"`
+	// Outcome is set together with CompletedAt; empty until then.
+	Outcome Outcome `json:"outcome,omitempty"`
 }
 
 // DisplayName is the name to show and speak: the misspelling when there is one,

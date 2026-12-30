@@ -5,9 +5,14 @@ package speech
 
 import (
 	"context"
+	"time"
 
 	"go.viam.com/rdk/resource"
 )
+
+// sayTimeout bounds one call to the speech service. It only queues the line, so
+// a service that takes longer is stuck, and must not hold up a drink.
+const sayTimeout = 5 * time.Second
 
 // Speaker sends lines to the speech service. A Speaker without a speech
 // resource, or a nil *Speaker, accepts every line and says nothing.
@@ -44,11 +49,13 @@ func (s *Speaker) Say(ctx context.Context, text string) error {
 // say_async DoCommand, regardless of the Conversational config. It
 // returns as soon as the text is accepted by the speech service's async
 // queue; the audio will be played once any in-flight speech has finished.
-// No-op when no speech service is configured.
+// It gives up after sayTimeout. No-op when no speech service is configured.
 func (s *Speaker) SayAlways(ctx context.Context, text string) error {
 	if !s.Configured() {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, sayTimeout)
+	defer cancel()
 	_, err := s.res.DoCommand(ctx, map[string]any{
 		"say_async": text,
 	})

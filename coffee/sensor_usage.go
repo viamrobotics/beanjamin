@@ -9,14 +9,16 @@ import (
 	"beanjamin/coffee/order"
 )
 
-func (s *beanjaminCoffee) countUsage(ctx context.Context, label, field string, delta float64) {
-	s.handOffEffect(func() { s.incrementSensorReading(ctx, s.usageSensor, label, field, delta) })
+func (s *beanjaminCoffee) countUsage(label, field string, delta float64) {
+	s.handOffCall(func(ctx context.Context) { s.incrementSensorReading(ctx, s.usageSensor, label, field, delta) })
 }
 
 func (s *beanjaminCoffee) incrementSensorReading(ctx context.Context, sen sensor.Sensor, label, field string, delta float64) {
 	if sen == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, sideCallTimeout)
+	defer cancel()
 	logger := s.activeOrderLogger()
 	readings, err := sen.Readings(ctx, nil)
 	if err != nil {
@@ -35,6 +37,8 @@ func (s *beanjaminCoffee) setSensorReading(ctx context.Context, sen sensor.Senso
 	if sen == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, sideCallTimeout)
+	defer cancel()
 	if _, err := sen.DoCommand(ctx, map[string]any{"merge": map[string]any{field: value}}); err != nil {
 		s.activeOrderLogger().Warnf("usage sensor %s: merge failed: %v", label, err)
 	}

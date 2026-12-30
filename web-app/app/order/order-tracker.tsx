@@ -17,20 +17,22 @@ import {
 } from "../lib/viamClient";
 import { orderLabel } from "./drinks";
 import { DrinkName } from "./drink-name";
-
-const READY_RAW_STEPS = new Set<string>([
-  "Grabbing filter",
-  "Unlocking portafilter",
-  "Cleaning",
-  "Finishing up",
-]);
+import {
+  endedWithoutDrink,
+  isCompleted,
+  isReadyDuringCleanup,
+} from "./order-state";
 
 const READY_LABEL = "Ready to pick up";
 const DONE_LABEL = "Ready!";
+const FAILED_LABEL = "Sorry, this one didn't work out";
+const CANCELLED_LABEL = "Cancelled";
 const QUEUED_LABEL = "Making...";
 
 const GREEN_CARD_CLASSES =
   "anim-slide-in rounded-2xl bg-white border-2 border-emerald-300 px-5 py-4";
+const RED_CARD_CLASSES =
+  "anim-slide-in rounded-2xl bg-white border-2 border-red-300 px-5 py-4";
 const NORMAL_CARD_CLASSES =
   "anim-slide-in rounded-2xl bg-white border border-neutral-200 px-5 py-4";
 
@@ -40,14 +42,6 @@ const DRAG_SLOP = 6;
 
 const ERROR_DISMISS_MS = 4000;
 const CANCEL_HIDE_MS = 3000;
-
-function isCompleted(order: QueueOrder): boolean {
-  return Boolean(order.completed_at);
-}
-
-function isReadyDuringCleanup(order: QueueOrder): boolean {
-  return READY_RAW_STEPS.has(order.raw_step);
-}
 
 function isCancellable(
   order: QueueOrder,
@@ -226,6 +220,18 @@ function renderCard(
   i: number,
   firstPendingIdx: number,
 ): ReactNode {
+  if (endedWithoutDrink(order)) {
+    return (
+      <OrderCard
+        order={order}
+        cardClass={RED_CARD_CLASSES}
+        statusKind="failed"
+        label={
+          order.outcome === "cancelled" ? CANCELLED_LABEL : FAILED_LABEL
+        }
+      />
+    );
+  }
   if (isCompleted(order)) {
     return (
       <OrderCard
@@ -357,7 +363,7 @@ function SwipeToCancel({
 interface OrderCardProps {
   order: QueueOrder;
   cardClass: string;
-  statusKind: "ready" | "making" | "queued";
+  statusKind: "ready" | "failed" | "making" | "queued";
   label: string;
 }
 
@@ -390,6 +396,13 @@ function OrderCard({ order, cardClass, statusKind, label }: OrderCardProps) {
         <div className="flex items-center gap-2 mt-1">
           <span className="text-emerald-500 text-sm">&#10003;</span>
           <span className="text-xs font-mono font-medium text-emerald-600 uppercase tracking-wider">
+            {label}
+          </span>
+        </div>
+      ) : statusKind === "failed" ? (
+        <div className="flex items-center gap-2 mt-1">
+          <span className="text-red-500 text-sm">&#10005;</span>
+          <span className="text-xs font-mono font-medium text-red-600 uppercase tracking-wider">
             {label}
           </span>
         </div>

@@ -84,7 +84,7 @@ func (s *beanjaminCoffee) addChocolate(ctx, cancelCtx context.Context) error {
 	if err := s.pushChocolateLever(ctx, cancelCtx, stands.other()); err != nil {
 		return err
 	}
-	s.countUsage(ctx, "chocolate", chocolateDosesKey, 1)
+	s.countUsage("chocolate", chocolateDosesKey, 1)
 	return nil
 }
 

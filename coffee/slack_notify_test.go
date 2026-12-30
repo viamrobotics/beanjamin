@@ -24,7 +24,9 @@ func newSlackTestCoffee(t *testing.T) (*beanjaminCoffee, <-chan map[string]any) 
 		return map[string]any{}, nil
 	}
 	return &beanjaminCoffee{
-		logger:         logging.NewTestLogger(t),
+		// The send logs from its own goroutine, which can outlive the test, so
+		// it must not log through t.
+		logger:         logging.NewLogger("slack-test"),
 		cfg:            &Config{},
 		slackNotifier:  report.NewNotifier(slack),
 		machineLogsURL: "https://app.viam.com/machine/m1/logs?org=o1",

@@ -39,10 +39,12 @@ func (s *beanjaminCoffee) processQueue() {
 				order.CustomerName, order.Drink, remaining)
 
 			s.activeLogger.Store(&orderLogger)
-			s.safeExecuteOrder(cancelCtx, order)
+			s.beginOrder(orderLogger, order)
+			outcome := s.safeExecuteOrder(cancelCtx, order)
 			s.activeLogger.Store(nil)
-			s.queue.Complete()
+			s.queue.Complete(outcome)
 			s.currentStep.Store("")
+			s.endOrder(orderLogger)
 			s.lease.release()
 		}
 		s.logger.Debugf("queue empty, waiting for new orders")
@@ -87,7 +89,33 @@ func (s *beanjaminCoffee) waitForArm() (context.Context, bool) {
 	}
 }
 
-func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Order) {
+// sideCallTimeout bounds each call an order makes to a service it can finish
+// without (usage counters, order history, loyalty points), so that one that
+// never answers can't keep the arm. The three calls made after a drink is done
+// run even through a cancel, so together they must stay under
+// closeWaitTimeout.
+const sideCallTimeout = 4 * time.Second
+
+// beginOrder and endOrder bracket the order on the arm. In between, the pause
+// file exists even though the queue is running, so a service that starts after
+// a crash, a power cut or a shutdown mid-order starts paused.
+func (s *beanjaminCoffee) beginOrder(logger logging.Logger, o order.Order) {
+	s.lease.setRunningOrder(o.ID + " (" + o.Label() + ")")
+	if err := s.lease.savePause(); err != nil {
+		logger.Error(err)
+	}
+}
+
+func (s *beanjaminCoffee) endOrder(logger logging.Logger) {
+	if !s.lease.clearRunningOrder() {
+		return
+	}
+	if err := s.lease.savePause(); err != nil {
+		logger.Error(err)
+	}
+}
+
+func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Order) (outcome order.Outcome) {
 	logger := s.activeOrderLogger()
 	ctx, span := trace.StartSpan(context.Background(), "beanjamin::order["+o.ID+"/"+o.Drink+"]")
 	videoFrom := time.Now().UTC()
@@ -103,14 +131,19 @@ func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Or
 				"The queue will still save video and order reading", o.CustomerName, r, recoverByHand)
 		}
 		failedStep := ""
+		outcome = order.OutcomeDone
 		if execErr != nil {
 			failedStep, _ = s.currentStep.Load().(string)
+			outcome = order.OutcomeFailed
+			if cancelCtx.Err() != nil {
+				outcome = order.OutcomeCancelled
+			}
 		}
 		s.notifyOrderReading(order.Reading{
 			Order:             o,
 			ExecErr:           execErr,
 			FailedStep:        failedStep,
-			OperatorCancelled: execErr != nil && cancelCtx.Err() != nil,
+			OperatorCancelled: outcome == order.OutcomeCancelled,
 			TraceID:           traceIDFromContext(ctx),
 			StartedAt:         startedAt,
 			EndedAt:           time.Now(),
@@ -127,6 +160,7 @@ func (s *beanjaminCoffee) safeExecuteOrder(cancelCtx context.Context, o order.Or
 		span.End()
 	}()
 	execErr = s.executeQueuedOrder(ctx, cancelCtx, o)
+	return outcome
 }
 
 func (s *beanjaminCoffee) executeQueuedOrder(ctx, cancelCtx context.Context, order order.Order) error {
@@ -137,8 +171,10 @@ func (s *beanjaminCoffee) executeQueuedOrder(ctx, cancelCtx context.Context, ord
 	logger.Infof("starting order for %s (%s) — waited %s in queue",
 		order.CustomerName, order.Drink, waitTime)
 
+	sayCtx, sayDone := mergedCancelContext(ctx, cancelCtx)
+	defer sayDone()
 	if order.Greeting != "" {
-		if err := s.speaker.Say(ctx, order.Greeting); err != nil {
+		if err := s.speaker.Say(sayCtx, order.Greeting); err != nil {
 			logger.Warnf("failed to say greeting: %v", err)
 		}
 	}
@@ -150,7 +186,7 @@ func (s *beanjaminCoffee) executeQueuedOrder(ctx, cancelCtx context.Context, ord
 	}
 
 	if order.Completion != "" {
-		if err := s.speaker.Say(ctx, order.Completion); err != nil {
+		if err := s.speaker.Say(sayCtx, order.Completion); err != nil {
 			logger.Warnf("failed to say completion: %v", err)
 		}
 	}
@@ -183,6 +219,8 @@ func (s *beanjaminCoffee) recordOrderHistory(ctx context.Context, order order.Or
 	if s.customerDetector == nil || order.CustomerEmail == "" {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, sideCallTimeout)
+	defer cancel()
 	if _, err := s.customerDetector.DoCommand(ctx, map[string]any{
 		"record_order": map[string]any{
 			"email":       order.CustomerEmail,
@@ -199,6 +237,8 @@ func (s *beanjaminCoffee) creditLoyaltyPoint(ctx context.Context, o order.Order)
 	if s.crm == nil || o.CustomerEmail == "" {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, sideCallTimeout)
+	defer cancel()
 	if _, err := s.crm.DoCommand(ctx, map[string]any{
 		"credit_points": map[string]any{
 			"email":    o.CustomerEmail,

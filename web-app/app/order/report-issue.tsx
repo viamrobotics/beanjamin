@@ -11,6 +11,7 @@ import {
   type ViamConnection,
 } from "../lib/viamClient";
 import { DrinkName } from "./drink-name";
+import { endedWithoutDrink } from "./order-state";
 import {
   ISSUE_KINDS,
   OTHER_ISSUE,
@@ -51,7 +52,11 @@ function queueOrders(q: QueueStatus): RecentOrder[] {
       beans: o.beans ?? "regular",
       customerName: o.customer_name,
       at: new Date(o.completed_at || o.enqueued_at),
-      status: o.completed_at ? ("finished" as const) : ("making" as const),
+      status: endedWithoutDrink(o)
+        ? ("failed" as const)
+        : o.completed_at
+          ? ("finished" as const)
+          : ("making" as const),
     }));
 }
 

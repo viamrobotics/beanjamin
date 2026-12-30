@@ -11,9 +11,9 @@ import (
 	"go.viam.com/rdk/logging"
 )
 
-// queuePausedFile, under VIAM_MODULE_DATA, exists while the queue is paused.
-// It is empty and only its presence counts, so a power cut can't leave it half
-// written.
+// queuePausedFile, under VIAM_MODULE_DATA, exists while the queue is paused or
+// an order is on the arm. Only its presence counts, so a power cut can't leave
+// it half written; what it holds, the order on the arm, is for the log.
 const queuePausedFile = "queue-paused"
 
 // loadPause returns whether the queue starts paused, and the file later pauses
@@ -35,20 +35,30 @@ func loadPause(logger logging.Logger) (paused bool, path string) {
 		return true, path
 	}
 	paused = slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == queuePausedFile })
-	if paused {
+	if !paused {
+		return false, path
+	}
+	interrupted, err := os.ReadFile(path)
+	if err != nil {
+		logger.Warnf("queue pause: %v, so there is no telling whether an order was interrupted", err)
+	}
+	if len(interrupted) > 0 {
+		logger.Errorf("the service stopped in the middle of order %s — starting paused; %s", interrupted, recoverByHand)
+	} else {
 		logger.Warnf("the queue was paused before this start and stays paused (%s) — send 'proceed' to resume", path)
 	}
-	return paused, path
+	return true, path
 }
 
-func writePause(path string, paused bool) error {
+func writePause(path string, paused bool, runningOrder string) error {
 	if paused {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
-			return fmt.Errorf("the queue is paused, but a restart would lose the pause: %w", err)
+			return fmt.Errorf("a restart now would start the queue unpaused: %w", err)
 		}
-		if err := errors.Join(f.Sync(), f.Close(), syncDir(filepath.Dir(path))); err != nil {
-			return fmt.Errorf("the queue is paused, but a power cut could lose the pause: %w", err)
+		_, writeErr := f.WriteString(runningOrder)
+		if err := errors.Join(writeErr, f.Sync(), f.Close(), syncDir(filepath.Dir(path))); err != nil {
+			return fmt.Errorf("a power cut now could start the queue unpaused: %w", err)
 		}
 		return nil
 	}

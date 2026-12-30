@@ -43,6 +43,7 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 			"raw_step":               o.RawStep,
 			"step_history":           history,
 			"completed_at":           completedAt,
+			"outcome":                string(o.Outcome),
 			"cancellable":            o.CompletedAt.IsZero() && o.ID != currentID,
 		}
 	}
