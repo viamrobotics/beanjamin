@@ -550,7 +550,7 @@ Returns:
 
 To take a drink off the menu, turn its `can_serve_*` switch off. That is a config edit, which rebuilds the service and stops the arm, so make it while no drink is being made.
 
-`expected_wait_sec` estimates how long a new order would wait before the arm starts on it: the remaining time of the order on the arm plus the full time of each pending order. Each drink's time is the average of its last 10 successful orders (or of every stored order, for a drink never made yet), measured from the order leaving the queue to its routine finishing. The history is kept in `VIAM_MODULE_DATA/drink-durations.json` so it survives reconfigures; the field is absent until a drink has been made. It does not account for the queue being paused.
+`expected_wait_sec` estimates how long a new order would wait before the arm starts on it: the remaining time of the order on the arm plus the full time of each pending order. Each drink's time is the average of its last 10 successful orders (or of every stored order, for a drink never made yet), measured from the order leaving the queue to its routine finishing. The history is kept in `VIAM_MODULE_DATA/drink-durations.json` so it survives reconfigures; the field is absent until a drink has been made. It does not account for the queue being paused; the kiosk says it is paused instead of showing the estimate.
 
 `arm_holder` names what currently holds the arm — `order queue`, `keepalive purge`, `reset_world`, `execute_action open_door` and so on — and is empty when the arm is free. A command refused because the arm is busy names the holder in its error too.
 

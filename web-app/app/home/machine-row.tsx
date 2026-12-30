@@ -16,8 +16,8 @@ function renderQueueStatus(queue: MachineQueueState | undefined): string {
   const pending = status.orders.filter((o) => o.completed_at === "");
   const current = status.is_busy && pending.length > 0 ? pending[0] : null;
   const waiting = current ? pending.length - 1 : pending.length;
-  if (!current && waiting === 0) return "idle";
-  const parts: string[] = [];
+  if (!current && waiting === 0) return status.is_paused ? "paused" : "idle";
+  const parts: string[] = status.is_paused ? ["paused"] : [];
   if (current) {
     const step = current.raw_step || status.current_step;
     const label = `making ${orderLabel(current.drink, current.beans, current.milk, current.spice) || current.drink} for ${current.customer_name || "?"}`;
