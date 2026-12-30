@@ -31,14 +31,6 @@ func TestValidate_SpiceOptions_OptionalOnLatte(t *testing.T) {
 	}
 }
 
-func TestValidate_SpiceOptions_RequiresIcedLatte(t *testing.T) {
-	cfg := validSpiceConfig()
-	cfg.CanServeIcedLatte = false
-	if _, _, err := cfg.Validate(""); err == nil || !strings.Contains(err.Error(), "can_serve_iced_latte") {
-		t.Errorf("expected a can_serve_iced_latte error, got %v", err)
-	}
-}
-
 func TestValidate_SpiceOptions_RequiresSpiceFields(t *testing.T) {
 	for _, tt := range []struct {
 		field string
@@ -108,25 +100,12 @@ func TestRequiredPosesSpice(t *testing.T) {
 	}
 }
 
-func TestStatusReportsSpiceOptions(t *testing.T) {
-	s := newStatusService(t, &Config{CanServeIcedLatte: true, MilkOptions: testMilks})
+func TestStatusReportsOrderSpice(t *testing.T) {
+	s := newStatusService(t, &Config{CanServeIcedLatte: true, MilkOptions: testMilks, SpiceOptions: testSpices})
+	s.queue.Enqueue(order.Order{ID: "o1", Drink: "iced_latte", CustomerName: "Ada", Milk: "oat", Spice: "nutmeg"})
 	st, err := s.Status(context.Background())
 	if err != nil {
 		t.Fatalf("Status error: %v", err)
-	}
-	if v, ok := st["spice_options"]; ok {
-		t.Errorf("spice_options = %v, want absent with no spices configured", v)
-	}
-
-	s = newStatusService(t, &Config{CanServeIcedLatte: true, MilkOptions: testMilks, SpiceOptions: testSpices})
-	s.queue.Enqueue(order.Order{ID: "o1", Drink: "iced_latte", CustomerName: "Ada", Milk: "oat", Spice: "nutmeg"})
-	st, err = s.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status error: %v", err)
-	}
-	// []any, not []string: structpb rejects typed slices.
-	if spices, ok := st["spice_options"].([]any); !ok || len(spices) != 2 || spices[0] != "cinnamon" || spices[1] != "nutmeg" {
-		t.Errorf("spice_options = %v (%T), want []any{cinnamon, nutmeg}", st["spice_options"], st["spice_options"])
 	}
 	if spice := st["orders"].([]any)[0].(map[string]any)["spice"]; spice != "nutmeg" {
 		t.Errorf("order spice = %v, want nutmeg", spice)

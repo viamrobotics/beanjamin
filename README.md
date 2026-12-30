@@ -343,7 +343,7 @@ The save request includes a `tags` entry with the order UUID — this is what li
 | `milk_bottle_dimensions`              | object | When `can_serve_iced_latte` is enabled | Known bottle size. Same shape as `cup_dimensions` (`{ "diameter_mm", "height_mm" }`, both > 0), applied to the held-bottle geometry: a box of this size under the grip point, standing on the highest static box beneath it (the fridge floor or the shelf the bottle is on), shared by every milk. That surface must be in the frame system, and the grab pose must fall within `height_mm` of it, or the fetch fails. Required — and only checked — when `can_serve_iced_latte` is set. |
 | `milk_options`                        | list of objects | When `can_serve_iced_latte` is enabled | The milks in the fridge, each `{"name", "spot"}`, e.g. `[{"name": "whole", "spot": "left"}, {"name": "oat", "spot": "right"}]`. The arm fetches and returns each bottle at its spot's two claws-switch poses, `milk_<spot>_approach` and `milk_<spot>_grab` (see the iced-latte claws poses below); they are named after the spot, so renaming a milk or moving it is a config change, with no poses to re-teach. `name` is what `prepare_order`'s `milk` asks for; the first milk is the default for an `iced_latte` that names none, and for the hand-run milk actions. Names and spots are lowercase letters, digits and underscores; none may repeat, and the spot `pour` is reserved. |
 | `milk_pour_sec`                       | float  | No       | How long the tilted bottle is held over the glass, in seconds. This — not the tilt angle — is the milk dose, so tune it on the machine against the bottle and glass in use. Defaults to 4. |
-| `spice_options`                       | list of objects | No | The spice shakers on the spice rack, each `{"name", "spot"}`, e.g. `[{"name": "cinnamon", "spot": "a"}, {"name": "nutmeg", "spot": "b"}]`. When set, an `iced_latte` may be ordered with a dash of one (`prepare_order`'s `spice`), shaken over the drink last, just before it is served; with none listed, no spice is offered and the kiosk hides the choice. The arm fetches and returns each shaker at its spot's two claws-switch poses, `spice_<spot>_approach` and `spice_<spot>_grab`, named after the spot like the milk poses. Names and spots are lowercase letters, digits and underscores; none may repeat, and the spot `shake` is reserved. Requires `can_serve_iced_latte` and the `spice_*` fields below. |
+| `spice_options`                       | list of objects | No | The spice shakers on the spice rack, each `{"name", "spot"}`, e.g. `[{"name": "cinnamon", "spot": "a"}, {"name": "nutmeg", "spot": "b"}]`. When set, an `iced_latte` may be ordered with a dash of one (`prepare_order`'s `spice`), shaken over the drink last, just before it is served; with none listed, no spice is offered and the kiosk hides the choice. The arm fetches and returns each shaker at its spot's two claws-switch poses, `spice_<spot>_approach` and `spice_<spot>_grab`, named after the spot like the milk poses. Names and spots are lowercase letters, digits and underscores; none may repeat, and the spot `shake` is reserved. Requires the `spice_*` fields below. |
 | `spice_shaker_dimensions`             | object | When `spice_options` is set | Known shaker size, `{ "diameter_mm", "height_mm" }` (both > 0), shared by every spice. The held shaker is modeled like the milk bottle: a box of this size under the grip point, standing on the highest static box beneath it — so the rack's surface must be in the frame system. |
 | `spice_shake_approach_relative_pose` / `spice_shake_relative_pose` | object | When `spice_options` is set | Same as the milk pour pair, for the shaker: upright above the staged glass, and tilted holes-down over it. Resolved against the staged glass's rim (see **Staged-glass-relative pours** below). |
 | `spice_pour_count`                    | int    | No       | How many times the shaker is tipped from `spice_shake_approach` to `spice_shake` over the glass and righted again. This is the dash size. Defaults to 3. |
@@ -409,7 +409,7 @@ When `can_serve_iced` is enabled, the dedicated glass-observe switch must hold o
 
 **`prepare_order`** - Prepare a drink order with optional speech greetings. Supports `"espresso"` and `"lungo"`, `"iced_coffee"` when `can_serve_iced` is set, `"iced_latte"` when `can_serve_iced_latte` is set, `"americano"` and `"hot_water"` when `can_serve_mug_drinks` is set (served in a mug; the americano brews a lungo, hot water brews no coffee), and `"hot_chocolate"` when `can_serve_hot_chocolate` is set (no coffee either). `beans` picks the grinder: `"regular"` (the default when omitted) or a `bean_options` name such as `"decaf"`; any drink can take any of the machine's beans. Unknown beans are rejected before anything is queued. Decaf used to be its own drink: the legacy ids `"decaf"` and `"decaf_lungo"` are still accepted, as `"espresso"` / `"lungo"` with `"beans": "decaf"` (a contradicting `beans` is rejected), so clients that predate `beans` keep working. New clients should send `beans`.
 
-**Legacy decaf ids on the way out.** Until every client sends `beans`, wherever the service reports a drink id — `get_queue` orders, `cancel_order`, delivery snapshots, order-sensor readings, and the customer detector's `get_usual` / `Status` — a decaf espresso or lungo is reported as `"decaf"` / `"decaf_lungo"`, with `beans` alongside carrying the exact choice. Combinations older clients had no id for (a light-roast lungo, a decaf iced latte) go out as the plain drink plus `beans`. `get_queue` likewise keeps `can_serve_decaf`, and readings keep the `decaf` flag.
+**Legacy decaf ids on the way out.** Until every client sends `beans`, wherever the service reports a drink id — `get_queue` orders, `cancel_order`, delivery snapshots, order-sensor readings, and the customer detector's `get_usual` / `Status` — a decaf espresso or lungo is reported as `"decaf"` / `"decaf_lungo"`, with `beans` alongside carrying the exact choice. Combinations older clients had no id for (a light-roast lungo, a decaf iced latte) go out as the plain drink plus `beans`. Readings likewise keep the `decaf` flag.
 
 ```json
 {
@@ -527,28 +527,34 @@ Returns:
   "is_paused": false,
   "is_busy": true,
   "arm_holder": "order queue",
-  "bean_options": ["regular", "decaf"],
-  "can_serve_decaf": true,
-  "milk_options": ["whole", "oat"],
-  "expected_wait_sec": 310,
-  "iced_available": true,
-  "mug_drinks_available": true,
-  "hot_chocolate_available": false,
-  "spice_options": ["cinnamon", "nutmeg"]
+  "menu": {
+    "drinks": [
+      {"id": "espresso", "available": true},
+      {"id": "iced_latte", "available": false, "reason": "can_serve_iced_latte=false"},
+      …
+    ],
+    "beans": ["regular", "decaf"],
+    "milks": ["whole", "oat"],
+    "spices": ["cinnamon", "nutmeg"]
+  },
+  "expected_wait_sec": 310
 }
 ```
 
+`menu` is what this machine makes, for any client to render: it is built from the same config `prepare_order` checks orders against, so the two always agree.
+
+- `drinks` lists every drink `prepare_order` may name, available on this machine or not. An unavailable drink carries `reason`, the config switch that is off (e.g. `can_serve_iced_latte=false`); an available one has no `reason`. Ignore drink ids you don't know.
+- `beans` are the beans an order may name, `regular` first.
+- `milks` are `milk_options`' names, the default first; `spices` are `spice_options`' names. Both are the configured lists, whether or not a drink that takes them is available.
+- Every list is present, empty when there is nothing in it.
+
+To take a drink off the menu, turn its `can_serve_*` switch off. That is a config edit, which rebuilds the service and stops the arm, so make it while no drink is being made.
+
 `expected_wait_sec` estimates how long a new order would wait before the arm starts on it: the remaining time of the order on the arm plus the full time of each pending order. Each drink's time is the average of its last 10 successful orders (or of every stored order, for a drink never made yet), measured from the order leaving the queue to its routine finishing. The history is kept in `VIAM_MODULE_DATA/drink-durations.json` so it survives reconfigures; the field is absent until a drink has been made. It does not account for the queue being paused; the kiosk says it is paused instead of showing the estimate.
-
-`iced_available` is `can_serve_iced`: whether `prepare_order` accepts the iced drinks. The kiosk greys them out when it is `false`. The ice maker has no connection of its own to check: the arm works it.
-
-`mug_drinks_available` is `can_serve_mug_drinks`: whether `prepare_order` accepts `americano` and `hot_water`. The kiosk greys both out when it is `false` or absent. `hot_chocolate_available` is `can_serve_hot_chocolate`, and gates `hot_chocolate` the same way.
-
-`bean_options` lists the beans an order may name, `regular` first, so a client can offer the choice. `can_serve_decaf` (whether `decaf` is among them) and the legacy `drink` ids are kept for older clients; see "Legacy decaf ids" under `prepare_order`.
 
 `arm_holder` names what currently holds the arm — `order queue`, `keepalive purge`, `reset_world`, `execute_action open_door` and so on — and is empty when the arm is free. A command refused because the arm is busy names the holder in its error too.
 
-`count` is how many drinks still have to be made — the backlog plus the one on the arm. Orders that have finished stay in the list with `completed_at` set for ~15s so a UI can show how they ended without diffing polls, but they don't count toward the depth. `outcome` says how: `done`, `failed` or `cancelled`, and empty until then. An order can fail after its drink was served, while the arm cleans up; its `raw_step` tells, and the kiosk still shows that drink as ready. `cancellable` says whether `cancel_order` would accept this order. Every order carries `milk` (empty unless it is an `iced_latte`), and when `can_serve_iced_latte` is set the response lists the machine's `milk_options` (the default first), which is what the kiosk builds its milk choice from. Every order also carries `spice` (empty for none), and when `spice_options` is set the response lists them as `spice_options`; it is absent otherwise, which is what hides the kiosk's spice choice.
+`count` is how many drinks still have to be made — the backlog plus the one on the arm. Orders that have finished stay in the list with `completed_at` set for ~15s so a UI can show how they ended without diffing polls, but they don't count toward the depth. `outcome` says how: `done`, `failed` or `cancelled`, and empty until then. An order can fail after its drink was served, while the arm cleans up; its `raw_step` tells, and the kiosk still shows that drink as ready. `cancellable` says whether `cancel_order` would accept this order. Every order carries `milk` (empty unless it is an `iced_latte`) and `spice` (empty for none).
 
 **`proceed`** - Re-sync the recorded world with the real one, and resume queue processing after a pause — from a `cancel`, or from a fault that left the machine mid-cycle (see "Pause after a fault" above).
 

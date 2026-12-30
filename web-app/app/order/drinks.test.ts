@@ -1,66 +1,57 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  beanOptionsOf,
   orderLabel,
   orderParts,
   splitDrink,
   spokenOrder,
   unavailableDrinksOf,
 } from "./drinks";
+import type { MenuStatus } from "../lib/viamClient";
 
-test("iced drinks are unavailable only while the ice machine is reported down", () => {
-  const mug = { mug_drinks_available: true, hot_chocolate_available: true };
-  assert.deepEqual(unavailableDrinksOf({ ...mug, iced_available: false }), [
+// A menu with every drink the machine knows available, except those named.
+function menuWithout(...unavailable: string[]): MenuStatus {
+  const ids = [
+    "espresso",
+    "lungo",
     "iced_coffee",
     "iced_latte",
+    "americano",
+    "hot_water",
+    "hot_chocolate",
+  ];
+  return {
+    drinks: ids.map((id) => ({ id, available: !unavailable.includes(id) })),
+    beans: ["regular"],
+    milks: [],
+    spices: [],
+  };
+}
+
+// An 86'd drink must grey out on its own, without taking its neighbours with
+// it, and a drink the machine stopped listing must not stay orderable.
+test("the menu decides which grid drinks are unavailable", () => {
+  assert.deepEqual(unavailableDrinksOf({ menu: menuWithout() }), []);
+  assert.deepEqual(unavailableDrinksOf({ menu: menuWithout("iced_latte") }), [
+    "iced_latte",
   ]);
-  assert.deepEqual(unavailableDrinksOf({ ...mug, iced_available: true }), []);
-  assert.deepEqual(unavailableDrinksOf(mug), []);
+  const unlisted = menuWithout();
+  unlisted.drinks = unlisted.drinks.filter((d) => d.id !== "hot_chocolate");
+  unlisted.drinks.push({ id: "matcha", available: true });
+  assert.deepEqual(unavailableDrinksOf({ menu: unlisted }), ["hot_chocolate"]);
+});
+
+// A kiosk that updates before the coffee module must still take orders.
+test("with no menu, nothing is unavailable", () => {
+  assert.deepEqual(unavailableDrinksOf({}), []);
+});
+
+// A new array on every poll would re-render the drink screen every second.
+test("equal menus give the same array", () => {
   assert.equal(
-    unavailableDrinksOf({ iced_available: false }),
-    unavailableDrinksOf({ iced_available: false }),
+    unavailableDrinksOf({ menu: menuWithout("iced_latte") }),
+    unavailableDrinksOf({ menu: menuWithout("iced_latte") }),
   );
-});
-
-test("mug drinks are unavailable unless the machine reports them", () => {
-  assert.deepEqual(unavailableDrinksOf({}), [
-    "americano",
-    "hot_water",
-    "hot_chocolate",
-  ]);
-  assert.deepEqual(unavailableDrinksOf({ mug_drinks_available: false }), [
-    "americano",
-    "hot_water",
-    "hot_chocolate",
-  ]);
-  assert.deepEqual(unavailableDrinksOf({ iced_available: false }), [
-    "iced_coffee",
-    "iced_latte",
-    "americano",
-    "hot_water",
-    "hot_chocolate",
-  ]);
-  assert.deepEqual(unavailableDrinksOf({ mug_drinks_available: true }), [
-    "hot_chocolate",
-  ]);
-  assert.equal(unavailableDrinksOf({}), unavailableDrinksOf({}));
-});
-
-test("bean options put regular first and fall back to can_serve_decaf", () => {
-  assert.deepEqual(
-    beanOptionsOf({ bean_options: ["regular", "light_roast", "decaf"] }),
-    ["regular", "light_roast", "decaf"],
-  );
-  assert.deepEqual(beanOptionsOf({ bean_options: ["decaf", "regular"] }), [
-    "regular",
-    "decaf",
-  ]);
-  assert.deepEqual(beanOptionsOf({ can_serve_decaf: true }), [
-    "regular",
-    "decaf",
-  ]);
-  assert.deepEqual(beanOptionsOf({}), ["regular"]);
 });
 
 test("legacy decaf ids split into a drink and beans", () => {

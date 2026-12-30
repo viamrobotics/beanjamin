@@ -7,7 +7,6 @@ import Link from "next/link";
 import {
   DRINKS,
   REGULAR_BEANS,
-  beanOptionsOf,
   brewsCoffee,
   hasMilkChoice,
   hasSpiceChoice,
@@ -208,17 +207,17 @@ export function Kiosk() {
       try {
         const q = await getQueue(viamConn);
         if (cancelled) return;
-        const options = beanOptionsOf(q);
+        const options = q.menu?.beans ?? [REGULAR_BEANS];
         setBeanOptions((prev) =>
           prev.join() === options.join() ? prev : options,
         );
-        const milks = q.milk_options ?? [];
+        const milks = q.menu?.milks ?? [];
         setMilkOptions((prev) => (prev.join() === milks.join() ? prev : milks));
         setExpectedWaitSec(q.expected_wait_sec);
         setPaused(q.is_paused);
         setIssueReportsAvailable(q.issue_reports_available === true);
         setUnavailableDrinks(unavailableDrinksOf(q));
-        const spices = q.spice_options ?? [];
+        const spices = q.menu?.spices ?? [];
         setSpiceOptions((prev) =>
           prev.join() === spices.join() ? prev : spices,
         );

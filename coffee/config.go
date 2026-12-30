@@ -246,7 +246,7 @@ type Config struct {
 	// SpiceOptions lists the spice shakers on the spice rack and the spot each
 	// stands at; an iced latte may be ordered with a dash of one, shaken over
 	// the finished drink (coffee/spice.go). Optional: with none listed, no
-	// spice is offered. Requires can_serve_iced_latte.
+	// spice is offered.
 	SpiceOptions []SpiceOption `json:"spice_options,omitempty"`
 	// SpiceShakerDimensions is the known shaker diameter/height the held shaker
 	// is modeled from, standing on the surface beneath the grip point. Shared by
@@ -722,9 +722,6 @@ func (cfg *Config) Validate(path string) ([]string, []string, error) {
 	}
 
 	if len(cfg.SpiceOptions) > 0 {
-		if !cfg.CanServeIcedLatte {
-			return nil, nil, fmt.Errorf("%s: spice_options requires can_serve_iced_latte (a dash of spice is only offered on the iced latte)", path)
-		}
 		if err := cfg.SpiceShakerDimensions.validate(path, "spice_shaker_dimensions"); err != nil {
 			return nil, nil, err
 		}
