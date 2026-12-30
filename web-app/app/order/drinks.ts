@@ -1,3 +1,5 @@
+import type { MenuStatus } from "../lib/viamClient";
+
 export interface Drink {
   id: string;
   label: string;
@@ -73,44 +75,22 @@ function titleCase(id: string): string {
   return id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-// The beans a machine offers, regular first. Machines running a module from
-// before bean_options only report can_serve_decaf.
-export function beanOptionsOf(q: {
-  bean_options?: string[];
-  can_serve_decaf?: boolean;
-}): string[] {
-  if (q.bean_options?.length) {
-    return [
-      REGULAR_BEANS,
-      ...q.bean_options.filter((b) => b !== REGULAR_BEANS),
-    ];
-  }
-  return q.can_serve_decaf ? [REGULAR_BEANS, "decaf"] : [REGULAR_BEANS];
-}
-
-// The drinks made with ice (see IsIced in coffee/order/drinks.go).
-export const ICED_DRINK_IDS: readonly string[] = ["iced_coffee", "iced_latte"];
-const MUG_DRINK_IDS: readonly string[] = ["americano", "hot_water"];
-const HOT_CHOCOLATE_IDS: readonly string[] = ["hot_chocolate"];
 const unavailableByKey = new Map<string, readonly string[]>();
 
-// The menu drinks the machine can't make: the iced ones when it reports
-// iced_available false (can_serve_iced off), the mug drinks unless it reports
-// mug_drinks_available, and hot chocolate unless it reports
-// hot_chocolate_available. A machine that doesn't report iced_available (an
-// older module) keeps its iced drinks; one that doesn't report the other two
-// has none of those drinks. The same combination always returns the same
-// array, so the queue poll doesn't re-render the drink screen.
+// The grid drinks the machine can't make: every one its menu doesn't list as
+// available. A module that predates the menu sends none, and then nothing is
+// unavailable: the machine still turns away an order it can't make. The same
+// combination always returns the same array, so the queue poll doesn't
+// re-render the drink screen.
 export function unavailableDrinksOf(q: {
-  iced_available?: boolean;
-  mug_drinks_available?: boolean;
-  hot_chocolate_available?: boolean;
+  menu?: MenuStatus;
 }): readonly string[] {
-  const drinks = [
-    ...(q.iced_available === false ? ICED_DRINK_IDS : []),
-    ...(q.mug_drinks_available !== true ? MUG_DRINK_IDS : []),
-    ...(q.hot_chocolate_available !== true ? HOT_CHOCOLATE_IDS : []),
-  ];
+  const available = new Set(
+    q.menu?.drinks.filter((d) => d.available).map((d) => d.id),
+  );
+  const drinks = q.menu
+    ? GRID_DRINKS.map((d) => d.id).filter((id) => !available.has(id))
+    : [];
   const key = drinks.join(",");
   const cached = unavailableByKey.get(key);
   if (cached) return cached;

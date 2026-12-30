@@ -315,46 +315,40 @@ export interface QueueOrder {
   cancellable?: boolean;
 }
 
+/**
+ * What the machine makes, as get_queue reports it under `menu`. The machine
+ * builds it (Menu.Status in coffee/order/menu_status.go), and its schema is
+ * documented in the README's get_queue section.
+ */
+export interface MenuStatus {
+  /**
+   * Every drink the machine knows, and whether it makes it. reason, the config
+   * switch that is off, is present only when a drink is unavailable. Ignore
+   * ids the kiosk has no tile for.
+   */
+  drinks: { id: string; available: boolean; reason?: string }[];
+  /** The beans an order may name, regular first. */
+  beans: string[];
+  /** The configured milks, the default first. */
+  milks: string[];
+  /** The configured spices. */
+  spices: string[];
+}
+
 export interface QueueStatus {
   count: number;
   orders: QueueOrder[];
   is_paused: boolean;
   is_busy: boolean;
   current_step: string;
-  /** Every beans the machine grinds, regular included. Absent from older modules (see beanOptionsOf). */
-  bean_options?: string[];
-  can_serve_decaf?: boolean;
-  /**
-   * The milks an iced latte can be ordered with (the machine's milk_options),
-   * the default first. Absent from older modules.
-   */
-  milk_options?: string[];
+  /** What the machine makes. Absent from modules that predate it. */
+  menu?: MenuStatus;
   /**
    * Seconds a new order would wait for the drinks ahead of it, estimated from
    * recent drinks' durations. Absent until the machine has made a drink, and
    * from older modules.
    */
   expected_wait_sec?: number;
-  /**
-   * Whether the machine serves the iced drinks (can_serve_iced). Older
-   * modules report it only while serving them, so absent means unknown.
-   */
-  iced_available?: boolean;
-  /**
-   * Whether the machine serves the mug drinks (americano, hot_water), its
-   * can_serve_mug_drinks; absent from older modules.
-   */
-  mug_drinks_available?: boolean;
-  /**
-   * Whether the machine serves hot_chocolate, its can_serve_hot_chocolate;
-   * absent from older modules.
-   */
-  hot_chocolate_available?: boolean;
-  /**
-   * The spices an iced latte can be dashed with (the machine's spice_options).
-   * Absent when the machine offers no spice, and from older modules.
-   */
-  spice_options?: string[];
   /**
    * Whether the machine records customer issue reports (its issue_sensor_name
    * is set). Absent from older modules.
@@ -395,6 +389,21 @@ export async function hasCoffeeService(conn: ViamConnection): Promise<boolean> {
   );
 }
 
+const DEV_MENU: MenuStatus = {
+  drinks: [
+    "espresso",
+    "lungo",
+    "iced_coffee",
+    "iced_latte",
+    "americano",
+    "hot_water",
+    "hot_chocolate",
+  ].map((id) => ({ id, available: true })),
+  beans: ["regular", "light_roast", "decaf"],
+  milks: ["whole", "oat"],
+  spices: ["cinnamon", "nutmeg"],
+};
+
 export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
   if (isDevMode()) {
     pruneDevRecent();
@@ -432,16 +441,11 @@ export async function getQueue(conn: ViamConnection): Promise<QueueStatus> {
       is_paused: false,
       is_busy: devQueue.length > 0,
       current_step: devStep,
-      // Cappuccina's grinders, so the bean picker shows in dev mode.
-      bean_options: ["regular", "light_roast", "decaf"],
-      milk_options: ["whole", "oat"],
+      // Every drink on, with Cappuccina's grinders, milks and spices, so
+      // every tile and picker renders in dev mode.
+      menu: DEV_MENU,
       // A flat two minutes per queued drink, so the wait label renders.
       expected_wait_sec: devQueue.length * 120,
-      iced_available: true,
-      // So the mug drinks render orderable in dev mode.
-      mug_drinks_available: true,
-      hot_chocolate_available: true,
-      spice_options: ["cinnamon", "nutmeg"],
       issue_reports_available: true,
     };
   }
