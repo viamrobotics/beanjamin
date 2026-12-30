@@ -3,7 +3,6 @@ package coffee
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"go.viam.com/rdk/module/trace"
@@ -60,30 +59,15 @@ func (s *beanjaminCoffee) Status(ctx context.Context) (map[string]any, error) {
 		"is_busy":      s.lease.busy(),
 		"arm_holder":   s.lease.holderName(),
 		"current_step": step,
-		// The beans an order may name, regular first, for a client to offer.
-		"bean_options": stringsToAny(s.menu().BeanOptions()),
-		// Kept for clients that predate bean_options.
-		"can_serve_decaf":         slices.Contains(s.menu().Beans, "decaf"),
-		"fault_active":            s.faultAlarm.Active(),
-		"accept_delivery":         s.deliveryAccepting(),
-		"mug_drinks_available":    s.cfg.CanServeMugDrinks,
-		"hot_chocolate_available": s.cfg.CanServeHotChocolate,
-		"iced_available":          s.cfg.CanServeIced,
+		// What this machine makes (order.Menu.Status).
+		"menu":            s.menu().Status(),
+		"fault_active":    s.faultAlarm.Active(),
+		"accept_delivery": s.deliveryAccepting(),
 		// Whether report_issue is wired to a sensor, for the kiosk to offer it.
 		"issue_reports_available": s.issueSink != nil,
 	}
-	if s.cfg.CanServeIcedLatte {
-		milkOptions := make([]any, len(s.cfg.MilkOptions))
-		for i, m := range s.cfg.MilkOptions {
-			milkOptions[i] = m.Name
-		}
-		resp["milk_options"] = milkOptions
-	}
 	if wait, ok := s.drinkDurations.expectedWait(orders, currentID, time.Now()); ok {
 		resp["expected_wait_sec"] = wait.Round(time.Second).Seconds()
-	}
-	if len(s.cfg.SpiceOptions) > 0 {
-		resp["spice_options"] = stringsToAny(s.cfg.spiceNames())
 	}
 	s.logger.Debugw("Status", "response", resp)
 	return resp, nil
@@ -302,12 +286,4 @@ func (s *beanjaminCoffee) handleCloseGripper(ctx context.Context) (map[string]an
 		return nil, fmt.Errorf("failed to close gripper: %w", err)
 	}
 	return map[string]any{"status": "closed", "grabbed": grabbed}, nil
-}
-
-func stringsToAny(ss []string) []any {
-	out := make([]any, len(ss))
-	for i, v := range ss {
-		out[i] = v
-	}
-	return out
 }

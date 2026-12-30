@@ -50,18 +50,8 @@ func TestStatusReportsQueueAndFlags(t *testing.T) {
 	if got, ok := st["count"].(float64); !ok || got != 3 {
 		t.Errorf("count = %v (%T), want float64(3)", st["count"], st["count"])
 	}
-	if got, ok := st["bean_options"].([]any); !ok || len(got) != 2 || got[0] != "regular" || got[1] != "decaf" {
-		t.Errorf("bean_options = %#v, want [regular decaf]", st["bean_options"])
-	}
-	// []any, not []string: structpb rejects typed slices.
-	if milks, ok := st["milk_options"].([]any); !ok || len(milks) != 2 || milks[0] != "whole" || milks[1] != "oat" {
-		t.Errorf("milk_options = %v (%T), want []any{whole, oat}", st["milk_options"], st["milk_options"])
-	}
 	if st["is_paused"] != false || st["is_busy"] != false {
 		t.Errorf("is_paused/is_busy = %v/%v, want false/false", st["is_paused"], st["is_busy"])
-	}
-	if st["can_serve_decaf"] != true {
-		t.Errorf("can_serve_decaf = %v, want true for clients that predate bean_options", st["can_serve_decaf"])
 	}
 	orders, ok := st["orders"].([]any)
 	if !ok || len(orders) != 3 {
@@ -73,30 +63,6 @@ func TestStatusReportsQueueAndFlags(t *testing.T) {
 	}
 	if milk := orders[2].(map[string]any)["milk"]; milk != "oat" {
 		t.Errorf("iced latte order milk = %v, want oat", milk)
-	}
-}
-
-func TestStatusOmitsMilkOptionsWithoutIcedLatte(t *testing.T) {
-	s := newStatusService(t, &Config{MilkOptions: testMilks})
-	st, err := s.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status error: %v", err)
-	}
-	if v, ok := st["milk_options"]; ok {
-		t.Errorf("milk_options = %v, want absent when can_serve_iced_latte is off", v)
-	}
-}
-
-func TestStatusReportsMugDrinksAvailable(t *testing.T) {
-	for _, want := range []bool{true, false} {
-		s := newStatusService(t, &Config{CanServeMugDrinks: want})
-		st, err := s.Status(context.Background())
-		if err != nil {
-			t.Fatalf("Status error: %v", err)
-		}
-		if got, ok := st["mug_drinks_available"].(bool); !ok || got != want {
-			t.Errorf("mug_drinks_available = %v, want %v", st["mug_drinks_available"], want)
-		}
 	}
 }
 

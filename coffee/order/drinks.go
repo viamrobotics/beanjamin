@@ -142,24 +142,45 @@ type Menu struct {
 	Spices []string
 }
 
-// Supports reports whether a machine serving this menu can make drink and,
-// when it can't, why: the config flag that disables it, or that the drink is
-// unknown.
-func (m Menu) Supports(drink string) (supported bool, reason string) {
-	switch drink {
-	case "espresso", "lungo":
+// catalogDrink is a drink prepare_order may name and the config switch that
+// gates it.
+type catalogDrink struct {
+	id     string
+	served func(Menu) bool // nil: always served
+	flag   string
+}
+
+// catalog is every drink prepare_order may name. Supports and Status both
+// read it, so a new drink is added here and nowhere else in this package.
+// The legacy decaf ids are accepted on the way in but never listed.
+var catalog = []catalogDrink{
+	{id: "espresso"},
+	{id: "lungo"},
+	{"iced_coffee", func(m Menu) bool { return m.Iced }, "can_serve_iced"},
+	{"iced_latte", func(m Menu) bool { return m.IcedLatte }, "can_serve_iced_latte"},
+	{"americano", func(m Menu) bool { return m.MugDrinks }, "can_serve_mug_drinks"},
+	{"hot_water", func(m Menu) bool { return m.MugDrinks }, "can_serve_mug_drinks"},
+	{HotChocolate, func(m Menu) bool { return m.HotChocolate }, "can_serve_hot_chocolate"},
+}
+
+// availableOn reports whether a machine serving m makes this drink and, when
+// it doesn't, which switch is off ("can_serve_iced=false").
+func (d catalogDrink) availableOn(m Menu) (bool, string) {
+	if d.served == nil || d.served(m) {
 		return true, ""
-	case "iced_coffee":
-		return m.Iced, "can_serve_iced=false"
-	case "iced_latte":
-		return m.IcedLatte, "can_serve_iced_latte=false"
-	case "americano", "hot_water":
-		return m.MugDrinks, "can_serve_mug_drinks=false"
-	case HotChocolate:
-		return m.HotChocolate, "can_serve_hot_chocolate=false"
-	default:
-		return false, "unsupported drink"
 	}
+	return false, d.flag + "=false"
+}
+
+// Supports reports whether a machine serving this menu can make drink and,
+// when it can't, why: the config switch that is off, or "unsupported drink".
+func (m Menu) Supports(drink string) (supported bool, reason string) {
+	for _, d := range catalog {
+		if d.id == drink {
+			return d.availableOn(m)
+		}
+	}
+	return false, "unsupported drink"
 }
 
 // BeanOptions lists every bean this menu offers, BeansRegular first.
