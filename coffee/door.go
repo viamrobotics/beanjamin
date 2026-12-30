@@ -208,7 +208,7 @@ func (s *beanjaminCoffee) recordDoorSweep(ctx, cancelCtx context.Context, action
 		return fmt.Errorf("move to grasp (ball center): %w", err)
 	}
 	if s.gripper != nil {
-		if err := s.closeGripper(ctx); err != nil {
+		if err := s.grabAndVerifyHolding(ctx, "fridge handle"); err != nil {
 			return fmt.Errorf("grab handle: %w", err)
 		}
 	}
